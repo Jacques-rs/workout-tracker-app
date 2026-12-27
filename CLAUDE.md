@@ -17,6 +17,7 @@ than the reader.
 | Everything not built: candidates, deferred, declined | `docs/roadmap.md` |
 | Fixtures and the test inventory | `samples/README.md` |
 | Coaching-side layout and privacy | `athlete/README.md` |
+| Coaching vocabulary and concepts | `athlete/docs/README.md` |
 | Install/run for a human | `README.md` |
 | **The rules below** — constraints, conventions, verification and deploy policy | this file |
 
@@ -148,7 +149,7 @@ js/  vendor/          remote-boundary modules; pinned Supabase browser SDK
 supabase/  scripts/   migrations, seed, pgTAP tests; verify.sh
 samples/  docs/       fixtures + tests; the docs in the table above
 .github/workflows/    verify on PR, hourly availability check
-athlete/              README.md + skills/ + sources/ committed; <slug>/ GITIGNORED
+athlete/              README.md + skills/ + sources/ + docs/ committed; <slug>/ GITIGNORED
 ```
 
 The PWA must stay at the **repo root** — Pages serves `/`, and moving it breaks the deployed URL and
@@ -171,7 +172,7 @@ worktrees of this clone exist (`git worktree list`); `athlete/` exists only in t
 - **Never commit real training data. The GitHub repo is public.** Every `athlete/<slug>/` folder
   holds medical detail and a training record, so the ignore rules are **deny-by-default**:
   `athlete/*` (no trailing slash, so it catches stray files too) with only `.gitignore`,
-  `README.md`, `skills/` and `sources/` named back in. **Do not invert this into a list of things to
+  `README.md`, `skills/`, `sources/` and `docs/` named back in. **Do not invert this into a list of things to
   exclude** — then anything you did not think of is published by default. Before any commit touching
   `athlete/`, run `git status` and `git check-ignore -v <path>`: health data in public git history
   is permanent, and deleting the file later does not remove it.

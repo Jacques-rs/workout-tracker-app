@@ -8,7 +8,7 @@ description: Use when an athlete or coach wants to plan or scope a NEW training 
 Turns a request for a new training block into a single, reviewable **Program Planning Doc** that captures every decision needed to build the programme. It gathers facts intelligently (never re-asking what the athlete's profile already answers) and **stops before any sets-and-reps are written**. Generation is a separate, explicitly-approved step handled by the `program-builder` skill.
 
 ## When to use
-- The user wants to start a new block/programme/mesocycle, or re-plan an existing one.
+- The user wants to start a new block/programme, or re-plan an existing one.
 - The user has (or should have) an athlete-profile doc and coaching source material to draw on.
 
 ## When NOT to use
@@ -30,6 +30,9 @@ to do when the athlete has no folder yet — is in `athlete/README.md`.
 1. **Gather context first (no questions yet).**
    - Read `athlete/<slug>/personal-profile.md`. If it does not exist, say so plainly and write
      one as you go from `reference/athlete-profile-template.md`.
+   - Read `athlete/<slug>/focus-menu.md` if it exists. The block's training focus is one open focus
+     type from it, chosen by its rule, and the plan must pass its check. With no menu, name the
+     training focus in the plan. Terms: `athlete/docs/README.md`.
    - Read the shared coaching source material in `athlete/sources/` and the project instructions.
    - If a previous programme exists in `athlete/<slug>/programs/`, read its notes/feedback
      column, and read recent `athlete/<slug>/logs/*.json` — prior-block feedback and actual
@@ -98,7 +101,7 @@ Two corollaries for any plan that needs a transition week:
   exists only in prose is a week they cannot train off. `program-builder` takes the total as
   `--weeks` and validates that every one of them has rows.
 - **Time off sick or injured is not a deload you then repeat.** Several days of rest *is* the
-  transition week; stacking a reduced week on top of a week spent unwell costs a second week.
+  transition week; stacking a deload on top of a week spent unwell costs a second week.
 
 ## Decision principles to apply while planning
 - **Safety and medical escalation first**, then long-term continuity, then symptoms/recovery, then the block's primary adaptation, then secondary qualities, then adherence, then novelty.
@@ -116,6 +119,8 @@ A single Markdown file at `athlete/<slug>/plans/<Athlete or Block name> - Progra
 `program-builder` reads **the plan**, not the profile, for the decisions below. A fact that is
 missing here is a fact the builder will invent.
 
+- **One training focus is named, and what stays on the floor is listed.** If the athlete has a
+  focus menu, the focus is open on it and the plan passes its check.
 - **Block length in weeks is stated explicitly**, including any transition week — the builder
   authors every one of those weeks as real rows and validates the count against it.
 - **The consecutive loading weeks on arrival is stated as a number, with its source** — a

@@ -122,7 +122,7 @@ Not from memory of a previous athlete, and not from general coaching instinct wh
 - **Tissue/pain rules** — the pain-monitoring model in the profile and phase map. The usual shape: pain at or below the stated threshold during and after, back to baseline by the next morning, and **no upward trend week over week**. The trend clause is the one that gets missed, and it is the one that catches a tendon before it stops the block. Regress toward isometrics / heavy-slow work when symptoms rise; progress to energy-storage work only when it is tolerated with no next-morning stiffness.
 - **Readiness hard stops** — the explicit rules the plan derived from the athlete's overreaching history (e.g. consecutive below-baseline readiness → cap top sets and cut conditioning volume; illness signs → easy aerobic or rest).
 - **Priority order** — safety / medical escalation → long-term continuity → symptoms and recovery → the block's primary adaptation → secondary qualities → session quality and adherence → novelty.
-- **One variable per microcycle.** If you are changing load *and* volume *and* density in the same adjustment, you have redesigned rather than adjusted.
+- **One variable per week for each exercise.** If you are changing load *and* volume *and* density in the same adjustment, you have redesigned rather than adjusted.
 - **Red flags** (sharp pain, swelling, giving way, night pain, numbness, anything neurological) → recommend medical assessment. Say it directly. Do not program around it.
 
 ### 5. Propose the smallest effective adjustment

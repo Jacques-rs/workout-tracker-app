@@ -14,8 +14,10 @@ athlete/
   README.md                  this file                                    committed
   skills/                    planner, builder, review-workout-log         committed
   sources/                   coaching research notes                      committed
+  docs/                      coaching concepts and glossary               committed
   <athlete>/                 ONE FOLDER PER ATHLETE                       gitignored
     personal-profile.md        health, injuries, strength baselines
+    focus-menu.md              optional: the focus types this athlete rotates through
     plans/                     Program Planning Docs (planner output)
     programs/                  one folder per block (see below)
     logs/                      session-<date>-<day>.json exported by the app
@@ -42,7 +44,7 @@ Older blocks sit **flat** in `programs/` with no subfolder. That is fine and is 
 block folder that moves mid-block breaks every path the athlete and the chat history refer to.
 New blocks get their own subfolder, because a flat `programs/` can only hold one `program.json`.
 
-`skills/` and `sources/` are **shared** — the coaching framework is the same for everyone. What
+`skills/`, `sources/` and `docs/` are **shared** — the coaching framework is the same for everyone. What
 differs per athlete is the profile, the plan, the programme and the logs.
 
 Folder names are lowercase slugs (`jacques`, not `Jacques`). The display name lives in
@@ -104,7 +106,7 @@ contains the training record.
 
 The rule is **deny-by-default**, in `athlete/.gitignore` and again in the repo-root
 `.gitignore`: everything under `athlete/` is ignored, and only `.gitignore`, `README.md`,
-`skills/` and `sources/` are named back in. Two consequences worth knowing:
+`skills/`, `sources/` and `docs/` are named back in. Use invented examples in `docs/`. Two consequences worth knowing:
 
 - A new athlete's folder is safe the moment it is created. Nothing to register, nothing to edit.
 - So is anything unanticipated — a scratch note, an `archive/` folder, or a session export the

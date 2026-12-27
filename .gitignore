@@ -35,4 +35,5 @@ athlete/*
 !athlete/.gitignore
 !athlete/README.md
 !athlete/skills/
+!athlete/docs/
 !athlete/sources/
