@@ -1180,6 +1180,8 @@ console.log("\nwhat was typed before starting is still on screen after leaving t
   is(at(), planned, "with the session removed, the date is back on its own plan");
 
   app.applyClaim(1, d1); app.STATE.focus = 0; type(box(), "50");
+  /* "Last" is a stamp in milliseconds, and two scripted taps can share one. */
+  for (const t = Date.now(); Date.now() === t;);
   app.applyClaim(1, d2); app.STATE.focus = 0; type(box(), "60"); back();
   is([at(), box().value], [[1, d2], "60"], "typed under two days, the one touched last opens");
   PHONE_FULL = true; type(box(), "61"); back(); PHONE_FULL = false;
