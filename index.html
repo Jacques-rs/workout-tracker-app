@@ -4999,7 +4999,7 @@ function summaryText(e){
   if(rpe)b.push("RPE "+rpe);
 
   if(SETTINGS.painPerExercise){
-    const pain=txt(e.painDuring)||txtCol(sets,"painDuring").sort().slice(-1)[0];
+    const pain=txt(e.painDuring)||pickMax(txtCol(sets,"painDuring"));
     if(pain)b.push(painLbl().toLowerCase()+" "+pain+"/10");
   }
   return b.join(" · ");

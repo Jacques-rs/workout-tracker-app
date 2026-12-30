@@ -614,6 +614,8 @@ console.log("\ndecimal commas are read as decimals, and other commas are not");
   is(app.heaviestSet(col("load", ["62", "62,5"])).load, "62,5", "the top set last time sees the half kilo");
   is(app.summaryText({ load: "62,5", sets: col("load", ["62,5", "62.5"]) }), "62,5",
      "the same load typed two ways is not shown as a change");
+  is(app.summaryText({ sets: col("painDuring", ["4", "10", "2"]) }), "knee pain 10/10",
+     "with no headline pain, the worst set is shown, by number and not by spelling");
 
   loadFixture("program.v2.sample.json");
   app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
