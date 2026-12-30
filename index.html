@@ -316,13 +316,35 @@
   .mrow-val[aria-expanded="true"] .mrow-c{transform:rotate(90deg)}
   .acct-foot{display:grid;justify-items:start;gap:var(--s2)}
   .acct-foot .page-copy{margin:0;font-size:var(--t-xs)}
-  .prog-name{font-size:var(--t-lg);font-weight:800;letter-spacing:-.02em;line-height:1.2}
+  .prog-name{font-size:var(--t-lg);font-weight:800;letter-spacing:-.02em;line-height:1.2;
+    overflow-wrap:anywhere}
   .prog-meta{margin-top:3px;color:var(--muted);font-size:var(--t-sm)}
   /* Amber, because it is the one thing on this screen that wants a tap now. */
   .prog-update{color:var(--accent-ink);font-weight:700}
   .prog-active .mrow{margin-top:var(--s3);border-top:1px solid var(--line-soft)}
   .prog-active .mrow.next{margin-top:0;border-top:0}
   .prog-quiet{display:flex;gap:var(--s4);flex-wrap:wrap;margin-top:var(--s2)}
+
+  /* ---------- the programme plan ----------
+     Weeks fold open to their days; a day is one tap to read. The marks are the calendar's. */
+  .planhead{display:flex;align-items:flex-start;gap:var(--s3)}
+  .planhead .quietaction{flex:0 0 auto;min-height:var(--h-tap);margin-top:-10px}
+  .planfold{margin:0;padding:0;border-top:0;border-bottom:1px solid var(--line-soft)}
+  .planfold>summary{min-height:var(--h-tap);gap:var(--s2);color:var(--ink);font-size:var(--t-base)}
+  .planfold>summary:focus-visible{box-shadow:var(--ring)}
+  .planfold:not([open])>summary::before{transform:none}
+  .planfold[data-now="true"]>summary .pf-t{color:var(--accent-ink)}
+  .planfold .planfold,.planfold .planrow{margin-left:var(--s3);width:calc(100% - var(--s3))}
+  .planfold>:last-child{border-bottom:0}
+  .pf-t{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  .pf-n{flex:0 0 auto;color:var(--muted);font-size:var(--t-sm);font-weight:400}
+  .planrow .pr-t{display:block;font-weight:700;overflow-wrap:anywhere}
+  .pr-s{display:block;margin-top:2px;color:var(--muted);font-size:var(--t-sm)}
+  .pr-s:empty{display:none}
+  .pr-s[data-tone="done"]{color:var(--good)}
+  .pr-s[data-tone="now"]{color:var(--accent-ink);font-weight:600}
+  .planacts{display:grid;gap:var(--s2);margin-top:var(--s4)}
+  .planacts button:not(.quietaction){width:100%;min-height:var(--h-primary)}
 
   /* ---------- the calendar ----------
      Eight columns: a week label and seven days, in one continuous scroll with no
@@ -1274,13 +1296,14 @@ let PROGRAM=null, STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdi
      home       the hub — today first, the last few sessions, rows to everything else
      calendar   a continuous scroll of weeks
      date       the date view and the focus logger
-     programme  the private library, the block anchor, import
+     programme  the plan to read (`plan` is the session open and the weeks unfolded);
+                library, block anchor and import sit behind Manage
      account    the account, sync state, and the device/account settings split
      clients    a coach's linked athletes, read-only (`coach` says which one and how deep)
    `from` is where a jump to the date view came from, so back returns there rather than
    always to the hub — one level, because there is nothing deeper to remember. */
 const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",
-  coach:{athlete:null,session:null,week:0,day:""}};
+  coach:{athlete:null,session:null,week:0,day:""},plan:{at:null,open:{},scroll:0}};
 let SAMPLE_PROGRAM=null;
 let OVERVIEW_SCROLL=0;
 
@@ -1367,13 +1390,13 @@ const ACCOUNT_SUBS={
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
   data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
-/* `sub` is an Account sub-screen, and part of the route rather than a screen of its own:
-   the same page chrome, with a back arrow, and nothing else to show or hide. A tab tap
-   passes none, so the Account tab always lands on the menu. */
+/* `sub` is an Account or Programme sub-screen, and part of the route rather than a screen of
+   its own: the same page chrome, with a back arrow, and nothing else to show or hide. A tab
+   tap passes none, so the tab always lands on the menu or the plan. */
 function showRoute(route,sub){
   const known=["entry","home","calendar","date","programme","account","clients"];
   APP.route=known.indexOf(route)>=0?route:"entry";
-  APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:null;
+  APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:APP.route==="programme"?programmeSub(sub):null;
   if(APP.route!=="clients")APP.coach={athlete:null,session:null,week:0,day:""};
   /* Derived, not stored: the import and clear paths ask whether we came from a page or
      from the date view, and this is the one place that answer is computed. */
@@ -1391,11 +1414,12 @@ function showRoute(route,sub){
   document.body.classList.toggle("has-tabs",tabs);
   paintTabs();
   $("#pageBack").hidden=!(APP.sub||APP.route==="clients"&&coachCanGoBack());
+  $("#pageBack").setAttribute("aria-label",APP.route==="programme"?"Back to Programme":"Back to Account");
   /* The clients screen titles itself, because its title is a name that arrives later. */
   if(page&&APP.route!=="clients"){
     const t=$("#pageTitle"),sc=ACCOUNT_SUBS[APP.sub];
     t.textContent="";
-    t.append(sc?sc.title:PAGE_TITLES[APP.route]);
+    t.append(sc?sc.title:APP.route==="programme"?programmeTitle():PAGE_TITLES[APP.route]);
     if(sc)t.append(infoBtn(sc.title,sc.info));
   }
   if(APP.route==="entry"){
@@ -1436,16 +1460,16 @@ function paintTabs(){
 }
 function openHome(){showRoute("home");scrollTop();}
 function openCalendarPage(){showRoute("calendar");}
-function openProgrammePage(){showRoute("programme");scrollTop();}
+function openProgrammePage(){APP.plan={at:null,open:{},scroll:0};showRoute("programme");scrollTop();}
 function openAccountPage(){showRoute("account");scrollTop();}
 function openAccountSub(sub){showRoute("account",sub);scrollTop();}
 /* The entry gate. Reached by signing out, and by the sample's own way back. */
 function openProfile(){showRoute("entry");scrollTop();}
-/* Back out of the date view to wherever the jump came from — the calendar if that is
-   where the date was picked, the hub otherwise. */
+/* Back out of the date view to wherever the jump came from — the calendar or the planned
+   session if that is where the date was picked, the hub otherwise. */
 function backFromDate(){
-  const to=APP.from==="calendar"?"calendar":APP.source==="sample"?"entry":"home";
-  showRoute(to);scrollTop();
+  const to=APP.from==="calendar"||APP.from==="programme"?APP.from:APP.source==="sample"?"entry":"home";
+  showRoute(to,"session");scrollTop();
 }
 function openWorkout(source){
   APP.source=source;
@@ -2546,18 +2570,20 @@ function blockOfSession(v,date){
   if(named.length)return named.find(b=>b===blockForDate(date))||named[named.length-1];
   return contextBlock(date);
 }
-/* Every "week|day" of a block with a session, wherever its date fell. The account's list
-   fills in what was logged on another phone; this phone's own copy is the newer one. */
-function startedInBlock(b){
-  const out=new Set(),add=(week,day)=>out.add(week+"|"+day);
-  sessionIndex().byDate.forEach((_,date)=>sessionsOn(date).forEach(r=>{
-    if(r.block===b.key)add(r.week,r.day);}));
+/* Every session of a block, oldest first, wherever its date fell. The account's list fills
+   in what was logged on another phone (`away`); this phone's own copy is the newer one. */
+function sessionsInBlock(b){
+  const out=[];
+  sessionIndex().byDate.forEach((_,date)=>sessionsOn(date).forEach(r=>{if(r.block===b.key)out.push(r);}));
   if(APP.source!=="sample"&&window.TPSessions&&TPSessions.getState)
     (TPSessions.getState().items||[]).forEach(i=>{
-      if(sessionOfProgram(i,b.program)&&!sessionsOn(i.date).some(r=>r.day===i.day))add(i.week,i.day);
+      if(sessionOfProgram(i,b.program)&&!sessionsOn(i.date).some(r=>r.day===i.day)&&
+        !out.some(r=>r.away&&r.date===i.date&&r.day===i.day))
+        out.push({id:i.id,date:i.date,week:i.week,day:i.day,block:b.key,away:true});
     });
-  return out;
+  return out.sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
 }
+function startedInBlock(b){return new Set(sessionsInBlock(b).map(r=>r.week+"|"+r.day));}
 /* The next session of a block that runs in order: the first not started in the latest week
    with a session in it, then on into the weeks after. Earlier gaps are left alone, and a
    day with no exercises that week is not a session. null once nothing is left. */
@@ -2864,9 +2890,11 @@ function confirmWeekMove(stuck,week,remove){
    adopted with its own block and, if the week differs, moved to the new one — the claim is
    the athlete's own correction. Any other session on the date is left alone. Nothing is
    created, so browsing weeks never litters the calendar with empty sessions, and nothing
-   is written unless the week really changes. */
-function applyClaim(week,day,removeStuck){
+   is written unless the week really changes. `block` is for a session picked from another
+   block than the date's own. */
+function applyClaim(week,day,removeStuck,block){
   const before={...STATE};
+  if(block)STATE.block=block;
   const to=Math.max(1,Math.floor(Number(week)||1));
   STATE.day=txt(day)||null;
   const stored=sessionsOn(STATE.date).find(r=>r.day===STATE.day);
@@ -2876,7 +2904,7 @@ function applyClaim(week,day,removeStuck){
     const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,from,to);
     if(plan.stuck.length&&!removeStuck){
       Object.assign(STATE,before);
-      confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true));
+      confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true,block));
       return;
     }
     const undo=undoPoint(s);
@@ -4547,6 +4575,7 @@ function repaintStarted(){
    takes a stored record or an ISO date. */
 /* Progress for a session we are not standing in, so it cannot call dayExercises(). */
 function recordProgress(rec){
+  if(rec.progress)return rec.progress;
   const b=blockByKey(rec.block);
   const exs=sessionExercises(b?b.program:PROGRAM,rec.week,rec.day);
   const entries=(rec.record&&rec.record.entries)||{};
@@ -4650,14 +4679,15 @@ function weekStrip(today){
   }
   return box;
 }
-/* The date the hub or the calendar on screen was drawn for. */
+/* The date the hub, the calendar or the plan on screen was drawn for. */
 let DRAWN_ON="";
-/* Redraws whichever of the two is showing once the date has moved on, and says whether it
+/* Redraws whichever of them is showing once the date has moved on, and says whether it
    did. The date view keeps its own date — see refreshDatePage(). */
 function refreshToday(){
   if(DRAWN_ON===todayISO())return false;
   if(APP.route==="home")renderHome();
   else if(APP.route==="calendar")renderCalendar();
+  else if(APP.route==="programme")renderProgrammePage();
   else return false;
   return true;
 }
@@ -4711,11 +4741,12 @@ function calendarWeek(b,monday){
    never red and never rolled forward. */
 function calendarMark(iso){
   const stored=sessionsOn(iso);
-  if(stored.length){
-    if(stored.some(r=>r.status==="sealed"))return "sealed";
-    return stored.some(r=>recordProgress(r).touched>0)?"part":"claimed";
-  }
-  return scheduleForDate(iso)?"scheduled":"none";
+  return stored.length?sessionsMark(stored):scheduleForDate(iso)?"scheduled":"none";
+}
+/* The plan marks its days with this too, so it and the calendar cannot disagree. */
+function sessionsMark(list){
+  if(list.some(r=>r.status==="sealed"))return "sealed";
+  return list.some(r=>recordProgress(r).touched>0)?"part":"claimed";
 }
 const CAL_GLYPH={sealed:"✓",part:"◐",claimed:"○",scheduled:"",none:""};
 /* Not a state: an activity rides on top of whatever the date already is, so a golf day
@@ -4801,7 +4832,9 @@ const CAL_STATE_WORDS={sealed:"finished",part:"logged, not finished",claimed:"st
   scheduled:"scheduled, not done",none:"nothing scheduled"};
 
 /* ---------- the programme screen ----------
-   The private library, and the one date the whole calendar hangs off. */
+   The plan to read, and behind Manage the library and the one date the whole calendar hangs
+   off. Reading never touches STATE: the plan draws from a block's own programme and stored
+   records, and only doToday() and openLogged() go through the claim. */
 let anchorEditing=false;
 /* A row on the active programme: the date, an info button for what it means, and the
    date itself as the way to change it. Editing reveals the input and the derived
@@ -4909,13 +4942,219 @@ function offerBlockStart(fresh){
   row.append(confirm);
   wrap.append(list,el("div",{className:"panel-edit"},other),row);
   sheetOpen(`Week 1 of “${txt(PROGRAM.meta.block)||"this block"}” starts on…`,
-    "You can change this later on Programme.",
+    "You can change this later on Programme, under Manage.",
     wrap);
+}
+/* The sub-screen, if it can still be shown: a programme can be removed or replaced under it. */
+function programmeSub(sub){
+  if(!cachedAccess()||!PROGRAM)return null;
+  return sub==="manage"||(sub==="session"&&APP.plan.at&&blockByKey(APP.plan.at.block))?sub:null;
+}
+function programmeTitle(){
+  const at=APP.plan.at;
+  return APP.sub==="manage"?"Manage programme":APP.sub==="session"?`Week ${at.week} · ${dayParts(at.day).short}`
+    :PAGE_TITLES.programme;
 }
 function renderProgrammePage(){
   const host=$("#pageBody");if(!host)return;
-  host.innerHTML="";
-  if(window.TPProfileUI&&TPProfileUI.renderProgramme)TPProfileUI.renderProgramme(host);
+  if(APP.sub&&APP.route==="programme"&&APP.sub!==programmeSub(APP.sub)){showRoute("programme");return;}
+  host.innerHTML="";DRAWN_ON=todayISO();
+  if(APP.sub==="session")renderPlanSession(host);
+  else if(cachedAccess()&&PROGRAM&&APP.sub!=="manage")renderPlan(host);
+  else if(window.TPProfileUI&&TPProfileUI.renderProgramme)TPProfileUI.renderProgramme(host);
+}
+function openPlanSub(sub,at){
+  APP.plan.at=at||null;APP.plan.scroll=currentScrollY();showRoute("programme",sub);scrollTop();
+}
+function backToPlan(){showRoute("programme");if(window.scrollTo)window.scrollTo(0,APP.plan.scroll);}
+/* The block being trained; before a new one starts that is still the last. */
+function planBlock(){
+  const today=todayISO();
+  return orderBlockOn(today)||blockForDate(today)||blocks().find(b=>b.active)||null;
+}
+/* The week it opens on: today's, or the first of a block still to start. */
+function planWeek(b){
+  const today=todayISO(),d=dateStateOf(today);
+  if(b.sched.anchorMonday>today)return 1;
+  return Math.min(b.sched.weeks,Math.max(1,d.block===b.key?d.week:suggestedWeek(today)));
+}
+/* One that is only in the account says how far it got through its saved copy. */
+function planSessions(b){
+  return sessionsInBlock(b).map(r=>{
+    if(!r.away)return r;
+    const p=TPSessions.getPayload&&TPSessions.getPayload(r.id)||{},progress=coachProgress(p);
+    const all=progress.total>0&&progress.done===progress.total;
+    return {...r,progress,status:txt(p.finishedAt)||(p.finishedAt==null&&all)?"sealed":"open"};
+  });
+}
+/* The programme's days with something in them that week, and any other day logged in it. */
+function planDays(b,week,list){
+  const days=b.sched.days.map(d=>d.label).filter(d=>sessionExercises(b.program,week,d).length||
+    list.some(r=>r.week===week&&r.day===d));
+  list.forEach(r=>{if(r.week===week&&days.indexOf(r.day)<0)days.push(r.day);});
+  return days;
+}
+function planDayName(day){
+  const short=dayParts(day).short,theme=dayTheme(day);
+  return theme.indexOf(short)===0?theme:short+" · "+theme;
+}
+/* What one planned day says: its mark, its words, and the session they are about. */
+function planState(b,week,day,list){
+  const mine=list.filter(r=>r.week===week&&r.day===day);
+  if(mine.length){
+    const mark=sessionsMark(mine),r=mine.filter(x=>sessionsMark([x])===mark).pop();
+    const p=recordProgress(r),on=fmtDateLong(r.date),far=p.total?`${p.done} of ${p.total} done`:"";
+    const bits=mark==="sealed"?["Finished "+on,p.done<p.total?far:""]:mark==="part"?["Unfinished",far,on]
+      :["Started "+on,"nothing logged"];
+    if(r.away)bits.push("on another device");
+    return {mark,rec:r,tone:mark==="sealed"?"done":mark==="part"?"now":"",words:bits.filter(Boolean).join(" · ")};
+  }
+  const today=todayISO(),d=dateStateOf(today),order=b.sched.inOrder;
+  const date=order?"":dateFor(week,day,b.sched),next=order&&nextInOrder(b);
+  const now=d.kind==="start"&&d.week===week&&d.day===day&&(!d.block||d.block===b.key);
+  const past=b.until<=today||(order?week<planWeek(b):date<today);
+  return {mark:"scheduled",rec:null,tone:now?"now":"",words:now?(order?"Next":"Today"):past?"Not done"
+    :order?(next&&next.week===week&&next.day===day?"Next":""):date===today?"Planned today":fmtDateLong(date)};
+}
+/* Folds are native disclosures, so a tap rebuilds nothing. What was opened by hand is kept
+   for the redraw every sync tick causes. */
+function planFold(key,open,title,note,kids,now){
+  const d=el("details",{className:"planfold",open:key in APP.plan.open?APP.plan.open[key]:open,
+    attrs:{"data-now":String(!!now)}},[el("summary",{},[el("span",{className:"pf-t"},title),
+    el("span",{className:"pf-n"},note)]),...kids]);
+  d.ontoggle=()=>{APP.plan.open[key]=d.open;};
+  return d;
+}
+function planRow(mark,title,words,tone,onclick){
+  const b=el("button",{className:"mrow planrow"},[
+    mark?el("span",{className:"cl-mark",attrs:{"data-state":mark,"aria-hidden":"true"}},CAL_GLYPH[mark]):null,
+    el("span",{className:"grow"},[el("span",{className:"pr-t"},title),
+      el("span",{className:"pr-s",attrs:{"data-tone":tone||""}},words)]),
+    el("span",{className:"mrow-c",attrs:{"aria-hidden":"true"}},"›")]);
+  b.onclick=onclick;
+  return b;
+}
+/* A block's weeks. `current` is the one to open, with everything before it in one fold so a
+   long programme starts where the athlete is; 0 lists them all closed. */
+function planWeeks(b,current){
+  const list=planSessions(b),over=b.until<=todayISO(),out=[],behind=[];
+  let done=0,all=0;
+  for(let w=1;w<=b.sched.weeks;w++){
+    const days=planDays(b,w,list),states=days.map(day=>planState(b,w,day,list));
+    const n=states.filter(x=>x.mark==="sealed").length,early=w<current;
+    const count=days.length&&(over||w<=current||states.some(x=>x.rec))?`${n} of ${days.length} finished`:"";
+    const rows=days.map((day,i)=>planRow(states[i].mark,planDayName(day),states[i].words,states[i].tone,
+      ()=>openPlanSub("session",{block:b.key,week:w,day})));
+    if(!rows.length)rows.push(el("p",{className:"cl-empty"},"No sessions this week."));
+    if(early){done+=n;all+=days.length;}
+    (early?behind:out).push(planFold(b.key+"|"+w,w===current,"Week "+w,count,rows,w===current&&!over));
+  }
+  return behind.length>1?[planFold(b.key+"|behind",false,"Weeks 1–"+behind.length,
+    `${done} of ${all} finished`,behind),...out]:[...behind,...out];
+}
+/* A programme in the library that follows this one. Old ones stay in the library, so it has
+   to be dated after this block or, with no date, be newer than the active one and untrained. */
+function nextInLibrary(){
+  const st=window.TPPrograms&&TPPrograms.getState?TPPrograms.getState():null;
+  const items=st&&Array.isArray(st.items)?st.items:[],active=items.find(i=>i.id===st.activeId);
+  const last=blocks().find(b=>b.active);
+  return items.filter(i=>i!==active&&(i.startDate?!!last&&mondayOf(i.startDate)>last.sched.anchorMonday
+    :!!active&&i.updatedAt>active.updatedAt&&!blocks().some(b=>txt(b.program.meta.block)===i.title)));
+}
+function renderPlan(host){
+  const today=todayISO(),b=planBlock();
+  if(!b)return;
+  const starts=b.sched.anchorMonday>today,week=planWeek(b),rev=progVersion(b.program);
+  const manage=el("button",{className:"quietaction"},"Manage ›");
+  manage.onclick=()=>openPlanSub("manage");
+  host.append(el("div",{className:"planhead"},[el("div",{className:"grow"},[
+    el("div",{className:"prog-name"},txt(b.program.meta.block)||"Training block"),
+    el("div",{className:"prog-meta"},[starts?"Starts "+fmtDateLong(b.sched.anchorMonday):"",
+      starts||b.until<=today?`${b.sched.weeks} weeks`:`Week ${week} of ${b.sched.weeks}`,rev?"v"+rev:""]
+      .filter(Boolean).join(" · "))]),manage]));
+  if(window.TPProfileUI&&TPProfileUI.renderProgrammeUpdate)TPProfileUI.renderProgrammeUpdate(host);
+  const plan=el("div");
+  nextInLibrary().forEach(i=>plan.append(planRow("",i.title,`Your next programme · ${i.weeks} weeks`,"now",
+    ()=>openPlanSub("manage"))));
+  plan.append(...planWeeks(b,week));
+  blocks().filter(x=>x!==b).reverse().forEach(x=>{
+    const ahead=x.sched.anchorMonday>today;
+    plan.append(planFold(x.key,false,`${ahead?"Next":"Earlier"} · ${txt(x.program.meta.block)||"Training block"}`,
+      ahead?"starts "+fmtDateShort(x.sched.anchorMonday):`${x.sched.weeks} weeks`,planWeeks(x,0)));
+  });
+  host.append(plan);
+}
+/* One planned session, to read. Its actions open a logged one on its own date or start this
+   one today; an earlier block is only for reading. */
+function renderPlanSession(host){
+  const {block,week,day}=APP.plan.at,b=blockByKey(block),today=todayISO();
+  const list=planSessions(b),mine=list.filter(r=>r.week===week&&r.day===day),st=planState(b,week,day,list);
+  const exs=sessionExercises(b.program,week,day),acts=el("div",{className:"planacts"});
+  const add=(className,label,onclick)=>{const x=el("button",{className},label);x.onclick=onclick;acts.append(x);};
+  const here=mine.filter(r=>!r.away).reverse();
+  here.forEach(r=>{const done=r.status==="sealed";
+    add(done?"ghost":"primary",r.date!==today?"Open "+fmtDateLong(r.date):done?"Review":"Resume",()=>openLogged(r));});
+  if(exs.length&&(b.active||b===planBlock())&&!mine.some(r=>r.date===today)){
+    add(mine.length?"quietaction":"primary",mine.length?"Do it again today":"Do this today",()=>doToday(b,week,day));
+    const other=sessionsOn(today).find(r=>r.day!==day);
+    if(other)acts.append(el("p",{className:"page-copy"},`Today already has ${planDayName(other.day)}. Both are kept.`));
+  }
+  host.append(el("div",{},[el("div",{className:"prog-name"},dayTheme(day)),
+    el("div",{className:"prog-meta"},txt(b.program.meta.block)),
+    el("div",{className:"pr-s",attrs:{"data-tone":st.tone}},st.words),acts]));
+  const cards=el("div"),authored=b.program.exercises.map(e=>Number(e.week)||1);
+  /* Only a v1 programme has rows for a week it did not write. */
+  if(exs.length&&week>Math.max(...authored))
+    cards.append(el("div",{className:"banner"},`Week ${week} · Week-1 numbers · apply the progression rule`));
+  if(!exs.length)cards.append(el("p",{className:"cl-empty"},"No exercises for this day in the programme."));
+  const entries=st.rec&&!st.rec.away?JSON.parse(JSON.stringify(st.rec.record.entries||{})):null;
+  exs.forEach(ex=>cards.append(planCard(ex,entries)));
+  host.append(cards);
+}
+/* An exercise as prescribed and, once its session exists, what the Overview says about it.
+   `entries` is a copy: reading a log fills in its missing keys. */
+function planCard(ex,entries){
+  const cat=catOf(ex),body=el("div",{className:"grow"},exerciseHead(ex)),row=el("div",{className:"ov-row"},body);
+  const c=el("div",{className:"card"},[el("span",{className:"rail"}),row]);
+  if(cat)c.style.setProperty("--cat",cat.color);
+  if(!entries)return c;
+  const stored=entries[ex.id]||{},e={...blankEntry(),...stored};normalizeEntry(e,stored);
+  const st=entryState(e);
+  if(st==="done")c.classList.add("done");
+  body.append(el("div",{className:"ov-status",attrs:{"data-state":st}},statusLine(ex,e)));
+  row.append(el("span",{className:"ov-badge",attrs:{"data-state":st,"aria-hidden":"true"}},STATE_BADGE[st]));
+  return c;
+}
+/* A stored session on its own date. Its week is its own, so the claim moves nothing. */
+function openLogged(r){
+  gotoDate(r.date,"programme");
+  /* Past midnight gotoDate() redraws the plan instead, and STATE is still another date's. */
+  if(APP.route==="date"&&STATE.day!==r.day)applyClaim(r.week,r.day);
+}
+/* Starts a planned session today, through the claim. A date holds one session per day label,
+   and claiming that label for another week would carry its sets across, so that is refused;
+   a session already logged on another date is started again only on a second yes. */
+function doToday(b,week,day,again){
+  const today=todayISO(),there=sessionsOn(today).find(r=>r.day===day);
+  if(there&&there.week===week&&there.block===b.key){openLogged(there);return;}
+  if(there){
+    sheetOpen("Today already has "+planDayName(day),
+      `Week ${there.week} · ${progressWords(recordProgress(there))}. A date can hold this day only once, so Week ${week} can't start today. Nothing has changed.`,
+      sheetActions("Open today's session",()=>openLogged(there)));
+    return;
+  }
+  const before=planSessions(b).filter(r=>r.week===week&&r.day===day);
+  if(before.length&&!again){
+    sheetOpen("Do this session again?",
+      `${planState(b,week,day,before).words}. Starting it today makes a second session. The first one stays as it is.`,
+      sheetActions("Start today",()=>doToday(b,week,day,true)));
+    return;
+  }
+  gotoDate(today,"programme");
+  applyClaim(week,day,false,b.key);
+  /* Typed text that has no place in this week is asked about first, and nothing is claimed. */
+  if(STATE.week!==week||STATE.day!==day||STATE.block!==b.key)return;
+  startSession();setView("focus");
 }
 /* ---------- the account screen ----------
    A menu: who you are and the sync line, then one row per setting showing its current
@@ -6670,7 +6909,8 @@ $("#tabCalendar").onclick=openCalendarPage;
 $("#tabProgramme").onclick=openProgrammePage;
 $("#tabClients").onclick=openClientsPage;
 $("#tabAccount").onclick=openAccountPage;
-$("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();else openAccountPage();};
+$("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();
+  else if(APP.route==="programme")backToPlan();else openAccountPage();};
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
 /* All three, because an installed iPhone app can resume without a visibility change. */

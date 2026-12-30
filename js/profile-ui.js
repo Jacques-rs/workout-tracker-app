@@ -290,12 +290,36 @@
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1]}`;
     }
 
-    /* The active programme, then the block start and the run-in-order switch (the app's,
-       passed in as `blockStart` and `runOrder`), then the library. Starting a workout is
-       the hub's job, not this one. */
-    function programmeSection(host, state) {
-      const library = programs && programs.getState ? programs.getState()
+    function libraryState() {
+      return programs && programs.getState ? programs.getState()
         : { status: "offline", items: [], activeId: "", pending: false, error: null };
+    }
+    /* The coach's why, shown at the one moment the athlete decides, and the tap that takes it. */
+    function updateParts(item) {
+      return [
+        item.changeNote ? node(document, "p", { className: "profile-programme-note",
+          textContent: `${item.programVersion ? `v${item.programVersion}: ` : ""}${item.changeNote}` }) : null,
+        button("Update device", "primary profile-wide", run(async () => {
+          if (options.onActivateProgram) await options.onActivateProgram(item.id);
+        }))
+      ];
+    }
+    /* On the plan itself, so noticing an update never depends on opening Manage. */
+    function updateSection(host) {
+      const library = libraryState();
+      const item = (Array.isArray(library.items) ? library.items : []).find(row => row.id === library.activeId);
+      if (!item || item.current) return;
+      host.append(node(document, "section", { className: "panel" }, [
+        node(document, "div", { className: "prog-update", textContent: "Update available" }),
+        ...updateParts(item)
+      ]));
+    }
+
+    /* What sits behind Manage: the active programme, then the block start and the run-in-order
+       switch (the app's, passed in as `blockStart` and `runOrder`), then the library. With no
+       programme it is the whole screen, and importing one comes first. */
+    function programmeSection(host, state) {
+      const library = libraryState();
       const summary = programSummary(options.getCachedProgram && options.getCachedProgram());
       const items = Array.isArray(library.items) ? library.items : [];
       const activeItem = items.find(item => item.id === library.activeId);
@@ -311,11 +335,6 @@
           library.pending ? "Still to save to your account" : !activeItem ? "On this device" : ""].filter(Boolean).join(" · ");
         const meta = node(document, "div", { className: "prog-meta" }, facts);
         if (waiting) meta.append(" · ", node(document, "span", { className: "prog-update", textContent: "Update available" }));
-        // The note is the coach's why, shown at the one moment the athlete decides to take it.
-        const pendingNote = waiting && activeItem.changeNote
-          ? node(document, "p", { className: "profile-programme-note",
-              textContent: `${activeItem.programVersion ? `v${activeItem.programVersion}: ` : ""}${activeItem.changeNote}` })
-          : null;
         const quiet = [];
         if (!activeItem && !library.pending && library.status === "ready" && state.status === "authenticated") {
           quiet.push(button("Back up to library", "quietaction", run(async () => {
@@ -330,10 +349,7 @@
         host.append(node(document, "section", { className: "panel prog-active" }, [
           node(document, "div", { className: "prog-name", textContent: summary.title }),
           meta,
-          pendingNote,
-          waiting ? button("Update device", "primary profile-wide", run(async () => {
-            if (options.onActivateProgram) await options.onActivateProgram(activeItem.id);
-          })) : null,
+          ...(waiting ? updateParts(activeItem) : []),
           options.blockStart ? options.blockStart() : null,
           options.runOrder ? options.runOrder() : null,
           quiet.length ? node(document, "div", { className: "prog-quiet" }, quiet) : null
@@ -363,20 +379,23 @@
         ]));
       });
 
-      if (!summary && !items.length && library.status !== "loading") {
-        libraryChildren.push(node(document, "p", { className: "page-copy",
-          textContent: importAllowed ? "No programme yet." : "No programme yet · import needs your account." }));
-      }
+      const noneYet = !summary && !items.length && library.status !== "loading"
+        ? node(document, "p", { className: "page-copy",
+            textContent: importAllowed ? "No programme yet." : "No programme yet · import needs your account." })
+        : null;
 
-      const importButton = button(importAllowed ? "Import from a file" : "Import unavailable", "quietaction", () => {
-        if (importAllowed && options.onImport) options.onImport();
-      });
+      const importButton = button(importAllowed ? "Import from a file" : "Import unavailable",
+        summary ? "quietaction" : "primary profile-wide", () => {
+          if (importAllowed && options.onImport) options.onImport();
+        });
       importButton.disabled = !importAllowed;
       host.append(node(document, "section", { className: "panel" + (library.status === "error" ? " profile-error" : "") }, [
+        noneYet,
+        ...(summary ? [] : [importButton]),
         others.length ? node(document, "div", { className: "panel-title", textContent: "Library" }) : null,
         libraryCopy ? node(document, "p", { className: "page-copy", textContent: libraryCopy }) : null,
         ...libraryChildren,
-        importButton
+        ...(summary ? [importButton] : [])
       ]));
     }
 
@@ -447,6 +466,7 @@
       renderAccount: sectionRenderer(accountSection),
       renderAccountData: sectionRenderer(accountDataSection),
       renderProgramme: sectionRenderer(programmeSection),
+      renderProgrammeUpdate: updateSection,
       offDeviceCount: () => offDeviceItems().length,
       signOut,
       programSummary,
