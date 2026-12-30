@@ -17,6 +17,9 @@ the headline. List the files so there is no ambiguity about which logs these are
 > Everything completed except Friday's sled, cut short; front squat top sets ran 20 kg under
 > prescription all week.
 
+If a session's `finishedAt` is `""`, say it was not finished. If the key is absent, say nothing, or
+"not known if finished" where it matters — never "unfinished".
+
 If the window also holds sessions an earlier "no change" review covered, say so in one line and
 treat them as trend context.
 

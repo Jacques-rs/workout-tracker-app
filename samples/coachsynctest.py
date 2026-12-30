@@ -10,14 +10,18 @@ against the local stack.
 Run from the repo root:
   python3 samples/coachsynctest.py
 """
+import contextlib
 import copy
+import io
 import json
 import os
 import sys
+import tempfile
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "athlete", "skills", "program-builder", "scripts"))
-from coach_sync import (log_names, program_key, revision_problems,  # noqa: E402
+from coach_sync import (cmd_pull, log_names, program_key, revision_problems,  # noqa: E402
                         session_filename, slug)
 
 failures = []
@@ -80,6 +84,42 @@ check("a conflict copy keeps its own suffix",
       pulled[1] == canon[:-5] + "-conflict-cccccccc.json", pulled[1])
 check("another day on the same date is untouched",
       pulled[3] == session_filename({"date": "2026-01-12", "day": DAY2}))
+
+
+class FakeAccount:
+    """The two reads a pull makes, answered from memory."""
+    def __init__(self, sessions):
+        self.sessions = sessions
+
+    def rpc(self, name, **args):
+        return {"coach_programs": [{"payload": base}],
+                "coach_athletes_linked": [],
+                "coach_session_logs": self.sessions}[name]
+
+
+FINISH = {"2026-01-19": {"finishedAt": "2026-01-19T17:41:52.310Z"},
+          "2026-01-20": {"finishedAt": ""}, "2026-01-21": {}}
+with tempfile.TemporaryDirectory() as root:
+    with contextlib.redirect_stdout(io.StringIO()):
+        cmd_pull(FakeAccount([{"id": date, "payload": {"schema": "tp-session-3", "date": date,
+                                                       "day": DAY1, **finish}}
+                              for date, finish in FINISH.items()]),
+                 types.SimpleNamespace(athlete="fixture-slug", since=None, root=root))
+    logs = os.path.join(root, "fixture-slug", "logs")
+    got = {}
+    for name in os.listdir(logs):
+        with open(os.path.join(logs, name), encoding="utf-8") as f:
+            log = json.load(f)
+        got[log["date"]] = {k: v for k, v in log.items() if k == "finishedAt"}
+check("a pull keeps finished, not finished and not known apart", got == FINISH, got)
+
+with open(os.path.join(ROOT, "athlete", "skills", "review-workout-log", "SKILL.md"),
+          encoding="utf-8") as f:
+    skill = " ".join(f.read().split())
+check("the review skill reads finishedAt and keeps an absent key as not known",
+      "`finishedAt` says whether they tapped Finish" in skill
+      and "Key absent, on any version: not known." in skill
+      and "Never call that session unfinished" in skill)
 
 # --- Allowed ----------------------------------------------------------------
 logged = {(1, DAY1)}

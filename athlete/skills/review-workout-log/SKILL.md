@@ -86,6 +86,11 @@ handful of readings that change a **conclusion**.
   `tracking.painPerExercise: true` means *no pain logged this time*; with `false` the athlete
   does not track pain at all and the pain-monitoring rules simply do not apply. Absent pain data
   is never a clean week. A missing `tracking` key (older files) means treat everything as true.
+- **`finishedAt` says whether they tapped Finish, in three states.** A time: finished, so what is
+  not done was left out on purpose. `""`: not finished when it last synced — still training,
+  walked out, or forgot to tap — so go by the entries, and ask if the answer would change the
+  proposal. **Key absent, on any version: not known.** Never call that session unfinished, and
+  never count it as cut short on that basis.
 - **`done: false` entries are data.** `entries` covers every exercise for the day, including
   untouched ones. What was skipped is often the most informative part of the file.
 - **Nothing parses.** Every logged and prescribed value is a string — ranges, prose, and an RPE
@@ -232,6 +237,7 @@ A single chat response, structured as `reference/review-output-template.md`. No 
   schema, and `tracking` was checked before any empty pain value was read as a zero.
 - The entries were read as written: `sets[]` used where present and never averaged, circuit rows
   and the flat final result read together, and `done: false` exercises accounted for.
+- No session is called unfinished unless its `finishedAt` is `""`; an absent key is *not known*.
 - The pain trend is assessed **across weeks**, not from this session alone.
 - Every proposed change names its reason, one variable moves per exercise, and every change
   lands in a week with no logged session.

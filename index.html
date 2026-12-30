@@ -3055,7 +3055,8 @@ function normalizeEntry(e){
      lastSetAt   when a set was last committed. The rest clock is always now − this, so
                  there is no timer state to drift, corrupt or desynchronise.
 
-   None of them reach a log file: buildSessionPayload() names every exported key. */
+   Only the finish reaches a log file, as `finishedAt`: buildSessionPayload() names every
+   exported key. */
 function normalizeSessionState(s){
   let changed=false;
   const status=s.status==="sealed"?"sealed":"open";
@@ -4473,12 +4474,23 @@ function coachProgressWords(p){
   if(!p.total)return "Nothing prescribed";
   return `${p.done} of ${p.total} done`+(p.touched>p.done?` · ${p.touched-p.done} in progress`:"");
 }
-/* One session in full: what day it is, how far through, the check-in, every exercise. */
+/* Whether the athlete tapped Finish. A log without the key cannot say, and must never read
+   as unfinished. The day is named when it is not the session's own: logged late. */
+function coachFinishWords(payload){
+  const at=payload&&payload.finishedAt;
+  if(typeof at!=="string")return "Not known if finished";
+  if(!txt(at))return "Not finished";
+  const t=new Date(txt(at)),day=isNaN(t.getTime())?"":isoOf(t);
+  return ["Finished",day&&day!==txt(payload.date)?fmtDateLong(day):"",fmtTime(at)].filter(Boolean).join(" ");
+}
+/* One session in full: what day it is, whether it was finished, how far through, the
+   check-in, every exercise. */
 function coachSessionView(rec){
   const payload=rec.payload,p=coachProgress(payload);
   const box=el("div");
   box.append(el("div",{className:"cl-sub"},
     [el("strong",{},"Week "+rec.week)," · ",dayParts(rec.day).short," · ",dayTheme(rec.day)]));
+  box.append(el("div",{className:"cl-sub"},coachFinishWords(payload)));
   box.append(el("div",{className:"cl-progress",attrs:{"data-state":coachProgressState(p)}},
     coachProgressWords(p)+(rec.updatedAt?" · last change "+coachAgo(rec.updatedAt):"")));
   box.append(coachCheckin(payload));
@@ -5839,6 +5851,13 @@ function sessionExercises(program,week,day){
   const v2=program.meta&&program.meta.schema==="tp-program-2";
   return program.exercises.filter(ex=>ex.day===day&&(!v2||Number(ex.week)===Number(week)));
 }
+/* `finishedAt`: a time = finished, "" = not finished, absent = not known. A record that
+   cannot say — stored before sealing existed, or sealed with no time — must leave the key
+   out, because "" would tell the coach the athlete walked out. */
+function exportFinish(s){
+  if(s.status==="sealed")return txt(s.sealedAt)?{finishedAt:txt(s.sealedAt)}:{};
+  return s.status==="open"?{finishedAt:""}:{};
+}
 /* Pure enough for queue backfill: it receives the stored session and the programme that
    authored it rather than reading whichever workout happens to be open now. The returned
    wire shape is exactly the existing tp-session-3 export contract. */
@@ -5869,6 +5888,7 @@ function buildSessionPayload(stored,program){
        spot an athlete who never re-imported. 0 means the programme predates versioning. */
     programVersion:programVersionOf(program),
     week,day,date:txt(s.date),
+    ...exportFinish(s),
     exportedAt:new Date().toISOString(),
     tracking,
     /* Merged, like entries: a session stored before a check-in field existed must

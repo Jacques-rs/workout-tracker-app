@@ -2,7 +2,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { createSessionStore, QUEUE_KEY } = require("../js/session-store.js");
+const { createSessionStore, samePayload, QUEUE_KEY } = require("../js/session-store.js");
 
 function memoryStorage() {
   const values = new Map();
@@ -165,8 +165,16 @@ function fakePrograms(programId) {
   store.stage(key, programId, payload("second edit"));
   await store.refresh();
   assert.equal(client.rows[0].revision, 2, "a current revision updates in place");
+  const finished = { ...payload("second edit"), finishedAt: "2026-08-16T10:30:00.000Z" };
+  assert.equal(samePayload(finished, payload("second edit")), false, "a finish alone is a change worth sending");
+  store.stage(key, programId, finished);
+  await store.refresh();
+  assert.equal(client.rows[0].payload.finishedAt, finished.finishedAt, "the account row carries the finish");
+  store.stage(key, programId, { ...finished, finishedAt: "" });
+  await store.refresh();
+  assert.equal(client.rows[0].payload.finishedAt, "", "and a reopen clears it");
   client.rows[0].payload = payload("other device edit");
-  client.rows[0].revision = 3;
+  client.rows[0].revision++;
   store.stage(key, programId, payload("stale local edit"));
   await store.refresh();
   assert.equal(client.rows.length, 2, "a stale local revision is preserved as another row");

@@ -349,6 +349,23 @@ console.log("\ndevice-first session synchronization boundary");
   is(staged[0].payload.schema, "tp-session-3", "the cloud payload is the existing export contract");
   is(staged[0].payload.session.overall, "Saved locally before cloud staging",
     "the queued snapshot contains the just-saved keystroke");
+
+  /* Finish, an edit afterwards, and a reopen each reach the account through that snapshot. */
+  const sent = () => staged[staged.length - 1].payload.finishedAt;
+  is(sent(), "", "a session being logged syncs as not finished");
+  app.finishSession();
+  const finished = app.getSession().sealedAt;
+  assert(!!finished && sent() === finished, "tapping Finish syncs the time it was tapped");
+  const edited = app.getSession();
+  edited.session.overall = "Typo fixed afterwards";
+  app.saveSession(edited);
+  is([staged[staged.length - 1].payload.session.overall, sent()], ["Typo fixed afterwards", finished],
+    "editing a finished session syncs the edit and keeps the finish time");
+  app.confirmReopen();
+  sheetButton(/^Reopen day/).onclick();
+  is(sent(), "", "reopening the day syncs it as not finished again");
+  staged.length = 1;
+
   app.APP.source = "sample";
   app.saveSession(app.getSession());
   is(staged.length, 1, "sample sessions never cross the personal sync boundary");
@@ -1194,6 +1211,20 @@ console.log("\nexport — whitelist, never a leaked app-local key");
   is(out.tracking.perSetLogging, true, "tracking always records per-set logging as available now");
   const untouched = out.entries.find(x => x.exercise !== ex.name);
   is(untouched.sets, [], "an untouched exercise exports sets: []");
+}
+
+console.log("\nfinishedAt — finished, not finished, or not known");
+{
+  const prog = loadFixture("program.v2.sample.json");
+  const at = "2026-07-27T17:41:52.310Z";
+  const built = lifecycle => app.buildSessionPayload(
+    { week: 1, day: prog.meta.days[0], date: "2026-07-27", session: {}, entries: {}, ...lifecycle }, prog);
+  is(built({ status: "sealed", sealedAt: at }).finishedAt, at, "a finished session carries when");
+  is(built({ status: "open", sealedAt: "" }).finishedAt, "", "an open one says not finished");
+  assert(!("finishedAt" in built({})), "a record from before Finish existed leaves the key out: not known");
+  assert(!("finishedAt" in built({ status: "sealed", sealedAt: "" })),
+    "and a finish with no time is never exported as not finished");
+  is(built({ status: "sealed", sealedAt: at }).schema, "tp-session-3", "with no new schema version");
 }
 
 console.log("\nexport respects the selected week");
@@ -3522,6 +3553,22 @@ console.log("\nClients: a coach reads a linked athlete's session as it happens, 
   is([app.APP.coach.week, app.APP.coach.day], [4, programme.meta.days[1]], "an empty cell opens what is planned");
   assert(page.findAll(n => n.classList.contains("ex-name")).length > 0 && /not logged/.test(page.text),
     "…as the programme prescribes it");
+
+  const words = payload => app.coachFinishWords(payload);
+  const localTime = app.fmtTime(live.finishedAt);
+  for(const old of ["session.sample.json", "session.v2.sample.json"])
+    is(words(fixture(old)), "Not known if finished", `${old} has no finish to report, and is not called unfinished`);
+  is(words({ ...live, finishedAt: "" }), "Not finished", "an open session is said to be not finished");
+  const own = app.isoOf(new Date(live.finishedAt));
+  is(words({ ...live, date: own }), "Finished " + localTime, "a finished one says when");
+  is(words({ ...live, date: "2026-07-20" }), `Finished ${app.fmtDateLong(own)} ${localTime}`,
+    "…and names the day when it was finished on another one");
+  for(const [value, expected] of [["", /Not finished/], [undefined, /Not known if finished/],
+                                  [live.finishedAt, /Finished .*\d/]]){
+    if(value === undefined)delete live.finishedAt; else live.finishedAt = value;
+    app.openClient("a1");
+    assert(expected.test(page.text), `the client's session on screen says ${expected}`);
+  }
 
   live.tracking = { ...live.tracking, painPerExercise: false, painOnWaking: false };
   app.openClient("a1");

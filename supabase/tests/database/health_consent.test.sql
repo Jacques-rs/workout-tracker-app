@@ -153,5 +153,11 @@ select is(
   '{"painNextMorning":false,"readiness":true}'::jsonb,
   'a v2 log has only the switches it already carried marked untracked');
 
+select is(
+  private.strip_health('{"schema":"tp-session-3","finishedAt":"2026-10-19T17:41:52.310Z",
+    "session":{"sleep":"4"}}'::jsonb) ->> 'finishedAt',
+  '2026-10-19T17:41:52.310Z',
+  'when the session was finished is not a health reading and still reaches the coach');
+
 select * from finish();
 rollback;
