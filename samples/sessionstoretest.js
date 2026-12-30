@@ -162,9 +162,11 @@ function fakePrograms(programId) {
   assert.equal(saved.items[key].payload, null, "a clean mapping drops its duplicate queue payload");
 
   console.log("\nrevision update and recoverable conflict");
-  store.stage(key, programId, payload("second edit"));
+  store.stage(key, programId, { ...payload("second edit"), week: 2 });
   await store.refresh();
   assert.equal(client.rows[0].revision, 2, "a current revision updates in place");
+  assert.equal(client.rows.length, 1, "a changed week does not make a second row");
+  assert.equal(client.rows[0].week, 2, "it corrects the week on the same one");
   client.rows[0].payload = payload("other device edit");
   client.rows[0].revision = 3;
   store.stage(key, programId, payload("stale local edit"));

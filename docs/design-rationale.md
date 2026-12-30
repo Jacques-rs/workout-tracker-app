@@ -47,7 +47,13 @@ goes off-plan, and a day-only picker would quietly serve the wrong week's prescr
 any navigation problem, because you would train off it.
 
 A scheduled date that passes with nothing logged stays **not done** — greyed and quiet, never red,
-never auto-rolled forward. Two sessions on one date are allowed and listed, but not designed for.
+never auto-rolled forward.
+
+**A wrong week is a correction; a different day is a second session.** Changing the week keeps what
+was logged and moves it to the same exercises, because the athlete did those sets and only the
+label was wrong. When an exercise has no certain match the app stops and names it: a set under the
+wrong lift is worse than a question, because nothing downstream can tell. Changing the day leaves
+the first session alone, because those sets were that day's work, and the date lists both.
 
 **Blocks follow one another and never overlap.** Every date belongs to at most one block, so the
 schedule never offers two prescriptions for one day; a new block that starts early cuts the old one

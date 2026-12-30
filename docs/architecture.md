@@ -48,7 +48,7 @@ attributes only, because the profile module's refresh calls it on every tick.
 Inside the date view:
 
 - **Header** (sticky, two rows) — a back arrow and a tappable context line on row 1; a worded Overview/Log toggle and `n/m done` on row 2, with either the progress bar (Overview) or the pip strip (Log) beneath. Nothing here is an input. **The context line reads differently per view**: the block name and `Week n of m` in Overview, where the date view states the date itself directly below, and `Week 3 · Thu 3 Sep` over the day's theme in Log, where there is no date head. Saying the date twice on one screen is duplication. Tapping it opens the claim picker. The progress bar has **two fill layers** (`#pbarDone`, and the dimmer `#pbarPart` behind it) so a session with four exercises half-logged doesn't read as 0% through, and the pips carry **three** states, not two (`data-done`, `data-part`).
-- **`<main>` in Overview — the date view.** In order: `dateHead()` (the date, what is on it, its state, one primary action, and the quiet claim action), any banners, the check-in (one row until tapped), the exercise cards, then `dateFoot()` (Finish session, or the seal line and a quiet **Save a copy** link). **The check-in never gates Start**, which is why the primary action sits above it.
+- **`<main>` in Overview — the date view.** In order: `dateHead()` (the date, what is on it, its state, one primary action, and the quiet claim action), `sessionList()` when the date holds another session, any banners, the check-in (one row until tapped), the exercise cards, then `dateFoot()` (Finish session, or the seal line and a quiet **Save a copy** link). **The check-in never gates Start**, which is why the primary action sits above it.
   - **Overview always renders a status line** (see `statusLine()`), plus a right-aligned `○ / ◐ / ✓` badge. There must always be one: an absent line cannot be told apart from a status that failed to render, and it would leave a typed-but-uncommitted set invisible everywhere outside the editor.
 - **`<main>` in Log — the focus logger.** Exactly one exercise. Order is load-bearing: name → prescription → the `Capture` chips → **the instrument rail** (the rest clock — or, for an EMOM or work/rest interval, the interval timer in its place — and "last time", which opens a read-only popup of that session's sets) → **the set editor** → coach notes / progression rule / Summary & notes. The reference material must stay *below* the editor: three collapsibles above the fields push the primary action off a 320×568 screen.
 
@@ -87,7 +87,7 @@ order in the file** — keep additions in the matching section, and if you add o
 12. **where the athlete is in the block** — `suggestedWeek()` and the position helpers. Position is always derived, never stored.
 13. **the derived schedule** — `WEEKDAYS`/`parseWeekday()`, `dayEntries()`, `programKeyOf()`, `anchorFor()`/`saveAnchor()`/`setAnchorMonday()`, `scheduleFor(program)`, `refreshSchedule()` and the live `SCHEDULE`, then the two directions: `dateFor(week, dayLabel)` and `scheduleForDate(date)`.
 14. **the block timeline** — `blocks()` (the derived, date-ordered list), `blockForDate()`/`contextBlock()`, `blockOfSession()`, `dateProgram()`/`dateSchedule()`, `retireActiveBlock()`/`unarchiveBlock()`, `suggestedStart()`, `recoverBlocks()`.
-15. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `applyClaim(week, day)`, `startSession()`.
+15. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)`, `startSession()`.
 16. **sealing** — `sealSession()`, `unsealSession()`, `markExported()`. Local, works with the radio off, and an edit never un-seals. Also `prescribedSets(ex)`/`targetSets(ex, e)`.
 17. **session persistence** — `sessionKey()` (empty when no day is claimed, so a stray autosave cannot file a `::null` record), `getSession()`, `saveSession()`. Device storage always completes before `TPSessions.stage()` snapshots personal work for asynchronous sync.
 18. **deriving the flat summary from `sets[]`** — `deriveSummary()`/`deriveReps()`/`withUnit()`/`pickMode()`/`pickMax()`/`applyDerivedSummary()`. Must fail safe on empty or partial data; see the quirk below.
@@ -99,7 +99,7 @@ order in the file** — keep additions in the matching section, and if you add o
 24. **view mode** — `viewMode()`, `setView()`, `syncView()` (toggle state, footer/header visibility, and capture/restore of the runtime-only Overview scroll position), `firstUndone()`, `resetFocus()`, `clampFocus()`, `goFocus(i)`, `stepFocus(d)`, `renderNav()` (rebuilds the pips) and `paintNav()` (repaints their state without touching structure).
 25. **the session check-in** — `sessionCard()`, rendered into `#checkinHost` by `renderCheckin()`, which rebuilds *only* that block because the exercise list below holds a scroll position a full rebuild would throw away.
 26. **other activity** — `activitiesOn()`, `upsertActivity()`, `removeActivity()`, `activityDates()`, `openActivitySheet()`, `activityList()`. Unprescribed training kept per date, outside every session; it never marks a day done, moves the schedule or reaches a session export.
-27. **the date view** — `dateHead()`, `dateFoot()`, `sessionProgressLine()`, `sealLine()`, `openClaimPicker()` (week and day together, the current selection preselected), `confirmFinish()`, `confirmReopen()`.
+27. **the date view** — `dateHead()`, `sessionList()`, `dateFoot()`, `sessionProgressLine()`, `sealLine()`, `openClaimPicker()` (week and day together, the current selection preselected), `confirmFinish()`, `confirmReopen()`.
 28. **the hub** — `renderHome()`/`homeToday()`/`weekStrip()`, `recordProgress()` (progress for a session we are *not* standing in, so it cannot call `dayExercises()`), `lastMissed()`.
 29. **the calendar** — `renderCalendar()`, `calendarRange()`, `calendarMark()`, `calendarPain()`, `calendarLegend()`.
 30. **the programme screen** — `blockStartRow()` (the block anchor as a row; tapping the date reveals the input, the derived weekdays and the block it follows, so it can be checked rather than trusted — `profile-ui.js` places it under the active programme through its `blockStart` option), `offerBlockStart()` (the new-block start sheet), `renderProgrammePage()`.
@@ -239,8 +239,8 @@ date, and claims always win: `dateStateOf(iso)` looks for stored sessions first 
 and no schedule state that can drift out of sync with reality — training Tuesday's session on
 Wednesday means opening Wednesday, picking a different day, and the session you create *is* the
 claim. A scheduled date that passes with nothing logged simply stays not-done: greyed and quiet,
-never red, never rolled forward. Two sessions on one date are allowed and listed, just not designed
-for.
+never red, never rolled forward. When a date holds two sessions it opens on the unfinished one
+touched last, and lists both.
 
 **The subtlest way to break this** is `saveSession()`, which writes `week`/`day` from `STATE` on
 every keystroke. `STATE.week`/`STATE.day` must therefore always be adopted from the claim
@@ -342,7 +342,14 @@ Note `entries` is an **object keyed by exercise id** in storage, but is flattene
 
 `renumber()` renormalises `set` numbers **in the array before saving** — renumbering during render instead leaves stale numbers in storage after a removal, which is a bug that only shows up in an exported file.
 
-Under v2 the same stored session can hold entries from more than one week (the key is date + day, not week), because the athlete can flip the week selector on the same date. That is harmless: exercise ids are week-scoped, and the export only emits the currently selected week's exercises.
+### Changing the week or day
+
+A v2 exercise id belongs to one week, and the screen, the progress count and the export all read `entries` through the open week's ids. An entry left under another week's id is therefore invisible and unexported, so **a session's `week` never changes without its entries**: `applyClaim()` is the only writer of that change and it re-files each whole entry (sets, draft, circuit, notes, `setTarget`) in the same save.
+
+- **The match is by name, and only when it is certain** (`sameExercise()`). A name used twice in a day is told apart by its sets and reps, never by position. `measuredAlike()` also refuses a row that would change what a value means: seconds to reps, rounds to an AMRAP.
+- **A logged entry with no certain match stops the whole change.** `confirmWeekMove()` names each one; nothing is written until the athlete cancels or removes them with a second tap. An entry already filed under the target id (a session last saved by a build that did not move entries) counts as no match, so neither log overwrites the other.
+- **The day is part of the session key, so changing it never touches the first session.** `sessionList()` shows every session on the date whenever there is one besides the session on screen. Opening one is a read: it adopts that record's week and block and writes nothing.
+- v1 has one set of rows for every week, so no id changes and nothing moves.
 
 ### Migrating a stored entry
 
@@ -365,7 +372,7 @@ Every input has an `oninput`/`onchange` handler that mutates the session object 
 
 ## Known quirks (intentional, but surprising)
 
-- **A session key is source + `date` + `day`, not week.** Personal and sample sources have separate prefixes. Within either namespace, re-claiming the week does not switch sessions; it rewrites `week` on the one already stored, which is exactly what a correction should do. Because the date is in the key, **every session already on a phone lands on its correct calendar date with no migration** — that is the whole justification for keeping the key as it is.
+- **A session key is source + `date` + `day`, not week.** Personal and sample sources have separate prefixes. Within either namespace, re-claiming the week does not switch sessions; it moves the one already stored to that week, under the same key and so the same account row (see "Changing the week or day"). Because the date is in the key, **every session already on a phone lands on its correct calendar date with no migration** — that is the whole justification for keeping the key as it is.
 - **Opening a date switches sessions, and that is the navigation model.** It is how a session gets corrected or completed after the fact, and now also how the calendar works. (`tp-session-3` moved the morning reading to a pre-session `amPainOnWaking` for this reason; see `docs/data-contracts.md`.)
 - **Exercises are filtered by `day` and `week` — but only for `tp-program-2`.** A v1 programme is a Week-1 template, so filtering it by week would empty the list; it keeps the day-only filter and the "apply your progression rule" banner. `isV2()` is the only place that decides, and `dayExercises()` is the only filter — rendering, the progress bar and the export all call it. See `docs/data-contracts.md`.
 - **Ordinary work is one set at a time; circuits are format-aware.** Fixed `N rounds` defaults to a one-tap round counter. AMRAP, EMOM, for-time work and ladders default to a tailored final-result form. A quiet mode sheet switches among Quick rounds, Round details and Final result; changing after data exists requires an explicit reset. `tracking.perSetLogging` remains stamped `true` for compatibility, even though a final-result circuit can validly export `sets: []` with populated flat fields.

@@ -1645,8 +1645,8 @@ console.log("\nreload mid-session restores the claim, not the schedule's guess")
   app.applyClaim(4, d1);
   is(JSON.parse(store.get(app.sessionKey())).week, 4, "re-claiming rewrites the stored week");
   is(app.sessionsOn(today).length, 1, "without leaving a second session on the date");
-  is(app.getSession().entries["w3d1e1"].sets[0].load, "97.5",
-    "and the logged set is not lost by the correction");
+  is(app.getSession().entries["w4d1e1"]?.sets[0].load, "97.5",
+    "and the logged set moves to the claimed week's row");
 
   /* A different day on the same date is a different session, and adopts its own week. */
   app.applyClaim(2, d2);
@@ -1664,6 +1664,226 @@ console.log("\nreload mid-session restores the claim, not the schedule's guess")
   reload();
   is(app.STATE.week, 5, "a v1 programme restores its claimed week too");
   assert(!app.isV2(), "…and is still read as v1");
+}
+
+console.log("\nchanging the week or day never loses what was logged");
+{
+  /* Exercise ids belong to one week, so everything filed under them has to move with the
+     claim. Each case below is a way logged work could vanish, double up or land on the
+     wrong exercise. */
+  const today = app.todayISO(), wd = app.weekdayOf(today);
+  const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
+  const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
+  const row = (week, day, i, x) => ({ id: `w${week}d${day === d1 ? 1 : 2}e${i + 1}`, week, day,
+    load: "", rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "", ...x });
+  const S = (name, sets = "3", reps = "5") => ({ name, sets, reps });
+  /* weeks: [[day-1 rows], …]; every week has the same single day-2 row. */
+  const programme = (block, weeks) => ({ meta: { schema: "tp-program-2", block, athlete: "Sample",
+      athleteId: "sample", weeks: weeks.length, days: [d1, d2] },
+    exercises: weeks.flatMap((list, w) => [...list.map((x, i) => row(w + 1, d1, i, x)),
+      row(w + 1, d2, 0, S("Strict press"))]) });
+  const open = weeks => {
+    store.clear(); ACTIVE_ELEMENT = null;
+    app.SETTINGS = { ...app.SET_DEFAULTS, view: "list" };
+    app.loadProgram(programme("Moves", weeks));
+    app.sheetClose();                                  /* the new block's start sheet */
+    app.applyClaim(1, d1);
+  };
+  const set = (load, reps = "5") => ({ set: 1, load, reps, rpe: "8", painDuring: "", note: "" });
+  /* File work under the row the athlete would have been on. */
+  const log = (name, patch) => {
+    const s = app.getSession(), ex = app.dayExercises().find(x => x.name === name);
+    Object.assign(app.entryFor(s, ex), patch); app.saveSession(s);
+  };
+  const raw = day => JSON.parse(store.get(`tp_sess_v1::${today}::${day}`));
+  const entryOn = name => app.getSession().entries[(app.dayExercises().find(x => x.name === name) || {}).id] || app.blankEntry();
+  const exported = name => app.buildSessionExport().entries.find(e => e.exercise === name);
+  const sheetOpenNow = () => stubFor("#sheetWrap").classList.contains("in");
+  const sheetText = () => stubFor("#sheetTitle").text + stubFor("#sheetCopy").text + stubFor("#sheetBody").text;
+
+  /* On screen, in the saved copy and in the account — with the order changed between weeks,
+     so matching by position would put squats under the row. */
+  open([[S("Back squat"), S("Barbell row")], [S("Barbell row"), S("Back squat")]]);
+  const staged = [];
+  sandbox.TPPrograms = sandbox.window.TPPrograms = { getActiveIdentity: () => ({ id: "cloud-programme" }) };
+  sandbox.TPSessions = sandbox.window.TPSessions = { stage: (key, id, payload) => staged.push({ key, id, payload }) };
+  const typed = { load: "62.5", reps: "8", rpe: "", painDuring: "", note: "", dirty: true, edited: { load: true, reps: true } };
+  log("Back squat", { sets: [set("100"), set("105"), set("107.5"), set("110")].map((x, i) => ({ ...x, set: i + 1 })),
+    setTarget: 5, done: true, notes: "belt on", load: "110", reps: "4x5" });
+  log("Barbell row", { draft: typed });
+  app.applyClaim(2, d1);
+  is(app.STATE.week, 2, "a week change with every exercise in the new week goes straight through");
+  assert(!sheetOpenNow(), "…without asking anything");
+  is(entryOn("Back squat").sets.map(x => x.load), ["100", "105", "107.5", "110"],
+    "the logged sets, extra ones included, are on screen under the same exercise");
+  is([entryOn("Back squat").done, entryOn("Back squat").notes, entryOn("Back squat").setTarget],
+    [true, "belt on", 5], "with their done mark, note and adjusted set count");
+  is([entryOn("Barbell row").draft.load, entryOn("Barbell row").draft.dirty, entryOn("Barbell row").sets.length],
+    ["62.5", true, 0], "a typed set moves too, still typed and still not logged");
+  is(Object.keys(raw(d1).entries).sort(), ["w2d1e1", "w2d1e2"], "nothing is left behind to be a second copy");
+  is([exported("Back squat").sets.length, exported("Back squat").notes, exported("Barbell row").sets.length],
+    [4, "belt on", 0], "the saved copy carries the sets");
+  const sent = staged[staged.length - 1];
+  is([sent.payload.week, sent.payload.entries.find(e => e.exercise === "Back squat").sets.length], [2, 4],
+    "and so does what is sent to the account");
+  is([...new Set(staged.map(x => x.key))], [`tp_sess_v1::${today}::${d1}`],
+    "under the same key, so the same account row is updated");
+  app.applyClaim(1, d1);
+  is([entryOn("Back squat").sets.length, Object.keys(raw(d1).entries).sort()], [4, ["w1d1e1", "w1d1e2"]],
+    "and changing back brings everything back");
+  sandbox.TPPrograms = sandbox.window.TPPrograms = undefined;
+  sandbox.TPSessions = sandbox.window.TPSessions = undefined;
+
+  /* Conditioning. */
+  open([[S("Couplet", "4 rounds", "10 burpees")], [S("Couplet", "5 rounds", "10 burpees")],
+        [S("Couplet", "12 min AMRAP", "10 burpees")]]);
+  log("Couplet", { circuit: { ...app.blankCircuit(), mode: "quick", rounds: 2, touched: true },
+    sets: [{ ...set("", "As prescribed"), rpe: "" }, { ...set("", "1:42"), set: 2, rpe: "" }] });
+  app.applyClaim(2, d1);
+  is([entryOn("Couplet").sets.map(x => x.reps), entryOn("Couplet").circuit?.rounds, entryOn("Couplet").circuit?.mode],
+    [["As prescribed", "1:42"], 2, "quick"], "conditioning rounds move with their circuit");
+  app.applyClaim(3, d1);
+  assert(sheetOpenNow() && app.STATE.week === 2,
+    "rounds are not silently re-read as an AMRAP result: that asks first");
+  app.sheetClose();
+
+  /* Not in the new week: named, and nothing moves until the athlete chooses. */
+  open([[S("Back squat"), S("Barbell row"), S("Curl")], [S("Back squat")]]);
+  log("Back squat", { sets: [set("100")] });
+  log("Barbell row", { sets: [set("60")] });
+  app.sealSession();
+  const key = `tp_sess_v1::${today}::${d1}`, before = store.get(key);
+  app.applyClaim(2, d1);
+  assert(sheetOpenNow(), "an exercise the new week does not have stops the change");
+  assert(/Barbell row/.test(sheetText()), "and is named");
+  assert(!/Back squat|Curl/.test(sheetText()), "while the ones that can move, or hold nothing, are not");
+  is([app.STATE.week, app.STATE.day], [1, d1], "the open week has not changed");
+  is(store.get(key), before, "and not one byte of the stored session has");
+  sheetButton(/^Cancel$/)?.click();
+  is([sheetOpenNow(), app.STATE.week, store.get(key) === before], [false, 1, true], "Cancel leaves it exactly there");
+  app.applyClaim(2, d1);
+  const remove = sheetButton(/^Remove/) || new El("button");
+  remove.click();
+  is([app.STATE.week, store.get(key) === before], [1, true], "one tap on Remove only arms it");
+  remove.click();
+  is([app.STATE.week, Object.keys(raw(d1).entries)], [2, ["w2d1e1"]],
+    "the second removes those sets and changes the week");
+  is(entryOn("Back squat").sets[0]?.load, "100", "keeping every other set");
+  assert(app.sealed(app.getSession()), "and a finished session stays finished");
+
+  /* A typed draft, a note or a done mark is something the athlete did, too. */
+  [["a typed set", { draft: typed }], ["a note", { notes: "grip" }], ["a done mark", { done: true }]].forEach(([what, patch]) => {
+    open([[S("Barbell row")], [S("Back squat")]]);
+    log("Barbell row", patch);
+    app.applyClaim(2, d1);
+    assert(sheetOpenNow() && app.STATE.week === 1, `${what} alone is never dropped without asking`);
+    app.sheetClose();
+  });
+
+  /* The same exercise twice: told apart by its sets and reps, or not matched at all. */
+  open([[S("Bench press", "1", "3"), S("Bench press", "3", "8")], [S("Bench press", "3", "8"), S("Bench press", "1", "3")],
+        [S("Bench press", "3", "6"), S("Bench press", "3", "6")], [S("Bench press", "3", "8")]]);
+  const s = app.getSession();
+  app.entryFor(s, app.dayExercises()[0]).sets = [set("120", "3")];
+  app.entryFor(s, app.dayExercises()[1]).sets = [set("90", "8")];
+  app.saveSession(s);
+  app.applyClaim(2, d1);
+  is([raw(d1).entries.w2d1e1?.sets[0].load, raw(d1).entries.w2d1e2?.sets[0].load], ["90", "120"],
+    "a repeated exercise follows its prescription, not its position");
+  app.applyClaim(3, d1);
+  assert(sheetOpenNow() && app.STATE.week === 2, "with nothing to tell the two apart, it asks instead of guessing");
+  app.sheetClose();
+  app.applyClaim(4, d1);
+  assert(sheetOpenNow() && /120/.test(sheetText()) && !/90/.test(sheetText()),
+    "and two never merge into one: only the one without a partner is listed");
+  app.sheetClose();
+
+  /* A name in another script still has letters in it. */
+  open([[S("Жим лёжа"), S("Тяга")], [S("Тяга"), S("Жим лёжа")]]);
+  log("Жим лёжа", { sets: [set("80")] });
+  app.applyClaim(2, d1);
+  is(entryOn("Жим лёжа").sets.length, 1, "a non-Latin name matches itself, not whatever else is non-Latin");
+
+  /* 45 seconds must not become 45 reps. */
+  open([[S("Wall sit", "3", "45 sec")], [S("Wall sit", "3", "10")]]);
+  log("Wall sit", { sets: [set("", "45")] });
+  app.applyClaim(2, d1);
+  assert(sheetOpenNow() && app.STATE.week === 1, "a value is never moved to where its unit changes");
+  app.sheetClose();
+
+  /* Sets a phone already hides under another week's ids are not written over. */
+  open([[S("Back squat")], [S("Back squat")]]);
+  log("Back squat", { sets: [set("100")] });
+  const hidden = raw(d1); hidden.entries.w2d1e1 = { name: "Back squat", sets: [set("140")] };
+  store.set(key, JSON.stringify(hidden)); app.invalidateSessionIndex();
+  app.applyClaim(2, d1);
+  assert(sheetOpenNow() && raw(d1).entries.w2d1e1.sets[0].load === "140" && raw(d1).entries.w1d1e1.sets[0].load === "100",
+    "two logs of one exercise are never merged or overwritten");
+  app.sheetClose();
+
+  /* Changing the day: the old session stays, and the date lists both. */
+  open([[S("Back squat")], [S("Back squat")]]);
+  log("Back squat", { sets: [set("100")] });
+  const dayOne = store.get(key);
+  const list = () => cards().find(c => c.classList.contains("datelist"));
+  assert(!list(), "one session on a date needs no list");
+  app.applyClaim(1, d2);
+  is(store.get(key), dayOne, "changing the day leaves the first session exactly as it was");
+  is(app.openState(), "start", "and the new day is not started by it");
+  assert(/Squat day/.test(list()?.text), "the first session is listed at once");
+  app.startSession();
+  log("Strict press", { sets: [set("50")] });
+  is(app.sessionsOn(today).map(r => r.day).sort(), [d1, d2], "the date then holds both");
+  assert(/Squat day/.test(list()?.text) && /Press day/.test(list()?.text), "and lists both");
+  app.STATE = { week: 1, day: null, date: "", focus: 0, setEdit: null };
+  app.adoptDate(today);
+  is(app.STATE.day, d2, "reopening the date opens the one being logged, not the first by name");
+  const dayTwo = store.get(`tp_sess_v1::${today}::${d2}`);
+  buttonOf(list() || new El("div"), /Squat day/)?.click();
+  is([app.STATE.day, entryOn("Back squat").sets[0]?.load], [d1, "100"], "tapping the first opens it");
+  buttonOf(list() || new El("div"), /Press day/)?.click();
+  is([app.STATE.day, entryOn("Strict press").sets[0]?.load], [d2, "50"], "and the second");
+  is([store.get(key), store.get(`tp_sess_v1::${today}::${d2}`)], [dayOne, dayTwo], "opening either changes nothing");
+
+  /* The picker carries the week the other session was logged in. */
+  app.applyClaim(2, d1);
+  app.applyClaim(1, d2);
+  app.openClaimPicker();
+  assert(/what you logged moves/i.test(stubFor("#sheetCopy").text), "the picker says a week change moves the sets");
+  stubFor("#sheetBody").findAll(n => n.classList.contains("dayitem"))[0].onclick();
+  sheetButton(/^Train Week .* · D1$/).onclick();
+  is([app.STATE.week, app.STATE.day, entryOn("Back squat").sets.length], [2, d1, 1],
+    "so picking a day already logged opens it rather than moving it");
+
+  /* Tapping Remove for a session on a day that is not open must not touch the open one. */
+  open([[S("Back squat"), S("Curl")], [S("Back squat")]]);
+  log("Curl", { sets: [set("20")] });
+  app.applyClaim(1, d2); app.startSession();
+  app.applyClaim(2, d1);
+  is([sheetOpenNow(), app.STATE.week, app.STATE.day], [true, 1, d2], "a stop leaves the day that was open, open");
+  app.sheetClose();
+
+  /* An earlier block's session moves inside its own block. */
+  open([[S("Back squat")], [S("Leg press"), S("Back squat")]]);
+  log("Back squat", { sets: [set("100")] });
+  const oldBlock = app.programKeyOf(app.PROGRAM);
+  app.loadProgram(programme("Next block", [[S("Curl")], [S("Curl")]]));
+  app.sheetClose();
+  app.openDate(today);
+  is(app.STATE.block, oldBlock, "the date still reads against the block it was logged in");
+  app.applyClaim(2, d1);
+  is([app.STATE.block, entryOn("Back squat").sets.length, raw(d1).programKey], [oldBlock, 1, oldBlock],
+    "and its week changes against that block's exercises, not the active programme's");
+
+  /* v1 has one set of rows for every week, so nothing needs to move or be asked. */
+  const v1 = loadFixture("program.sample.json");
+  const c1 = logCardNode();
+  const id = app.dayExercises()[app.STATE.focus].id;
+  type(setInputs(c1)[0], "100"); type(setInputs(c1)[1], "5");
+  actionBtn(c1, /^Log set|^Log final/).onclick();
+  app.applyClaim(5, v1.meta.days[0]);
+  is([app.STATE.week, app.getSession().entries[id].sets[0].load, app.buildSessionExport().week], [5, "100", 5],
+    "a v1 week change keeps every set where it is");
 }
 
 console.log("\nsealing a session, and what an edit does to it afterwards");
@@ -2047,8 +2267,8 @@ console.log("\nthe date view: one date, one action, and a claim picker");
   const sheet = stubFor("#sheetBody");
   assert(/the schedule suggests Week 1/.test(stubFor("#sheetCopy").text),
     "the picker says what the schedule suggests");
-  assert(/Nothing is moved/.test(stubFor("#sheetCopy").text),
-    "and that claiming moves nothing — there is no such operation");
+  assert(/week and what you logged moves.*day and it stays/.test(stubFor("#sheetCopy").text),
+    "and what changing the week or the day does to a session already here");
   const weekVal = () => sheet.findAll(n => n.classList.contains("stepval"))[0].text;
   is(weekVal(), "Week 1", "the week starts where the date already is");
   const dayBtns = () => sheet.findAll(n => n.classList.contains("dayitem"));
