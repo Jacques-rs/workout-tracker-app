@@ -86,6 +86,11 @@ handful of readings that change a **conclusion**.
   `tracking.painPerExercise: true` means *no pain logged this time*; with `false` the athlete
   does not track pain at all and the pain-monitoring rules simply do not apply. Absent pain data
   is never a clean week. A missing `tracking` key (older files) means treat everything as true.
+- **`finishedAt` says whether they tapped Finish, in three states.** A time: finished, so what is
+  not done was left out on purpose. `""`: not finished when it last synced — still training,
+  walked out, or forgot to tap — so go by the entries, and ask if the answer would change the
+  proposal. **Key absent, on any version: not known.** Never call that session unfinished, and
+  never count it as cut short on that basis.
 - **`done: false` entries are data.** `entries` covers every exercise for the day, including
   untouched ones. What was skipped is often the most informative part of the file.
 - **Nothing parses.** Every logged and prescribed value is a string — ranges, prose, and an RPE
@@ -122,7 +127,7 @@ Not from memory of a previous athlete, and not from general coaching instinct wh
 - **Tissue/pain rules** — the pain-monitoring model in the profile and phase map. The usual shape: pain at or below the stated threshold during and after, back to baseline by the next morning, and **no upward trend week over week**. The trend clause is the one that gets missed, and it is the one that catches a tendon before it stops the block. Regress toward isometrics / heavy-slow work when symptoms rise; progress to energy-storage work only when it is tolerated with no next-morning stiffness.
 - **Readiness hard stops** — the explicit rules the plan derived from the athlete's overreaching history (e.g. consecutive below-baseline readiness → cap top sets and cut conditioning volume; illness signs → easy aerobic or rest).
 - **Priority order** — safety / medical escalation → long-term continuity → symptoms and recovery → the block's primary adaptation → secondary qualities → session quality and adherence → novelty.
-- **One variable per microcycle.** If you are changing load *and* volume *and* density in the same adjustment, you have redesigned rather than adjusted.
+- **One variable per week for each exercise.** If you are changing load *and* volume *and* density in the same adjustment, you have redesigned rather than adjusted.
 - **Red flags** (sharp pain, swelling, giving way, night pain, numbness, anything neurological) → recommend medical assessment. Say it directly. Do not program around it.
 
 ### 5. Propose the smallest effective adjustment
@@ -232,6 +237,7 @@ A single chat response, structured as `reference/review-output-template.md`. No 
   schema, and `tracking` was checked before any empty pain value was read as a zero.
 - The entries were read as written: `sets[]` used where present and never averaged, circuit rows
   and the flat final result read together, and `done: false` exercises accounted for.
+- No session is called unfinished unless its `finishedAt` is `""`; an absent key is *not known*.
 - The pain trend is assessed **across weeks**, not from this session alone.
 - Every proposed change names its reason, one variable moves per exercise, and every change
   lands in a week with no logged session.

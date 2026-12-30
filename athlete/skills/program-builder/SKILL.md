@@ -42,12 +42,12 @@ belongs in your output rather than in the athlete's head under a loaded barbell.
 them. Do not reach for `--allow-partial-weeks`.
 
 **The Progression Rule column is therefore *rationale*, not instruction:** why this week differs
-from the last, plus the hold/stop gate that would make you deviate ("hold load if pain >5/10 or
-next-morning stiffness"). Write it declaratively ("volume up one set; load held because W2 RPE
+from the last, plus the hold/stop gate that would make you deviate ("hold load if pain goes over
+the plan's limit or there is next-morning stiffness"). Write it declaratively ("volume up one set; load held because W2 RPE
 ran high"), never as an imperative ("W4: add 2.5 kg").
 
 Practical approach: design Week 1 properly, then walk the phase map week by week and write
-each week's rows, changing **one variable per microcycle** as the programming rules require.
+each week's rows, changing **one variable per week for each exercise** as the programming rules require.
 Deload weeks are authored like any other week, with their actual reduced prescription.
 
 **A transition week is an ordinary authored Week 1.** When the plan opens with one (see "Week 1
@@ -62,8 +62,8 @@ the rest of the block shifts up by one, and `--weeks` is the **total including i
 - **Concurrent training:** separate highly-fatiguing lower-body strength from intense conditioning by ≥24h; if combined in one session, strength before conditioning; prefer low-impact modalities (bike, row, sled) to build the aerobic base during strength phases.
 - **Power is trained fresh:** Olympic derivatives / jumps early in the session; terminate the set the moment bar speed or quality drops.
 - **Distribute high-central-fatigue exposures:** no more than 2–3 per week (heavy deadlifts, near-max efforts, highly lactic mixed-modal pieces).
-- **Progress ONE variable per microcycle** (load OR volume OR density OR complexity — never several at once). Density before load in conditioning.
-- **Tendon / tissue loading** (when relevant): honour the pain-monitoring model from the plan — pain ≤5/10 during and after, back to baseline by next morning, no week-on-week upward trend; regress to isometrics/heavy-slow when symptoms rise; progress to energy-storage work only when tolerated with no next-morning stiffness. Recommend medical assessment for red-flag symptoms.
+- **Progress ONE variable per week for each exercise** (load OR volume OR density OR complexity — never several at once). Density before load in conditioning.
+- **Tendon / tissue loading** (when relevant): honour the pain-monitoring model from the plan — pain within the plan's limit during and after, back to the pain baseline by next morning, no week-on-week upward trend; regress to isometrics/heavy-slow when symptoms rise; progress to energy-storage work only when tolerated with no next-morning stiffness. Recommend medical assessment for red-flag symptoms.
 - **Autoregulation:** use RPE-1 to set top-set loads; convert the athlete's readiness/overreaching history into explicit hard stops (e.g. consecutive below-baseline readiness → cap top sets and cut conditioning volume; illness signs → easy aerobic or rest).
 - **Loading/deload rhythm comes from the plan**, not a default 3+1.
 - **Footprint:** honour the environment constraint — build conditioning that uses one station, or at most two, when in a shared commercial gym.

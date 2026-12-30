@@ -128,7 +128,7 @@
 
     function historyDetail(payload) {
       if (!payload) return node(document, "p", { className: "profile-copy",
-        textContent: "The original programme is not available, so this local workout cannot be reconstructed for cloud history yet." });
+        textContent: "This workout is saved on this device. Its programme is missing, so it cannot be shown here or saved to your account yet." });
       const wrap = node(document, "div", { className: "profile-history-detail" });
       const checkin = payload.session || {};
       const labels = {
@@ -170,14 +170,21 @@
        cannot compete with today's session for attention. */
     function syncLine(history) {
       const bits = [];
-      if (history.syncing) bits.push("Syncing…");
-      else if (history.status === "offline") bits.push("Offline");
-      else if (history.status === "loading") bits.push("Loading cloud history…");
-      else if (history.status === "error") bits.push(history.error && history.error.message || "Sync unavailable");
-      else bits.push("Cloud history ready");
-      if (history.pending) bits.push(`${history.pending} ${history.pending === 1 ? "change" : "changes"} queued`);
-      if (history.conflicts) bits.push(`${history.conflicts} conflict ${history.conflicts === 1 ? "copy" : "copies"} kept`);
-      if (history.localOnly) bits.push(`${history.localOnly} local-only`);
+      const workouts = count => `${count} ${count === 1 ? "workout" : "workouts"}`;
+      const offline = history.status === "offline";
+      if (history.syncing) bits.push("Saving to your account…");
+      else if (offline) bits.push("Offline. What you log is saved on this device");
+      else if (history.status === "loading") bits.push("Checking your account…");
+      else if (history.status === "error") bits.push(history.error && history.error.message ||
+        "Could not reach your account. What you log is saved on this device");
+      else if (history.status !== "ready") bits.push("What you log is saved on this device");
+      // "All" is a promise, so it is only made when nothing below contradicts it.
+      else if (!history.pending && !history.localOnly) bits.push("All training saved to your account");
+      if (history.pending) bits.push(offline
+        ? `${workouts(history.pending)} will save to your account when you are back online`
+        : `${workouts(history.pending)} still to save to your account`);
+      if (history.conflicts) bits.push(`${history.conflicts} extra ${history.conflicts === 1 ? "version" : "versions"} kept in Your data`);
+      if (history.localOnly) bits.push(`${workouts(history.localOnly)} saved on this device only`);
       return bits.join(" · ");
     }
     /* The workout browser is gone: every session on this device is a date on the
@@ -197,16 +204,17 @@
       if (!items.length) return;
       const children = [];
       items.forEach(item => {
-        const stateLabel = item.syncState === "conflict" ? "Conflict copy"
-          : item.syncState === "queued" ? "Sync queued"
-            : item.syncState === "local-only" ? "Local only" : "Synced elsewhere";
+        const stateLabel = item.syncState === "conflict" ? "Extra version"
+          : item.syncState === "queued" ? "Still to save to your account"
+            : item.syncState === "local-only" ? "On this device only" : "Saved to your account";
         const progress = item.totalExercises
           ? `${item.completedExercises}/${item.totalExercises} exercises`
           : "Workout saved";
         const details = node(document, "details", { className: "profile-history-item" });
         details.append(node(document, "summary", {}, [
           node(document, "span", { className: "profile-history-date", textContent: item.date }),
-          node(document, "span", { className: "profile-history-day", textContent: item.day }),
+          node(document, "span", { className: "profile-history-day",
+            textContent: options.dayLabel ? options.dayLabel(item.day, item.date) : item.day }),
           node(document, "span", { className: `profile-history-state ${item.syncState}`,
             textContent: `${stateLabel} · ${progress}` })
         ]));
@@ -226,8 +234,8 @@
         if (sessions && sessions.loadMore) await sessions.loadMore();
       })));
       host.append(card("Copies not on this device", accountState.status === "authenticated"
-        ? "Readable and exportable, never applied" : "Kept until this device is connected", children, "",
-        "These are not on this device, so they do not appear on the calendar. Nothing here is applied to your training — it is kept so it can be read and saved."));
+        ? "Read them here or save a copy." : "More may show when you are back online.", children, "",
+        "These workouts are not on this device’s calendar, so you read them here. If the same workout was changed in two places, both versions are kept. You do not need to do anything, and nothing here changes your training."));
     }
 
     /* The head of the Account menu: who, and one line of sync. Everything that used to
@@ -241,7 +249,7 @@
         node(document, "div", { className: "acct-email", textContent: email }),
         node(document, "p", { className: "profile-sync", textContent: line }),
         history.status === "error"
-          ? button("Retry sync", "quietaction", run(async () => {
+          ? button("Try again", "quietaction", run(async () => {
               if (sessions && sessions.retry) await sessions.retry();
             }))
           : null
@@ -296,7 +304,7 @@
       if (summary) {
         const waiting = !!(activeItem && !activeItem.current);
         const facts = [summary.version ? `v${summary.version}` : "", `${summary.weeks} weeks`,
-          library.pending ? "Backup queued" : !activeItem ? "On this device" : ""].filter(Boolean).join(" · ");
+          library.pending ? "Still to save to your account" : !activeItem ? "On this device" : ""].filter(Boolean).join(" · ");
         const meta = node(document, "div", { className: "prog-meta" }, facts);
         if (waiting) meta.append(" · ", node(document, "span", { className: "prog-update", textContent: "Update available" }));
         // The note is the coach's why, shown at the one moment the athlete decides to take it.

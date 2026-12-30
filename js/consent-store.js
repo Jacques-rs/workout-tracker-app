@@ -170,7 +170,7 @@
         emit({
           status: isNetworkError(error) ? "offline" : "error",
           error: { message: isNetworkError(error) ? "You appear to be offline."
-            : text(error && error.message) || "Could not sync your consent." }
+            : text(error && error.message) || "Could not save your consent to your account." }
         });
       }
       changed(before);

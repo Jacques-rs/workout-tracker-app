@@ -11,6 +11,8 @@ Age, bodyweight, archetype, training age, relevant strength baselines, technical
 
 ## 2. Block Goal & Adaptations
 - **Primary goal this block:**
+- **Training focus:** (one focus type; from the athlete's focus menu if they have one, with its entry requirement shown as met)
+- **Floor:** (the qualities held at a maintenance dose, not pushed)
 - **Primary adaptation:**
 - **Secondary adaptations:**
 - **Target event / date (if any):**
@@ -32,8 +34,8 @@ Energy-system emphasis and the impact-appropriate modalities to be used (and any
 
 ## 6. Progression & Monitoring Framework
 - **Autoregulation method:** (RPE / RIR / RPE-1, readiness metrics used).
-- **Tissue / pain rules:** (e.g. traffic-light + Silbernagel pain-monitoring limits, if relevant).
-- **Readiness rules:** what a low trend triggers, and the hard stops.
+- **Tissue / pain rules:** (the pain limits from the athlete profile, if relevant).
+- **Readiness rules:** what Green / Amber / Red mean for this athlete, what a low trend triggers, and the hard stops.
 - **What to log** each session to drive the next decision.
 
 ## 7. Movement Preferences & Substitutions

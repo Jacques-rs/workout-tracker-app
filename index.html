@@ -367,6 +367,8 @@
     text-align:left;padding:var(--s3);background:transparent;border:1px solid var(--line);
     border-radius:var(--r-sm);color:var(--muted);font-size:var(--t-sm);min-height:var(--h-tap)}
   .actrow strong{color:var(--ink-dim);font-weight:700}
+  /* The session already on screen is not something to tap. */
+  .datelist div.actrow{border-color:transparent}
   .act-note{font-size:var(--t-xs);color:var(--muted);font-weight:400;max-width:100%;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .actlbl{display:block;margin-top:var(--s4)}
@@ -775,6 +777,7 @@
   .sheet-title{font-size:var(--t-md);font-weight:800;line-height:1.25}
   .sheet-copy{font-size:var(--t-sm);color:var(--muted);line-height:1.45;margin-top:2px}
   .sheet-close{flex:0 0 auto;width:38px;height:38px;padding:0;border-radius:50%}
+  .sheet-stuck{margin-top:var(--s3);overflow-wrap:anywhere}
   .sheet-actions{display:flex;gap:var(--s2);margin-top:var(--s4)}
   .sheet-actions>button{flex:1 1 0;min-height:var(--h-tap)}
   .rpe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2)}
@@ -1332,7 +1335,7 @@ const ACCOUNT_SUBS={
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
-  data:{title:"Your data",info:"Follows your account. The copy includes this device’s local-only and queued work. Deletion removes cloud data and this device’s personal data; other offline installations and managed backups are not erased immediately."}
+  data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
 /* `sub` is an Account sub-screen, and part of the route rather than a screen of its own:
    the same page chrome, with a back arrow, and nothing else to show or hide. A tab tap
@@ -1421,6 +1424,9 @@ function openWorkout(source){
 }
 /* Open a date's own view from the hub or the calendar. */
 function gotoDate(iso,from){
+  /* Past midnight with no resume event, the day drawn as today is yesterday: show the new
+     today instead of opening it. Any other cell was picked by its own date. */
+  if(iso===DRAWN_ON&&refreshToday())return;
   APP.from=from||"home";
   adoptDate(iso);
   showRoute("date");
@@ -1688,7 +1694,7 @@ function renderConsent(host){
   host.innerHTML="";
   const c=consentNow(),given=consentInForce();
   const st=window.TPConsent?TPConsent.getState():null;
-  const queued=st&&st.pending?" Saved on this device · queued for your account.":"";
+  const queued=st&&st.pending?" Saved on this device · still to save to your account.":"";
   const status=given?`Consented ${consentDate(c.decidedAt)}.`
     :c&&c.action==="withdrawn"&&c.version>=CONSENT_VERSION?`You withdrew consent on ${consentDate(c.decidedAt)}. Health fields are off, and your coach no longer sees them, in earlier logs either.`
     :c&&c.version<CONSENT_VERSION?"The privacy notice has changed how health data is used. Health fields are off until you consent again."
@@ -2549,11 +2555,11 @@ function recoverBlocks(){
    auto-rolled forward. See docs/design-rationale.md. */
 function sortClaims(list){
   const order=dayLabels();
-  /* An open session first: if a date holds two, the one still being logged is the one
-     you meant to open. Two sessions on one date are allowed and listed — not designed
-     for, but never silently dropped. */
+  /* An open session first, then the one touched last: if a date holds two, the one still
+     being logged is the one you meant to open. sessionList() offers the other. */
   return list.slice().sort((a,b)=>
     (a.status==="sealed"?1:0)-(b.status==="sealed"?1:0)||
+    (a.editedAt===b.editedAt?0:a.editedAt>b.editedAt?-1:1)||
     order.indexOf(a.day)-order.indexOf(b.day));
 }
 function dateStateOf(iso){
@@ -2623,16 +2629,115 @@ function openDate(iso){
   renderHeader();
   renderMain();resetViewScroll();
 }
-/* Claiming is a WRITE, not navigation: it says "this date is week W, day D". A session
-   already stored under the resulting key has its week rewritten, because the claim is
-   the athlete's own correction. Nothing is created otherwise, so browsing weeks never
-   litters the calendar with empty sessions. */
-function applyClaim(week,day){
-  STATE.week=Math.max(1,Math.floor(Number(week)||1));
+/* ---------- moving a session to another week ----------
+   Entries are keyed by exercise id and an id belongs to one week, so changing the week
+   means re-filing every entry under the new week's row for the same exercise. A wrong
+   match puts a set under the wrong lift, so anything short of certain is `stuck` and the
+   athlete decides. See docs/architecture.md, "Changing the week or day". */
+function entryLogged(e){
+  return entryState(e)!=="todo"||["load","reps","rpe","painDuring","notes"].some(k=>txt(e[k]));
+}
+/* ASCII punctuation and dashes only: normName() drops every non-Latin letter, which would
+   make two different exercises equal. */
+function exerciseName(ex){
+  return txt(ex.name).toLowerCase().replace(/[\s!-\/:-@\[-\u0060{-~\u2010-\u2015]+/g," ").trim();
+}
+/* The one row in `next` that is `ex`, or null. A name used twice in a day is told apart by
+   its sets and reps, never by position. */
+function sameExercise(ex,old,next){
+  const name=exerciseName(ex),rx=x=>txt(x.sets)+"|"+txt(x.reps);
+  let from=old.filter(x=>exerciseName(x)===name),to=next.filter(x=>exerciseName(x)===name);
+  const row=to.find(x=>x.id===ex.id);
+  if(row)return row;                                   /* v1: every week is the same rows */
+  if(from.length>1||to.length>1){
+    from=from.filter(x=>rx(x)===rx(ex));to=to.filter(x=>rx(x)===rx(ex));
+  }
+  return from.length===1&&to.length===1?to[0]:null;
+}
+/* Would what was logged still mean the same under the other row? 45 seconds must not
+   become 45 reps, nor rounds an AMRAP score. */
+function measuredAlike(e,a,b){
+  const ca=circuitOf(a),cb=circuitOf(b);
+  if(ca||cb)return !!ca&&!!cb&&ca.kind===cb.kind;
+  return metricOf(a).unit===metricOf(b).unit||
+    !(txt(e.reps)||txtCol(e.sets,"reps").length||e.sets.some(r=>r.edit&&txt(r.edit.reps))||
+      (draftDirty(e)&&txt(e.draft.reps)));
+}
+/* What changing `s` from one week to another would do. Changes nothing itself. */
+function planWeekMove(s,program,day,from,to){
+  const old=sessionExercises(program,from,day),next=sessionExercises(program,to,day);
+  const moves=[],stuck=[];
+  old.forEach(ex=>{
+    const e=s.entries[ex.id];
+    if(!e)return;
+    const hit=sameExercise(ex,old,next);
+    if(hit&&hit.id===ex.id)return;
+    const there=hit&&!old.some(x=>x.id===hit.id)?s.entries[hit.id]:null;
+    let why="";
+    if(!hit)why=next.some(x=>exerciseName(x)===exerciseName(ex))
+      ?`Can't tell which one in Week ${to} it matches`:`Not in Week ${to}`;
+    else if(entryLogged(e)&&!measuredAlike(e,ex,hit))why=`Measured differently in Week ${to}`;
+    else if(there&&entryLogged(there))why=`Already has sets under Week ${to}`;
+    if(why&&entryLogged(e))stuck.push({ex,e,why});
+    moves.push({ex,e,to:why?null:hit});
+  });
+  return {moves,stuck};
+}
+/* Vacate every old id before filling any new one, so no entry can land on another. */
+function moveEntries(s,moves){
+  moves.forEach(m=>{delete s.entries[m.ex.id];});
+  moves.forEach(m=>{
+    if(!m.to)return;
+    /* Only an unlogged entry gets here unalike: its circuit mode means nothing there. */
+    if(!measuredAlike(m.e,m.ex,m.to))m.e.circuit=null;
+    m.e.name=m.to.name;s.entries[m.to.id]=m.e;
+  });
+}
+function confirmWeekMove(stuck,week,remove){
+  const body=el("div"),n=stuck.length;
+  stuck.forEach(({ex,e,why})=>{
+    const what=[summaryText(e),draftDirty(e)?"a set typed, not logged":"",txt(e.notes)?"a note":""]
+      .filter(Boolean).join(" · ")||(e.done?"marked done":"started");
+    body.append(el("div",{className:"sheet-stuck"},[el("strong",{},ex.name),
+      el("div",{className:"sheet-copy"},why+" · "+what)]));
+  });
+  const row=el("div",{className:"sheet-actions"});
+  const cancel=el("button",{className:"primary"},"Cancel");cancel.onclick=sheetClose;
+  const del=el("button",{className:"ghost danger"},"Remove and change");let armed=false;
+  del.onclick=()=>{
+    if(!armed){armed=true;del.textContent="Tap again to remove";del.classList.add("armed");return;}
+    sheetClose();remove();
+  };
+  row.append(del,cancel);body.append(row);
+  sheetOpen(`${n} exercise${n>1?"s":""} can't move to Week ${week}`,
+    `Nothing has changed. Cancel to keep everything as it is, or remove what you logged for ${n>1?"them":"it"} and change to Week ${week}.`,
+    body);
+}
+/* Claiming says "this date is week W, day D". A session already stored for that day is
+   adopted with its own block and, if the week differs, moved to the new one — the claim is
+   the athlete's own correction. Any other session on the date is left alone. Nothing is
+   created, so browsing weeks never litters the calendar with empty sessions, and nothing
+   is written unless the week really changes. */
+function applyClaim(week,day,removeStuck){
+  const before={...STATE};
+  const to=Math.max(1,Math.floor(Number(week)||1));
   STATE.day=txt(day)||null;
+  const stored=sessionsOn(STATE.date).find(r=>r.day===STATE.day);
+  if(stored&&stored.block)STATE.block=stored.block;
+  if(stored&&stored.week!==to){
+    const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,stored.week,to);
+    if(plan.stuck.length&&!removeStuck){
+      Object.assign(STATE,before);
+      confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true));
+      return;
+    }
+    moveEntries(s,plan.moves);
+    STATE.week=to;
+    /* saveSession() stamps week/day/date from STATE, which is exactly the claim. */
+    saveSession(s);
+  }
+  STATE.week=to;
   STATE.setEdit=null;
-  /* saveSession() stamps week/day/date from STATE, which is exactly the claim. */
-  if(sessionStored())saveSession(getSession());
   resetFocus();
   renderHeader();
   renderMain();resetViewScroll();
@@ -2712,9 +2817,9 @@ function acceptProgramImport(obj,fromProfile=APP.surface==="profile"){
     return Promise.resolve(pending).then(result=>{
       if(fromProfile)showSurface("profile");
       if(result&&result.ok){
-        toast(result.pending?"Programme ready · cloud backup queued":"Programme added to your library");
+        toast(result.pending?"Programme ready · still to save to your account":"Programme added to your library");
       }else{
-        const message=result&&result.error&&result.error.message||"Cloud backup failed";
+        const message=result&&result.error&&result.error.message||"Could not save it to your account";
         toast("Programme ready on this device · "+message);
       }
       return result;
@@ -2799,6 +2904,7 @@ async function boot(){
     hasLocalSession:(date,day)=>{
       try{return localStorage.getItem(LS.sess(date,day))!=null;}catch(e){return false;}
     },
+    dayLabel:dayLabelOn,
     onImport:requestProgramImport,
     blockStart:blockStartRow,
     onActivateProgram:id=>{
@@ -2807,8 +2913,8 @@ async function boot(){
     },
     onBackUpCached:async()=>{
       const result=await TPPrograms.backUpCached();
-      toast(result.ok?(result.pending?"Cloud backup queued":"Programme backed up"):
-        result.error&&result.error.message||"Cloud backup failed");
+      toast(result.ok?(result.pending?"Still to save to your account":"Programme backed up"):
+        result.error&&result.error.message||"Could not save it to your account");
     },
     onRemoveProgram:async item=>{
       const label=item&&item.title||"this programme";
@@ -2825,7 +2931,7 @@ async function boot(){
     onDeleteAccount:async()=>{
       if(!window.TPAccountData)throw new Error("Account deletion is unavailable.");
       const approved=window.confirm&&window.confirm(
-        "Delete this account permanently? Cloud programmes and workout history will be deleted. " +
+        "Delete this account permanently? The programmes and workouts saved to your account will be deleted. " +
         "This device’s personal data will be cleared after deletion succeeds. Offline data on other devices and managed backups may remain temporarily. Choose Save a copy of everything first if you want a copy."
       );
       if(!approved)return;
@@ -2914,11 +3020,34 @@ function draftDirty(e){return !!(e&&e.draft&&e.draft.dirty&&!draftEmpty(e.draft)
 function entryState(e){
   if(!e)return "todo";
   if(e.done)return "done";
-  return ((e.sets&&e.sets.length)||draftDirty(e)||circuitHasData(e))?"part":"todo";
+  return ((e.sets&&e.sets.length)||draftDirty(e)||circuitHasData(e)||summaryTyped(e))?"part":"todo";
 }
+/* A headline typed in Summary with no set behind it: real data, but never a set. */
+function summaryTyped(e){return e.summaryAuto===false&&["load","reps","rpe","painDuring"].some(k=>txt(e[k]));}
 function blankEntry(){return {done:false,name:"",load:"",reps:"",rpe:"",painDuring:"",notes:"",
   sets:[],draft:blankDraft(),summaryAuto:true,setTarget:null,circuit:null};}
 function renumber(e){(e.sets||[]).forEach((r,i)=>{r.set=i+1;});return e.sets;}
+/* Editing a logged row works on a copy kept on the row as `edit`: autosaved like a draft,
+   never exported (exportSets names its keys), and only a Save tap writes it back. */
+const ROW_KEYS=["load","reps","rpe","painDuring","note"];
+function openRowEdit(r){
+  if(!r.edit){r.edit={};ROW_KEYS.forEach(k=>{r.edit[k]=txt(r[k]);});}
+  return r.edit;
+}
+function editedKeys(r){return r&&r.edit?ROW_KEYS.filter(k=>txt(r.edit[k])!==txt(r[k])):[];}
+function editPending(r){return editedKeys(r).length>0;}
+function saveRowEdit(r){editedKeys(r).forEach(k=>{r[k]=txt(r.edit[k]);});delete r.edit;}
+/* Saves only when there was something to drop, a running stopwatch included: a session
+   merely looked at was not edited. */
+function cancelRowEdit(r,s){const had=editPending(r)||!!txt(r.edit&&r.edit.holdStart);delete r.edit;if(had)saveSession(s);}
+/* The row being edited, or null for the draft. An unsaved edit reopens by itself, so
+   leaving mid-edit or reloading comes back to Save / Cancel rather than hiding it. */
+function editIndex(rows){
+  if(STATE.setEdit!=null&&STATE.setEdit>=0&&STATE.setEdit<rows.length)return STATE.setEdit;
+  const i=rows.findIndex(editPending);
+  STATE.setEdit=i<0?null:i;
+  return STATE.setEdit;
+}
 /* The entry for an exercise on the open session, created on demand. The exercise's own
    name is stamped on it because "last time" has to match across blocks, where ids are
    regenerated — the id alone stops working exactly when the comparison is most wanted.
@@ -2988,8 +3117,9 @@ function applyDerivedSummary(e,unit){
 /* ---------- migrating a stored entry ----------
    Runs inside getSession(), so every reader — renderMain, updateProgress, export — sees
    the current shape regardless of which build wrote the file on disk. Idempotent: run it
-   twice and the second pass changes nothing, which matters because it runs on every read. */
-function normalizeEntry(e){
+   twice and the second pass changes nothing, which matters because it runs on every read.
+   `stored` is the entry as read from disk, before blankEntry() filled in missing keys. */
+function normalizeEntry(e,stored){
   let changed=false;
   if(!Array.isArray(e.sets)){e.sets=[];changed=true;}
   /* The old "Log each set" table seeded rows the athlete hadn't actually typed into yet
@@ -3007,8 +3137,10 @@ function normalizeEntry(e){
   }
   /* Per-set logging used to be opt-in, so most existing logs are flat-only. Promote that
      into one committed set rather than let derivation below silently blank it out — but
-     not for a box ticked with nothing logged at all (a warm-up needs no invented set). */
-  if(!e.sets.length&&!(e.circuit&&e.circuit.mode==="final")&&
+     not for a box ticked with nothing logged at all (a warm-up needs no invented set).
+     Only an entry stored without a `draft` is that old: every build that logs set by set
+     writes one, and there flat values with no sets mean a typed summary or a deleted set. */
+  if(stored&&!stored.draft&&!e.sets.length&&
      (txt(e.load)||txt(e.reps)||txt(e.rpe)||txt(e.painDuring))){
     e.sets=[{set:1,load:txt(e.load),reps:txt(e.reps),rpe:txt(e.rpe),painDuring:txt(e.painDuring),note:""}];
     changed=true;
@@ -3052,7 +3184,8 @@ function normalizeEntry(e){
      lastSetAt   when a set was last committed. The rest clock is always now − this, so
                  there is no timer state to drift, corrupt or desynchronise.
 
-   None of them reach a log file: buildSessionPayload() names every exported key. */
+   Only the finish reaches a log file, as `finishedAt`: buildSessionPayload() names every
+   exported key. */
 function normalizeSessionState(s){
   let changed=false;
   const status=s.status==="sealed"?"sealed":"open";
@@ -3105,8 +3238,8 @@ function getSession(){
     session:{...BLANK_SESSION},entries:{}};
   let changed=normalizeSessionState(s);
   Object.keys(s.entries).forEach(id=>{
-    const e={...blankEntry(),...s.entries[id]};
-    if(normalizeEntry(e))changed=true;
+    const stored=s.entries[id]||{},e={...blankEntry(),...stored};
+    if(normalizeEntry(e,stored))changed=true;
     s.entries[id]=e;
   });
   if(changed&&sessionKey()){try{localStorage.setItem(sessionKey(),JSON.stringify(s));}catch(e){}}
@@ -3214,8 +3347,8 @@ function sessionIndex(){
   if(!SESSION_INDEX)SESSION_INDEX=buildSessionIndex();
   return SESSION_INDEX;
 }
-/* Every stored session filed on this date. More than one is allowed and listed —
-   two sessions on one date is a real thing that happens, just not designed for. */
+/* Every stored session filed on this date. More than one is normal: changing the day
+   mid-session leaves the first as its own record. */
 function sessionsOn(date){
   const list=sessionIndex().byDate.get(txt(date));
   return list?list.slice():[];
@@ -3272,7 +3405,22 @@ function commitSet(e,unit,s){
 }
 function deleteSet(e,idx,unit){
   e.sets.splice(idx,1);renumber(e);
+  /* An untouched draft is a copy of the last set, which may be the one just deleted. */
+  if(!e.draft.dirty&&!e.draft.holdStart)
+    e.draft=e.sets.length?seedDraft(e.sets[e.sets.length-1]):blankDraft();
   applyDerivedSummary(e,unit);
+}
+/* syncCircuitSummary() keeps any flat value it cannot re-derive, so what came from the
+   rounds is cleared first — or a deleted round lives on in the exported headline. */
+function deleteRound(e,idx){
+  const was=deriveSummary(e.sets),c=e.circuit;
+  e.sets.splice(idx,1);renumber(e);c.rounds=e.sets.length;
+  ["load","rpe","painDuring"].forEach(k=>{if(txt(e[k])===was[k])e[k]="";});
+  if(!e.sets.length){
+    if(e.reps==="1 round")e.reps="";
+    c.touched=!!(txt(e.rpe)||txt(e.painDuring));
+  }
+  syncCircuitSummary(e);
 }
 /* For the End exercise sheet, whose confirmation already counts the typed set. Only
    *dirty* — a draft still showing the previous set's values is not a set that happened. */
@@ -3287,14 +3435,19 @@ function commitCircuitRound(e,s){
   const c=e.circuit;c.rounds=e.sets.length;c.touched=true;e.draft=blankDraft();
   syncCircuitSummary(e);stampLastSet(s);return true;
 }
-/* Every typed-but-unlogged set or round on the open session, one per exercise. A done
-   exercise has no open editor, and only Round details mode keeps a circuit draft. */
+/* Every typed-but-unlogged set or round on the open session, plus every unsaved edit of a
+   logged one (`row`). A done exercise has no open editor, and only Round details mode
+   keeps a circuit draft. */
 function typedDrafts(s){
-  return dayExercises().map(ex=>{
+  const list=[];
+  dayExercises().forEach(ex=>{
     const e=s.entries[ex.id],spec=circuitOf(ex);
-    if(!e||e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode!=="details"))return null;
-    return {ex,e,spec};
-  }).filter(Boolean);
+    if(!e)return;
+    e.sets.forEach(row=>{if(editPending(row))list.push({ex,e,spec,row});});
+    if(e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode!=="details"))return;
+    list.push({ex,e,spec});
+  });
+  return list;
 }
 /* Finish and export are where a typed set would otherwise go missing, so they ask rather
    than decide: nothing is logged without a tap, and nothing is discarded without one.
@@ -3302,23 +3455,34 @@ function typedDrafts(s){
 function confirmTypedDrafts(then,after){
   const s=getSession(),list=typedDrafts(s);
   if(!list.length){then();return;}
-  const n=list.length,body=el("div");
-  list.forEach(({ex,e,spec})=>body.append(el("div",{className:"sheet-copy"},
-    `${ex.name} · ${spec?"round":"set"} ${e.sets.length+1} · ${setRecap(e.draft,spec?"":metricOf(ex).unit)}`)));
+  const n=list.length,edits=list.filter(x=>x.row).length,body=el("div");
+  list.forEach(({ex,e,spec,row})=>{
+    const names={load:"Load",reps:spec?"Result":metricOf(ex).label,rpe:"RPE",painDuring:painLbl(),note:"Note"};
+    body.append(el("div",{className:"sheet-copy"},
+      `${ex.name} · ${spec?"round":"set"} ${row?row.set:e.sets.length+1} · `+
+      (row?editedKeys(row).map(k=>`${names[k]} ${txt(row[k])||"–"} → ${txt(row.edit[k])||"–"}`).join(", ")
+          :setRecap(e.draft,spec?"":metricOf(ex).unit))));
+  });
   const resolve=log=>{
-    list.forEach(({ex,e,spec})=>{
-      if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
+    list.forEach(({ex,e,spec,row})=>{
+      if(row){
+        if(!log){delete row.edit;return;}
+        saveRowEdit(row);
+        if(spec)syncCircuitSummary(e);else applyDerivedSummary(e,metricOf(ex).unit);
+      }else if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
       else e.draft=spec||!e.sets.length?blankDraft():seedDraft(e.sets[e.sets.length-1]);
     });
-    saveSession(s);renderMain();then();
+    STATE.setEdit=null;saveSession(s);renderMain();then();
   };
+  const verb=edits===n?"Save":"Log";
   const row=el("div",{className:"sheet-actions"});
   const discard=el("button",{className:"ghost"},n>1?"Discard all":"Discard");
   discard.onclick=()=>{sheetClose();resolve(false);};
-  const log=el("button",{className:"primary"},n>1?"Log all":"Log it");
+  const log=el("button",{className:"primary"},n>1?verb+" all":verb+" it");
   log.onclick=()=>{sheetClose();resolve(true);};
   row.append(discard,log);body.append(row);
-  sheetOpen(`${n} set${n>1?"s":""} typed but not logged`,after,body);
+  sheetOpen(edits===n?`${n} change${n>1?"s":""} typed but not saved`:
+    `${n} ${edits?"entries":"set"+(n>1?"s":"")} typed but not logged`,after,body);
 }
 
 /* ---------- rendering ---------- */
@@ -3328,6 +3492,7 @@ function renderAll(){renderHeader();renderMain();}
    how far through it you are. The date view states the date itself, so the context line
    only carries it in the focus logger. */
 function renderHeader(){
+  HEADER_ON=todayISO();
   if(!PROGRAM){
     $("#ctxLine").textContent="Training Tracker";
     $("#ctxLine").classList.remove("off");
@@ -3342,10 +3507,10 @@ function renderHeader(){
      twice on one screen is exactly the loose duplication this revamp removes. */
   if(viewMode()==="focus"){
     ctx.textContent=STATE.day
-      ?`Week ${STATE.week} · ${dayParts(STATE.day).short} ${fmtDateShort(STATE.date)}`+(today?"":" · not today")
+      ?`Week ${STATE.week} · ${dayParts(STATE.day,STATE.date).short} ${fmtDateShort(STATE.date)}`+(today?"":" · not today")
       :`Week ${STATE.week}`;
     ctx.classList.toggle("off",!today);
-    $("#ctxSub").textContent=STATE.day?dayTheme(STATE.day):"No training days in this program";
+    $("#ctxSub").textContent=STATE.day?dayTheme(STATE.day,STATE.date):"No training days in this program";
   }else{
     const prog=dateProgram();
     ctx.textContent=prog.meta.block||"Training block";
@@ -3354,15 +3519,39 @@ function renderHeader(){
       +(rev?` · v${rev}`:"");
   }
 }
-/* "Day 1 (Mon) - Clean Skill + Front Squat" -> {num:"D1", short:"Mon"} */
-function dayParts(d){
+/* A day label as it reads on a date it was done: "Monday - Lower" trained on a Wednesday is
+   "Wednesday - Lower". Display only — the label itself is half the session key and what
+   exercise rows match on. The parenthetical wins, then the part before the dash, and a
+   label naming several days is left as the coach wrote it. */
+function dayLabelOn(label,iso){
+  const s=txt(label),real=weekdayOf(iso),words=[];
+  s.replace(/\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/gi,(word,at)=>{
+    const n=matchWeekday(word);
+    /* "Wall sat" is an exercise: a bare sat/sun straight after another word is not a day. */
+    if(n&&!(/^(sat|sun)$/i.test(word)&&/[a-z]\s+$/i.test(s.slice(0,at))))words.push({n,at});
+    return word;
+  });
+  const paren=/\([^)]*\)/.exec(s),dash=s.search(/\s[-–—]\s/);
+  const within=(from,to)=>words.filter(w=>w.at>=from&&w.at<to);
+  const inParen=paren?within(paren.index,paren.index+paren[0].length):[];
+  const head=dash>0?within(0,dash):[];
+  const named=(inParen.length?inParen:head.length?head:words).map(w=>w.n);
+  if(!real||!named.length||named.some(n=>n!==named[0])||named[0]===real)return s;
+  return s.replace(/[a-z]+/gi,(word,at)=>words.some(w=>w.at===at&&w.n===named[0])
+    ?(/day$/i.test(word)?WEEKDAY_NAMES[real-1]:weekdayShort(real)):word);
+}
+const WEEKDAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+/* "Day 1 (Mon) - Clean Skill + Front Squat" -> {num:"D1", short:"Mon"}. Pass the date
+   whenever the day is a session on one, so the weekday shown is the day it was done. */
+function dayParts(d,iso){
+  if(iso)d=dayLabelOn(d,iso);
   const m=/\(([A-Za-z]{3,9})\)/.exec(d||""), n=/Day\s*(\d+)/i.exec(d||"");
   return {num:n?"D"+n[1]:"", short:m?m[1]:((d||"").split(/[\s(-]/)[0]||"Day")};
 }
 /* …and the part after the dash, which names what the session actually is. Falls back to
    the whole label rather than to nothing — a generator need not use the dash. */
-function dayTheme(d){
-  const s=(d||"").trim();
+function dayTheme(d,iso){
+  const s=iso?dayLabelOn(d,iso):(d||"").trim();
   const m=/\s[-–—]\s(.+)$/.exec(s);
   return m?m[1].trim():s;
 }
@@ -3474,6 +3663,8 @@ function renderMain(){
   /* The date, what is on it, and one action — first, before anything that qualifies it. */
   if(list){
     m.append(dateHead(s));
+    const both=sessionList();
+    if(both)m.append(both);
     const acts=activityList(STATE.date);
     if(acts)m.append(acts);
   }
@@ -3492,7 +3683,7 @@ function renderMain(){
     :"No exercises for this day in the program."));
   const orphans=orphanExercises();
   if(orphans.length)m.append(el("div",{className:"banner"},
-    `${orphans.length} exercise${orphans.length>1?"s":""} on this day (${orphans.map(o=>o.name).join("; ")}) have no valid week and are not shown in any week. Re-generate program.json.`));
+    `${orphans.length} exercise${orphans.length>1?"s":""} on this day (${orphans.map(o=>o.name).join("; ")}) cannot be shown: no week set. Ask your coach to check the programme.`));
   clampFocus();
   let checkinHost=null;
   if(!list){
@@ -3764,6 +3955,32 @@ function sessionProgressLine(s){
   const touched=states.filter(x=>x!=="todo").length;
   return `${done} of ${exs.length} done`+(touched>done?` · ${touched-done} in progress`:"");
 }
+/* Every session on the open date, once there is one besides the session on screen: changing
+   the day leaves the first behind as its own record. The open one is a line, not a button;
+   tapping another only opens it. */
+function sessionList(){
+  const rows=sessionsOn(STATE.date);
+  if(!rows.some(r=>r.day!==STATE.day))return null;
+  if(!rows.some(r=>r.day===STATE.day))
+    rows.push({day:STATE.day,week:STATE.week,block:STATE.block,unsaved:true});
+  const order=dayLabels(),box=el("div",{className:"actlist datelist"});
+  box.append(el("div",{className:"lbl"},"Sessions on this date"));
+  /* By the day it was done, unless that would give two of them the same name. */
+  const name=(d,on)=>`${dayParts(d,on).short} · ${dayTheme(d,on)}`;
+  const on=new Set(rows.map(r=>name(r.day,STATE.date))).size===rows.length?STATE.date:"";
+  rows.sort((a,b)=>order.indexOf(a.day)-order.indexOf(b.day)).forEach(r=>{
+    const here=r.day===STATE.day,p=r.unsaved?null:recordProgress(r);
+    const state=r.unsaved?"Not started":(r.status==="sealed"?"✓ Finished · ":"")+
+      (p.touched?progressWords(p):"nothing logged yet");
+    const b=el(here?"div":"button",{className:"actrow",attrs:here?{"aria-current":"true"}:{}},[
+      el("span",{className:"act-main"},[el("strong",{},"Week "+r.week),
+        " · "+name(r.day,on)]),
+      el("span",{className:"act-note"},state+(here?" · on screen":" · Open ›"))]);
+    if(!here)b.onclick=()=>applyClaim(r.week,r.day);
+    box.append(b);
+  });
+  return box;
+}
 /* What a sealed day says about itself. Nothing about files: sync carries the session, and
    exportedAt stays in the record for the coaching side without being a thing to nag about. */
 function sealLine(s){
@@ -3779,7 +3996,7 @@ function openClaimPicker(){
   if(!days.length){toast("This programme lists no training days.");return;}
   const sched=dateSchedule();
   const weeks=sched?sched.weeks:1;
-  const suggestion=scheduleForDate(STATE.date);
+  const suggestion=scheduleForDate(STATE.date),stored=sessionsOn(STATE.date);
   let week=Math.min(weeks,Math.max(1,Number(STATE.week)||(suggestion?suggestion.week:1)));
   let day=txt(STATE.day)||(suggestion?suggestion.day:days[0]);
   const wrap=el("div");
@@ -3800,7 +4017,12 @@ function openClaimPicker(){
         el("span",{className:"dnum"},p.num||"·"),
         el("span",{className:"dwrap"},[el("span",{className:"dday"},p.short),
           el("span",{className:"dtheme"},dayTheme(d))])]);
-      b.onclick=()=>{day=d;paint();};
+      /* A day already logged on this date brings its own week, so picking it opens it. */
+      b.onclick=()=>{
+        const own=d===day?null:stored.find(r=>r.day===d);
+        if(own)week=own.week;
+        day=d;paint();
+      };
       list.append(b);
     });
     confirm.textContent=`Train Week ${week} · ${dayParts(day).num||dayParts(day).short}`;
@@ -3814,9 +4036,12 @@ function openClaimPicker(){
   const cancel=el("button",{className:"ghost"},"Cancel");cancel.onclick=sheetClose;
   row.append(cancel,confirm);
   wrap.append(stepper,list,row);
+  const effect=stored.length
+    ?"Change the week and what you logged moves with it. Change the day and it stays as its own session on this date."
+    :"Nothing is moved — the session you create is what this date holds.";
   sheetOpen("Doing a different day?",
-    suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. Nothing is moved — the session you create is what this date holds.`
-              :`${fmtDate(STATE.date)} is a rest day on the schedule. Nothing is moved — the session you create is what this date holds.`,
+    suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
+              :`${fmtDate(STATE.date)} is a rest day on the schedule. ${effect}`,
     wrap);
 }
 function finishSession(){sealSession();renderMain();toast("Session finished");}
@@ -3851,7 +4076,7 @@ function dateHead(s){
   if(rel)top.append(el("span",{className:"dh-rel"},rel));
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
-    ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day).short," · ",dayTheme(STATE.day)]
+    ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
     :"Rest day — nothing scheduled"));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
@@ -3859,7 +4084,7 @@ function dateHead(s){
   claim.onclick=openClaimPicker;
   /* A scheduled date that has passed with nothing logged stays not-done — greyed and
      quiet, never red, never rolled forward. Only the wording of the action changes. */
-  const past=(daysBetween(todayISO(),STATE.date)||0)<0;
+  const isPast=()=>(daysBetween(todayISO(),STATE.date)||0)<0,past=isPast();
   if(st==="rest"){
     const next=nextScheduled(STATE.date);
     if(next)box.append(el("div",{className:"dh-status"},
@@ -3867,7 +4092,10 @@ function dateHead(s){
     quiet.append(claim);
   }else if(st==="start"){
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
-    go.onclick=()=>{startSession();setView("focus");};
+    go.onclick=()=>{
+      /* Midnight has turned this button into the other one: show that before acting on it. */
+      if(isPast()!==past){repaintDateHead();return;}
+      startSession();setView("focus");};
     action.append(go);
     quiet.append(claim);
   }else if(st==="resume"){
@@ -3895,6 +4123,24 @@ function dateHead(s){
   if(action.children.length)box.append(action);
   if(quiet.children.length)box.append(quiet);
   return box;
+}
+/* The head alone, so the check-in and the list below keep their fields and their scroll. */
+function repaintDateHead(){
+  const box=$("#main").querySelector(".datehead");if(!box)return;
+  const fresh=dateHead(getSession());
+  box.innerHTML="";
+  box.setAttribute("data-state",fresh.getAttribute("data-state"));
+  box.append(...Array.from(fresh.children));
+}
+/* The date the date view's header was last drawn on. */
+let HEADER_ON="";
+/* On a new date, a day with nothing stored stops calling itself today. It stays on its own
+   date, and a started session is not touched at all. */
+function refreshDatePage(){
+  const st=openState();
+  if(HEADER_ON===todayISO()||(st!=="start"&&st!=="rest"))return;
+  renderHeader();
+  repaintDateHead();
 }
 /* The end of the session belongs at the end of the list, which is where the athlete is
    standing when the work is done. */
@@ -3975,7 +4221,7 @@ function homeToday(today){
     return box;
   }
   box.append(el("div",{className:"ht-what"},
-    [el("strong",{},"Week "+d.week)," · ",dayParts(d.day).short," · ",dayTheme(d.day)]));
+    [el("strong",{},"Week "+d.week)," · ",dayParts(d.day,today).short," · ",dayTheme(d.day,today)]));
   if(d.kind==="resume")box.append(el("p",{className:"ht-note"},progressWords(recordProgress(d.claims[0]))));
   if(d.kind==="review"){
     const p=recordProgress(d.claims[0]);
@@ -4024,10 +4270,22 @@ function weekStrip(today){
   }
   return box;
 }
+/* The date the hub or the calendar on screen was drawn for. */
+let DRAWN_ON="";
+/* Redraws whichever of the two is showing once the date has moved on, and says whether it
+   did. The date view keeps its own date — see refreshDatePage(). */
+function refreshToday(){
+  if(DRAWN_ON===todayISO())return false;
+  if(APP.route==="home")renderHome();
+  else if(APP.route==="calendar")renderCalendar();
+  else return false;
+  return true;
+}
+function refreshOnResume(){if(APP.route==="date")refreshDatePage();else refreshToday();}
 function renderHome(){
   const host=$("#homeBody");if(!host)return;
   host.innerHTML="";
-  const today=todayISO();
+  const today=DRAWN_ON=todayISO();
   host.append(el("div",{className:"home-kicker"},
     (PROGRAM&&txt(PROGRAM.meta.block))||"Training Tracker"));
   host.append(homeToday(today));
@@ -4104,12 +4362,12 @@ function calendarLegend(){
 function renderCalendar(){
   const host=$("#pageBody");if(!host)return;
   host.innerHTML="";
+  const today=DRAWN_ON=todayISO();
   if(!PROGRAM){
     host.append(el("p",{className:"page-copy"},
       "Import a programme and the block appears here as dates."));
     return;
   }
-  const today=todayISO();
   const range=calendarRange();
   const grid=el("div",{className:"cal"});
   /* The key to the marks: learned once, so it waits behind the corner's info button. */
@@ -4322,8 +4580,8 @@ function renderAccountSub(host,sub){
   else if(sub==="fields"){
     const sync=window.TPAccountSettings&&TPAccountSettings.getState?TPAccountSettings.getState():null;
     const note=!sync?""
-      :sync.status==="offline"?"Saved on this device · queued for your account."
-      :sync.status==="error"?"Saved on this device · "+(sync.error&&sync.error.message||"sync failed")
+      :sync.status==="offline"?"Saved on this device. It will save to your account when you are back online."
+      :sync.status==="error"?"Saved on this device · "+(sync.error&&sync.error.message||"could not save to your account")
       :sync.pending?"Saving to your account…":"";
     if(note)host.append(el("p",{className:"page-copy"},note));
     renderFields(body);
@@ -4459,12 +4717,23 @@ function coachProgressWords(p){
   if(!p.total)return "Nothing prescribed";
   return `${p.done} of ${p.total} done`+(p.touched>p.done?` · ${p.touched-p.done} in progress`:"");
 }
-/* One session in full: what day it is, how far through, the check-in, every exercise. */
+/* Whether the athlete tapped Finish. A log without the key cannot say, and must never read
+   as unfinished. The day is named when it is not the session's own: logged late. */
+function coachFinishWords(payload){
+  const at=payload&&payload.finishedAt;
+  if(typeof at!=="string")return "Not known if finished";
+  if(!txt(at))return "Not finished";
+  const t=new Date(txt(at)),day=isNaN(t.getTime())?"":isoOf(t);
+  return ["Finished",day&&day!==txt(payload.date)?fmtDateLong(day):"",fmtTime(at)].filter(Boolean).join(" ");
+}
+/* One session in full: what day it is, whether it was finished, how far through, the
+   check-in, every exercise. */
 function coachSessionView(rec){
   const payload=rec.payload,p=coachProgress(payload);
   const box=el("div");
   box.append(el("div",{className:"cl-sub"},
-    [el("strong",{},"Week "+rec.week)," · ",dayParts(rec.day).short," · ",dayTheme(rec.day)]));
+    [el("strong",{},"Week "+rec.week)," · ",dayParts(rec.day,rec.date).short," · ",dayTheme(rec.day,rec.date)]));
+  box.append(el("div",{className:"cl-sub"},coachFinishWords(payload)));
   box.append(el("div",{className:"cl-progress",attrs:{"data-state":coachProgressState(p)}},
     coachProgressWords(p)+(rec.updatedAt?" · last change "+coachAgo(rec.updatedAt):"")));
   box.append(coachCheckin(payload));
@@ -4508,7 +4777,7 @@ function coachBlockGrid(program,data){
       const cell=el("button",{className:"cal-cell",attrs:{"data-state":mark,
         "data-today":String(!!rec&&rec.date===today),
         "data-missed":String(!rec&&w<current),
-        "aria-label":`Week ${w} ${dayParts(l).short}: `+(rec?coachProgressWords(coachProgress(rec.payload)):"not logged")}},
+        "aria-label":`Week ${w} ${dayParts(l,rec&&rec.date).short}: `+(rec?coachProgressWords(coachProgress(rec.payload)):"not logged")}},
         [el("span",{className:"cc-mark",attrs:{"aria-hidden":"true"}},CAL_GLYPH[mark]||"")]);
       cell.onclick=()=>rec?openClientSession(rec.id):openClientDay(w,l);
       grid.append(cell);
@@ -4519,7 +4788,7 @@ function coachBlockGrid(program,data){
 function coachSessionRow(rec){
   const p=coachProgress(rec.payload);
   return menuRow(fmtDateLong(rec.date),
-    `W${rec.week} · ${dayParts(rec.day).short} · ${p.done}/${p.total}`,()=>openClientSession(rec.id));
+    `W${rec.week} · ${dayParts(rec.day,rec.date).short} · ${p.done}/${p.total}`,()=>openClientSession(rec.id));
 }
 function renderClientList(host,st){
   setPageTitle("Clients");
@@ -4554,7 +4823,7 @@ function renderClientHome(host,client,data){
     if(last){
       const p=coachProgress(last.payload);
       const go=el("button",{className:"quietaction"},
-        `Last: ${fmtDateLong(last.date)} · Week ${last.week} · ${dayParts(last.day).short} · ${p.done}/${p.total}`);
+        `Last: ${fmtDateLong(last.date)} · Week ${last.week} · ${dayParts(last.day,last.date).short} · ${p.done}/${p.total}`);
       go.onclick=()=>openClientSession(last.id);
       todayBox.append(el("div",{className:"ht-quiet"},go));
     }
@@ -4707,18 +4976,20 @@ function statusLine(ex,e){
      spent on what was actually logged. */
   if(st==="done")return summaryText(e)||"Skipped — no sets logged";
   if(st==="todo")return "Not started";
-  const spec=circuitOf(ex);
+  const spec=circuitOf(ex),edited=(e.sets||[]).find(editPending);
+  const unsaved=edited?` · ${spec?"round":"set"} ${edited.set} changed, not saved`:"";
   if(spec){
     const c=circuitState(e,ex),rounds=Math.max(Number(c.rounds)||0,n);
     if(c.mode==="final")return summaryText(e)||"Result in progress";
     const typed=draftDirty(e)?` · round ${n+1} typed, not logged`:"";
     if(rounds)return (spec.target?`${rounds} of ${spec.target} rounds completed`:
-      `${rounds} round${rounds===1?"":"s"} completed`)+typed;
-    return typed?`Round 1 typed, not logged`:"Round in progress — not logged yet";
+      `${rounds} round${rounds===1?"":"s"} completed`)+typed+unsaved;
+    return typed?`Round 1 typed, not logged`:!circuitHasData(e)?"Summary filled in, no rounds logged"
+      :"Round in progress — not logged yet";
   }
-  if(!n)return `Set 1 typed, not logged`;
+  if(!n)return draftDirty(e)?`Set 1 typed, not logged`:"Summary filled in, no sets logged";
   return `${n} of ${targetSets(ex,e)} sets logged`
-    +(draftDirty(e)?` · set ${n+1} typed, not logged`:"");
+    +(draftDirty(e)?` · set ${n+1} typed, not logged`:"")+unsaved;
 }
 const STATE_BADGE={done:"✓",part:"◐",todo:"○"};
 
@@ -5125,7 +5396,7 @@ function openPreviousSheet(ex,rec){
   /* Where it came from, said only when it differs from where the athlete is now. */
   const where=[fmtDate(rec.date)];
   if(then&&then.week)where.push("Week "+then.week);
-  if(rec.day!==txt(STATE.day))where.push(rec.day);
+  if(rec.day!==txt(STATE.day))where.push(dayLabelOn(rec.day,rec.date));
   if(rec.block!==txt(STATE.block)){const b=blockByKey(rec.block),m=b&&b.program&&b.program.meta;
     if(m&&m.block)where.push(m.block);}
   where.push(agoWords(daysBetween(rec.date,STATE.date)));
@@ -5153,11 +5424,18 @@ function instrumentRail(ex,e,s,onchange){
    Time(min) field only on the tap that stops it — never live, so a value never appears
    in the field without the athlete confirming it. The only state is a start timestamp
    on the row/draft itself, so it survives a lock or reload the same way the rest clock
-   and interval timer do. */
+   and interval timer do. HOLD_TICK is the one live ticker: the editor shows one set at a
+   time, so a rebuilt button takes over from the one it replaces. */
+let HOLD_TICK=null;
 function holdStopwatchNode(data,metric,repsInp,s,onCommit){
   const btn=el("button",{className:"ghost mini holdwatch"});
-  let tick=null;
-  const stopTicking=()=>{if(tick){clearInterval(tick);tick=null;}};
+  const stopTicking=()=>{if(HOLD_TICK){clearInterval(HOLD_TICK);HOLD_TICK=null;}};
+  const startTicking=()=>{
+    HOLD_TICK=setInterval(()=>{
+      if(!btn.isConnected){stopTicking();return;}
+      paint();
+    },1000);
+  };
   const elapsedSec=()=>{
     const at=txt(data.holdStart);const t=at?new Date(at).getTime():NaN;
     return isNaN(t)?0:Math.max(0,Math.floor((Date.now()-t)/1000));
@@ -5169,30 +5447,33 @@ function holdStopwatchNode(data,metric,repsInp,s,onCommit){
   btn.onclick=()=>{
     if(!txt(data.holdStart)){
       data.holdStart=new Date().toISOString();saveSession(s);
-      if(!tick)tick=setInterval(()=>{
-        if(!btn.isConnected){stopTicking();return;}
-        paint();
-      },1000);
-      paint();return;
+      startTicking();paint();return;
     }
     const sec=elapsedSec();stopTicking();data.holdStart="";
     if(sec>0){
-      repsInp.value=String(metric.unit==="min"?Math.round(sec/6)/10:sec);
+      data.reps=repsInp.value=String(metric.unit==="min"?Math.round(sec/6)/10:sec);
       onCommit();
     }
     saveSession(s);paint();
   };
+  stopTicking();
+  if(txt(data.holdStart))startTicking();
   paint();
   return btn;
 }
 
+function unsavedTag(row){
+  const tag=el("span",{className:"copiedtag"},"changed, not saved");
+  tag.hidden=!editPending(row);return tag;
+}
+
 /* ---------- the set editor (Log view) ----------
    Always exactly one set's fields on screen: the draft (the next new set) or, while
-   STATE.setEdit names a committed row, that row instead. Every oninput here writes
-   straight into the row/draft and autosaves — nothing here may rebuild a container an
-   input lives in; only a button tap (commit / save / cancel / delete / finish / add-note)
-   may call `onchange`, which redraws and — since it follows a tap, not a keystroke — is
-   free to focus a field so the keyboard never has to be reopened by hand. */
+   STATE.setEdit names a committed row, that row's working copy (openRowEdit) instead.
+   Every oninput here writes into the copy/draft and autosaves — nothing here may rebuild
+   a container an input lives in; only a button tap (commit / save / cancel / delete /
+   finish / add-note) may call `onchange`, which redraws and — since it follows a tap, not
+   a keystroke — is free to focus a field so the keyboard never has to be reopened by hand. */
 function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const rows=e.sets;
   const target=targetSets(ex,e);
@@ -5210,7 +5491,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     add.onclick=()=>{e.done=false;e.setTarget=Math.min(12,Math.max(target+1,rows.length+1));saveSession(s);onchange("");};
     actions.append(reopen,add);host.append(actions);return;
   }
-  const editIdx=(STATE.setEdit!=null&&STATE.setEdit>=0&&STATE.setEdit<rows.length)?STATE.setEdit:null;
+  const editIdx=editIndex(rows);
   const draftMode=editIdx===null;
   /* Every planned set is logged and nothing is typed: offer Finish, never a set N+1 that
      nobody asked for. A typed draft past the plan is still shown — hiding it would lose it. */
@@ -5237,7 +5518,9 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       const chip=el("button",{className:"setchip"+(i+1===just?" just":""),
         attrs:{"data-state":i===editIdx?"current":"done",
           "aria-label":`Set ${i+1} — ${setRecap(rows[i],metric.unit)}. Tap to edit.`}},String(i+1));
-      chip.onclick=()=>{STATE.setEdit=(i===editIdx)?null:i;onchange();};
+      chip.onclick=()=>{
+        if(i===editIdx&&editPending(rows[i])){toast(`Save or cancel the change to set ${i+1} first`);return;}
+        STATE.setEdit=(i===editIdx)?null:i;onchange();};
       chips.append(chip);
     }else if(i===curPos){
       /* The slot being typed into. Inert — you are already here. */
@@ -5273,13 +5556,15 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     return;
   }
 
-  const data=draftMode?e.draft:rows[editIdx];
+  const data=draftMode?e.draft:openRowEdit(rows[editIdx]);
   const copied=k=>draftMode&&draftCopied(data,k);
   const labelRow=el("div",{className:"setlabelrow"});
   labelRow.append(el("div",{className:"setlabel"},`Set ${curNum} of ${total}`));
   const tag=draftMode&&rows.length&&!data.dirty&&["load","reps","rpe"].some(copied)?
     el("span",{className:"copiedtag"},`copied from set ${rows.length}`):null;
   if(tag)labelRow.append(tag);
+  const unsaved=draftMode?null:unsavedTag(rows[editIdx]);
+  if(unsaved)labelRow.append(unsaved);
   host.append(labelRow);
 
   const grid=el("div",{className:"setgrid"+(SETTINGS.painPerExercise?"":" nopain")});
@@ -5289,7 +5574,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const onFieldInput=(k,inp)=>{
     if(draftMode){e.draft.dirty=true;e.draft.edited[k]=true;
       if(inp)inp.classList.remove("copied");if(tag)tag.hidden=true;}
-    else applyDerivedSummary(e,metric.unit);
+    else unsaved.hidden=!editPending(rows[editIdx]);
     saveSession(s);
   };
   /* Set once the plate-calculator button below exists, so its one keystroke handler can
@@ -5371,9 +5656,10 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const subrow=el("div",{className:"setactions subrow"});
   if(!draftMode){
     const save=el("button",{className:"primary"},`Save set ${curNum}`);
-    save.onclick=()=>{STATE.setEdit=null;saveSession(s);onchange();};
+    save.onclick=()=>{saveRowEdit(rows[editIdx]);STATE.setEdit=null;
+      applyDerivedSummary(e,metric.unit);saveSession(s);onchange();};
     const cancel=el("button",{className:"ghost"},"Cancel");
-    cancel.onclick=()=>{STATE.setEdit=null;onchange();};
+    cancel.onclick=()=>{cancelRowEdit(rows[editIdx],s);STATE.setEdit=null;onchange();};
     const del=el("button",{className:"ghost danger"},"Delete set");
     let armed=false;
     del.onclick=()=>{
@@ -5635,8 +5921,8 @@ function circuitResultLabel(ex){const h=txt(ex.logHint);
 
 function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const c=circuitState(e,ex),spec=circuitOf(ex),rows=e.sets;
-  const edit=(STATE.setEdit!=null&&STATE.setEdit<rows.length)?STATE.setEdit:null;
-  const cur=edit==null?rows.length:edit,data=edit==null?e.draft:rows[edit];
+  const edit=editIndex(rows);
+  const cur=edit==null?rows.length:edit,data=edit==null?e.draft:openRowEdit(rows[edit]);
   const target=spec.target||Math.max(rows.length+1,1),chips=el("div",{className:"setchips"});
   for(let i=0;i<Math.max(target,rows.length+1);i++){
     if(i<rows.length){const b=el("button",{className:"setchip",attrs:{"data-state":i===edit?"current":"done","aria-label":`Round ${i+1}, tap to edit`}},String(i+1));
@@ -5648,9 +5934,12 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const roundLabel=edit!=null?`Edit round ${cur+1}${spec.target?` of ${target}`:""}`:
     spec.target&&rows.length>=target?`${rows.length} rounds completed · ${target} prescribed`:
     `Round ${cur+1}${spec.target?` of ${target}`:""}`;
-  host.append(el("div",{className:"setlabel"},roundLabel));
+  const labelRow=el("div",{className:"setlabelrow"},el("div",{className:"setlabel"},roundLabel));
+  const unsaved=edit==null?null:unsavedTag(rows[edit]);
+  if(unsaved)labelRow.append(unsaved);
+  host.append(labelRow);
   const grid=el("div",{className:"circuitresult"});
-  const changed=()=>{if(edit==null)e.draft.dirty=true;else syncCircuitSummary(e);saveSession(s);};
+  const changed=()=>{if(edit==null)e.draft.dirty=true;else unsaved.hidden=!editPending(rows[edit]);saveSession(s);};
   const result=el("input",{type:"text",value:data.reps,attrs:{placeholder:"e.g. 1:42 or as prescribed"}});
   result.oninput=()=>{data.reps=result.value;changed();};
   grid.append(field(circuitResultLabel(ex),result));
@@ -5665,13 +5954,16 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const note=el("input",{type:"text",value:data.note,attrs:{placeholder:"Optional round note"}});
   note.oninput=()=>{data.note=note.value;changed();};grid.append(el("div",{className:"full"},field("Note",note)));
   host.append(grid);
-  const actions=el("div",{className:"setactions mainrow"});
-  if(edit!=null){const save=el("button",{className:"primary"},`Save round ${cur+1}`);save.onclick=()=>{STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
+  const actions=el("div",{className:"setactions mainrow"}),subrow=el("div",{className:"setactions subrow"});
+  if(edit!=null){const save=el("button",{className:"primary"},`Save round ${cur+1}`);
+    save.onclick=()=>{saveRowEdit(rows[edit]);STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
+    const cancel=el("button",{className:"ghost"},"Cancel");
+    cancel.onclick=()=>{cancelRowEdit(rows[edit],s);STATE.setEdit=null;onchange("");};
     const del=el("button",{className:"ghost danger"},"Delete round");let armed=false;
     del.onclick=()=>{if(!armed){armed=true;del.textContent="Tap again to delete";del.classList.add("armed");
         setTimeout(()=>{armed=false;},4000);return;}
-      e.sets.splice(edit,1);renumber(e);c.rounds=e.sets.length;STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
-    actions.append(save,del);
+      deleteRound(e,edit);STATE.setEdit=null;saveSession(s);onchange("");};
+    actions.append(save);subrow.append(cancel,del);
   }else{const final=!!spec.target&&rows.length===spec.target-1;
     const log=el("button",{className:"primary"},final?"Log final round":
       spec.target&&rows.length>=target?"Log another round":`Log round ${rows.length+1}`);
@@ -5682,7 +5974,7 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
       if(final){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
       else{toast(`Round ${rows.length} logged`);onchange("");}};
     actions.append(log);
-  }host.append(actions);
+  }host.append(actions,subrow);
   if(edit==null&&rows.length){const finish=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},"Finish circuit now");
     finish.onclick=()=>openCircuitFinish(ex,e,s,idx,onchange);host.append(finish);}
 }
@@ -5820,6 +6112,13 @@ function sessionExercises(program,week,day){
   const v2=program.meta&&program.meta.schema==="tp-program-2";
   return program.exercises.filter(ex=>ex.day===day&&(!v2||Number(ex.week)===Number(week)));
 }
+/* `finishedAt`: a time = finished, "" = not finished, absent = not known. A record that
+   cannot say — stored before sealing existed, or sealed with no time — must leave the key
+   out, because "" would tell the coach the athlete walked out. */
+function exportFinish(s){
+  if(s.status==="sealed")return txt(s.sealedAt)?{finishedAt:txt(s.sealedAt)}:{};
+  return s.status==="open"?{finishedAt:""}:{};
+}
 /* Pure enough for queue backfill: it receives the stored session and the programme that
    authored it rather than reading whichever workout happens to be open now. The returned
    wire shape is exactly the existing tp-session-3 export contract. */
@@ -5828,7 +6127,7 @@ function buildSessionPayload(stored,program){
   s.session={...BLANK_SESSION,...(s.session||{})};
   if(!s.entries||typeof s.entries!=="object")s.entries={};
   Object.keys(s.entries).forEach(id=>{
-    const e={...blankEntry(),...s.entries[id]};normalizeEntry(e);s.entries[id]=e;
+    const stored=s.entries[id]||{},e={...blankEntry(),...stored};normalizeEntry(e,stored);s.entries[id]=e;
   });
   const week=Math.max(1,Math.floor(Number(s.week)||1));
   const day=txt(s.day);
@@ -5850,6 +6149,7 @@ function buildSessionPayload(stored,program){
        spot an athlete who never re-imported. 0 means the programme predates versioning. */
     programVersion:programVersionOf(program),
     week,day,date:txt(s.date),
+    ...exportFinish(s),
     exportedAt:new Date().toISOString(),
     tracking,
     /* Merged, like entries: a session stored before a check-in field existed must
@@ -5914,6 +6214,9 @@ $("#tabAccount").onclick=openAccountPage;
 $("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();else openAccountPage();};
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
+/* All three, because an installed iPhone app can resume without a visibility change. */
+if(document.addEventListener)document.addEventListener("visibilitychange",refreshOnResume);
+if(window.addEventListener)["pageshow","focus"].forEach(type=>window.addEventListener(type,refreshOnResume));
 $("#ctxBtn").onclick=openClaimPicker;
 $("#sheetClose").onclick=sheetClose;
 $("#sheetBg").onclick=sheetClose;
