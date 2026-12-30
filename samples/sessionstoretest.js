@@ -331,6 +331,68 @@ function fakePrograms(programId) {
   assert.equal(remapped.revision, 0, "a replacement programme receives a new session identity");
   assert.equal(remapped.conflictOf, null, "the new programme cannot inherit an old conflict chain");
 
+  console.log("\nan edit saved while its programme was unresolvable is staged once the library loads");
+  const gapKey = "tp_sess_v1::2026-08-18::Day 1 - Test";
+  const gapId = "40000000-0000-4000-8000-000000000001";
+  const gapClient = fakeClient();
+  const gapAuth = fakeAuth(gapClient, "authenticated");
+  const gapPrograms = fakePrograms(programId); gapPrograms.setReady(true);
+  const gapStorage = memoryStorage();
+  const resolveGap = gapPrograms.resolveSessionProgram;
+  const gapSession = { block: "Test block", athlete: "Test Athlete", week: 1, day: "Day 1 - Test",
+    date: "2026-08-18", editedAt: new Date().toISOString(), session: { overall: "synced once" }, entries: {} };
+  const gapIds = [gapId, "40000000-0000-4000-8000-000000000002"];
+  const openGapStore = () => {
+    const opened = createSessionStore({ auth: gapAuth, programs: gapPrograms, storage: gapStorage,
+      randomUUID: () => gapIds.shift(), setTimer(fn, ms) { return { fn, ms }; }, clearTimer() {} });
+    opened.init({ readLocalSessions: () => [{ key: gapKey, session: gapSession }],
+      buildPayload: session => payload(session.session.overall, session.date) });
+    return opened;
+  };
+  const gapItem = () => JSON.parse(gapStorage.getItem(QUEUE_KEY)).items[gapKey];
+  const later = () => new Promise(resolve => setTimeout(resolve, 5));
+  let gap = openGapStore();
+  await gap.refresh();
+  assert.equal(gapItem().dirty, false);
+  assert.equal(gapClient.rows[0].revision, 1);
+
+  gapPrograms.resolveSessionProgram = () => null;
+  gapPrograms.setReady(false);
+  await later();
+  gapSession.session.overall = "edited offline";
+  gapSession.editedAt = new Date().toISOString();
+  await gap.refresh();
+  assert.equal(gapClient.rows[0].payload.session.overall, "synced once", "nothing can be staged without a programme");
+  gapPrograms.resolveSessionProgram = () => ({ id: "10000000-0000-4000-8000-000000000099", pending: false, payload: {} });
+  await gap.refresh();
+  assert.equal(gapClient.rows.length, 1, "a different matching programme cannot claim a synced session");
+  assert.equal(gapItem().id, gapId);
+
+  gapPrograms.resolveSessionProgram = resolveGap;
+  gapPrograms.setReady(true);
+  assert.equal(gapItem().dirty, true, "the library becoming ready stages the missed edit");
+  await gap.refresh();
+  assert.equal(gapClient.rows.length, 1, "it creates neither a second row nor a conflict copy");
+  assert.equal(gapClient.rows[0].id, gapId);
+  assert.equal(gapClient.rows[0].revision, 2, "it updates the same account row");
+  assert.equal(gapClient.rows[0].payload.session.overall, "edited offline");
+
+  gap.destroy();
+  gap = openGapStore();
+  await gap.refresh();
+  assert.equal(gapItem().dirty, false);
+  assert.equal(gapClient.rows[0].revision, 2, "an unchanged session is not uploaded again on the next start");
+
+  console.log("\nan edit stamp ahead of the clock uploads once, not on every start");
+  gapSession.editedAt = new Date(Date.now() + 3600000).toISOString();
+  await gap.refresh();
+  assert.equal(gapClient.rows[0].revision, 3);
+  gap.destroy();
+  gap = openGapStore();
+  await gap.refresh();
+  assert.equal(gapClient.rows[0].revision, 3);
+  gap.destroy();
+
   console.log("\nall passed\n");
 })().catch(error => {
   console.error(error);
