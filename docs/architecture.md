@@ -38,7 +38,7 @@ dot, which means the active programme has an untaken revision (`programmeUpdateW
 attributes only, because the profile module's refresh calls it on every tick.
 
 - **`entry` → `#profileView`** — the sign-in gate, owned by `profile-ui.js`. Signed-out visitors get sign-in/recovery and the explicit sample action; a conflicting or unavailable account gets its own honest state. **A known owner never sees this**: `bootSurface()` loads the cached programme and routes to the hub.
-- **`home` → `#homeView`** — the hub. Today first and largest, with **one** primary action for its state; then this week as a seven-cell strip using the calendar's own cells and marks, whose title opens the calendar. On a rest day the today line names the next session, and a missed scheduled day (`lastMissed()`) is a dashed cell plus a quiet "Log … late" link. Sync state is a line inside Account and **never** a badge here, so it cannot compete with today's session for attention. `refreshToday()` redraws it, or the calendar, when the app resumes (`visibilitychange`, `pageshow`, `focus`) on a new date; the same check in `gotoDate()` means a tap on a day drawn as today yesterday redraws instead of opening it. The date view keeps its date: `refreshDatePage()` repaints only the header and date head, and only while nothing is stored there, so an unstarted day says Yesterday and offers **Log it late** while a session that runs past midnight is not touched.
+- **`home` → `#homeView`** — the hub. Today first and largest, with **one** primary action for its state; then this week as a seven-cell strip using the calendar's own cells and marks, whose title opens the calendar. On a rest day the today line names the next session, after the last block it says **Block finished** ([The end of a block](#the-end-of-a-block)), and a missed scheduled day (`lastMissed()`) is a dashed cell plus a quiet "Log … late" link. Sync state is a line inside Account and **never** a badge here, so it cannot compete with today's session for attention. `refreshToday()` redraws it, or the calendar, when the app resumes (`visibilitychange`, `pageshow`, `focus`) on a new date; the same check in `gotoDate()` means a tap on a day drawn as today yesterday redraws instead of opening it. The date view keeps its date: `refreshDatePage()` repaints only the header and date head, and only while nothing is stored there, so an unstarted day says Yesterday and offers **Log it late** while a session that runs past midnight is not touched.
 - **`calendar` → `#pageView`** — a continuous vertical scroll of weeks, eight grid columns (a `W1`–`Wn` label plus seven days). Dates outside the block are present but plain. A cell holds the date number and one state mark and nothing else, because at seven columns it is ~37px at 320 and ~47px at 390. An optional hairline marks a non-zero pain-on-waking reading, and only when the athlete tracks it.
 - **`date` → `#workoutView`** — the date view and the focus logger. Sticky header (two rows), `<main>`, and the action bar.
 - **`programme` → `#pageView`** — the active programme first (name, version, length, and an amber `Update available` with **Update device** when the library holds an untaken revision), the `Block start` row, the `Run in order` switch when the programme names no weekday, then the rest of the library and a quiet **Import from a file**. Starting a workout is the hub's job, not this screen's.
@@ -87,7 +87,7 @@ order in the file** — keep additions in the matching section, and if you add o
 12. **where the athlete is in the block** — `suggestedWeek()` and the position helpers. Position is always derived, never stored.
 13. **the derived schedule** — `WEEKDAYS`/`parseWeekday()`, `dayEntries()`, `programKeyOf()`, `anchorFor()`/`saveAnchor()`/`setAnchorMonday()`, `scheduleFor(program)`, `refreshSchedule()` and the live `SCHEDULE`, then the two directions: `dateFor(week, dayLabel)` and `scheduleForDate(date)`. Also `runsInOrder()`, `defaultOrder()` and `keepFixedDays()` — see [Running in order](#running-in-order).
 14. **the block timeline** — `blocks()` (the derived, date-ordered list), `blockForDate()`/`contextBlock()`, `blockOfSession()`, `startedInBlock()`/`nextInOrder()`/`orderBlockOn()`, `dateProgram()`/`dateSchedule()`, `retireActiveBlock()`/`unarchiveBlock()`, `suggestedStart()`, `recoverBlocks()`.
-15. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)`, `startSession()`.
+15. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `blockFinished(iso)` and `afterBlock()` (see [The end of a block](#the-end-of-a-block)), `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)`, `startSession()`.
 16. **sealing** — `sealSession()`, `unsealSession()`, `markExported()`. Local, works with the radio off, and an edit never un-seals. Then **removing a session** — `confirmRemoveSession()`, `removeSession()`, `droppedElsewhere(key)`; see "Removing a session". Also `prescribedSets(ex)`/`targetSets(ex, e)`, and `setPlan()`/`shrinkPlan()`, which write the day's set count.
 17. **session persistence** — `sessionKey()` (empty when no day is claimed, so a stray autosave cannot file a `::null` record), `earlyKey()`, `typedEarly()`, `sessionBegun()`, `getSession()`, `saveSession()`, and the failed-write path `sessionRaw()`, `storeSession()`, `undoPoint()` (see "Autosave"). Device storage always completes before `TPSessions.stage()` snapshots personal work for asynchronous sync.
 18. **deriving the flat summary from `sets[]`** — `deriveSummary()`/`deriveReps()`/`withUnit()`/`pickMode()`/`pickMax()`/`applyDerivedSummary()`. Must fail safe on empty or partial data; see the quirk below.
@@ -257,6 +257,18 @@ once per phone (`sv` below 2) and writes false for every programme already there
 stamped 1970-01-01 (new) and 1970-01-02 (kept), so the ordinary per-field merge gives one answer in
 any order of syncing: the athlete's own tap, then a phone that already had the programme, then a
 phone that has just got it.
+
+### The end of a block
+
+`blockFinished(iso)` is true from today on once `nextScheduled()` has nothing left: with weekdays,
+after the block's last week, so its last Sunday is still a rest day; in order, once
+`nextInOrder()` has none to offer. A block still to start is a next session, so the days before it are rest days.
+Home and the date view then say **Block finished** and what `afterBlock()` finds, in this order: a
+next programme in the library, an untaken update, or that the coach will send one. It reads the
+library already in memory, so with no signal or signed out it gives the last. The library also holds
+old programmes, so one counts as next only if its `startDate` is after this block's start, or, with
+no date, if it changed after the active one and was never trained. Nothing is activated from here:
+the button opens the Programme tab.
 
 **The schedule is a suggestion, not a commitment.** A **claim** is any stored session carrying a
 date, and claims always win: `dateStateOf(iso)` looks for stored sessions first and falls back to

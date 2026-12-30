@@ -28,7 +28,8 @@ resolves to exactly one thing. That is the whole navigation model.
 
 **Home always shows today. For a programme with weekdays it never shows "the next thing"** — a home
 that silently shows tomorrow gets you doing the wrong session. On a rest day the same line points at
-the next one. A programme that runs in order has no tomorrow to show by mistake, so there the next
+the next one, and after the last block it says the block is finished: "Rest day" with nothing after
+it reads as if training goes on. A programme that runs in order has no tomorrow to show by mistake, so there the next
 session is what today is for. Earlier sessions are
 reached through a **week strip**, not a list: you almost always want the last one, and seven cells
 with the calendar's marks give that and where you are in the week in one row. Sync state is one line inside Account, never a badge on the home, so it cannot compete

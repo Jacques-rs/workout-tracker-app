@@ -3141,6 +3141,99 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   app.loadProgram(program("Short", [A], 1)); train("2026-07-14", 1, A);
   is([next()[0], app.lastMissed(wed)], ["rest", null], "training in order since then clears an older missed day");
 
+  /* The end of a block says so, and says what comes next. */
+  const COACH = "Your coach will send the next one.", READY = "Your next programme is ready on the Programme tab.",
+    UPDATE = "An update to this programme is ready on the Programme tab.";
+  const FIX = ["Day 1 (Mon) - L", "Day 2 (Fri) - U"];
+  const today = () => home().find(n => n.classList.contains("hometoday"));
+  const head = iso => { app.gotoDate(iso || app.todayISO(), "home"); return app.dateHead(app.getSession()).text; };
+  const strip = () => home().find(n => n.classList.contains("hs-link")).text;
+  const programmeBtn = () => btn(today(), /^Open Programme$/);
+  const library = items => { sandbox.TPPrograms = sandbox.window.TPPrograms = items &&
+    { getState: () => ({ activeId: "now", items }), getActiveIdentity: () => null }; };
+  const fixedBlock = () => { clean(); app.loadProgram(program("Fixed", FIX, 2)); app.setAnchorMonday("2026-07-06"); };
+
+  fixedBlock();
+  on("2026-07-14");
+  assert(today().text.includes("Rest day · next is " + app.fmtDateLong("2026-07-17")) && !/finished/.test(today().text + head()),
+    "a rest day inside a block names the next session, as ever");
+  on("2026-07-19");
+  assert(/Rest day$/.test(today().text) && !programmeBtn() && /Rest day — nothing scheduled/.test(head()),
+    "and the last week's Sunday is still a rest day");
+  on("2026-07-20");
+  const stored = [...store].join();
+  assert(today().text.includes("Block finished" + COACH) && !/Rest day/.test(today().text),
+    "the day after its last week, Home says the block is finished and the coach sends the next");
+  is(programmeBtn().className, "ghost", "with a quiet way to the Programme tab");
+  assert(/^This week›$/.test(strip()) && !!btn(home(), /^Log Fri.* late$/), "a missed session is still offered late");
+  is([...store].join(), stored, "and looking stores nothing");
+  assert(head().includes("Block finished" + COACH) && !/Rest day/.test(head()), "the date says the same");
+  assert(!!btn(app.dateHead(app.getSession()), /Doing a different day/), "and can still take a session");
+  app.openClaimPicker();
+  assert(!/rest day/.test(stubFor("#sheetCopy").text), "from a picker that does not call it a rest day");
+  app.sheetClose();
+  assert(/Block finished/.test(head("2026-07-22")) && /Rest day/.test(head("2026-07-18")),
+    "so does a later date, and a date gone by reads as it did");
+  programmeBtn().onclick();
+  is(app.APP.route, "programme", "the button opens the Programme tab");
+  on("2027-03-01");
+  assert(/Block finished/.test(today().text), "months later it still says so");
+  train("2027-03-01", 2, FIX[1]);
+  assert(!!btn(home(), /^Resume$/) && !/Block finished/.test(today().text), "a session trained late comes first on its day");
+
+  /* What the app already knows is waiting in the account. */
+  const now = more => ({ id: "now", title: "Fixed", current: true, startDate: "", updatedAt: "2026-07-10", ...more });
+  const other = more => ({ id: "other", title: "Other", current: false, startDate: "", updatedAt: "2026-07-01", ...more });
+  const says = items => { library(items); return today().text.replace(/^.*Block finished/, "").replace(/Open Programme$/, ""); };
+  fixedBlock(); on("2026-07-20");
+  is(says([now({ current: false })]), UPDATE, "an update not taken yet is what comes next");
+  is(programmeBtn().className, "primary", "and then the button is the main one");
+  is(says([now(), other({ startDate: "2026-07-20" })]), READY, "so is a programme dated after this one");
+  assert(head().includes(READY), "on the date too");
+  is(says([now(), other({ updatedAt: "2026-07-18" })]), READY, "or one with no date that arrived after it");
+  is(says([now({ current: false }), other({ startDate: "2026-07-20" })]), READY, "a next programme comes before an update");
+  is([says([now()]), says([now(), other()]), says([now(), other({ startDate: "2026-05-04", updatedAt: "2026-07-18" })]),
+    says([now(), other({ startDate: "2026-07-08" })]), says([other({ updatedAt: "2026-07-18" })]), says([])], Array(6).fill(COACH),
+    "an older programme, or one nothing can place, is not called the next one");
+  sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ items: [{ block: "Other", date: "2026-05-04", day: A, week: 1 }] }), stage(){} };
+  is(says([now(), other({ updatedAt: "2026-07-18" })]), COACH, "nor is one already trained, however late it was edited");
+  delete sandbox.TPSessions; delete sandbox.window.TPSessions;
+  clean(); app.loadProgram(program("Other", FIX, 1)); app.setAnchorMonday("2026-06-29"); train("2026-06-29", 1, FIX[0]);
+  app.loadProgram(program("Fixed", FIX, 2)); app.setAnchorMonday("2026-07-06"); on("2026-07-20");
+  is(says([now(), other({ updatedAt: "2026-07-18" })]), COACH, "nor the block before it, still on the phone");
+  library();
+  app.APP.source = "sample"; app.refreshSchedule(); app.setAnchorMonday("2026-07-06");
+  assert(/Rest day/.test(head()), "the sample has no coach to send another, so it reads as it did");
+  app.APP.source = "personal";
+
+  /* Another block on the phone, not started yet: there is a next session, so nothing changes. */
+  fixedBlock(); train("2026-07-06", 1, FIX[0]);
+  app.loadProgram(program("Then", FIX, 2)); app.setAnchorMonday("2026-07-27"); on("2026-07-22");
+  assert(today().text.includes("Rest day · next is " + app.fmtDateLong("2026-07-27")) && /Rest day — nothing scheduled/.test(head()),
+    "between two blocks it is a rest day that names when the next one starts");
+  on("2026-08-10");
+  assert(/Block finished/.test(today().text), "until the last of them has ended");
+
+  /* In order: finished when nothing is left to offer, whatever the date. */
+  clean(); app.loadProgram(inOrder(1));
+  train("2026-07-13", 1, A); train("2026-07-14", 1, B);
+  on("2027-03-01");
+  assert(!!btn(home(), /^Start session$/) && !/finished/.test(today().text), "in order, a session left means not finished");
+  on(wed); train(wed, 1, C); app.sealSession();
+  assert(!!btn(home(), /^Review$/) && !/Block finished/.test(today().text) && /Week 1 of 1/.test(strip()),
+    "the last session is today's session on the day it is done");
+  on("2026-07-16");
+  assert(today().text.includes("Block finished" + COACH), "and the block is finished the day after, mid-week");
+  is(strip(), "This week›", "with the week strip no longer counting");
+  assert(head().includes("Block finished" + COACH) && /No session on this date/.test(head("2026-07-12")),
+    "the date says so, and an earlier empty one reads as it did");
+  app.gotoDate(wed, "home"); app.removeSession();
+  assert(!!btn(home(), /^Start session$/), "removing a session offers it again");
+  train(wed, 1, C); app.loadProgram(program("Then", FIX, 1)); app.setAnchorMonday("2026-07-20");
+  assert(today().text.includes("Rest day · next is " + app.fmtDateLong("2026-07-20")), "a next block with a start date is named by its date");
+  clean(); app.loadProgram({ ...inOrder(1), exercises: [] });
+  assert(!/finished/.test(today().text), "a programme with nothing in it was never finished");
+
   clean(); app.todayISO = realToday;
 }
 
