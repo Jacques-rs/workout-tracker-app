@@ -2380,6 +2380,100 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     "the rendered field opens a keyboard that can type a decimal, not a digits-only pad");
   is(holdInput.getAttribute("placeholder"), "45", "…with the prescribed hold in it");
 
+  /* ---- the hold stopwatch ----
+     Its own clock and interval registry: what matters is which button a live ticker
+     repaints, and that there is only ever one. */
+  {
+    const clock = vm.runInContext("Date", sandbox), realNow = clock.now;
+    const realSet = app.setInterval, realClear = app.clearInterval;
+    const live = new Map(); let ids = 0, t0 = 0;
+    app.setInterval = fn => { live.set(++ids, fn); return ids; };
+    app.clearInterval = id => { live.delete(id); };
+    const watch = () => stubFor("#main").findAll(n => n.classList.contains("holdwatch"))[0];
+    const seen = [];
+    /* n seconds after the hold began: mark which buttons are still on the page, then let
+       every live interval fire once. */
+    const at = n => {
+      clock.now = () => t0 + n * 1000;
+      const now = watch(); if(now && !seen.includes(now)) seen.push(now);
+      seen.forEach(b => { b.isConnected = b === now; });
+      [...live.values()].forEach(fn => fn());
+    };
+    const entry = id => app.getSession().entries[id || "w1d1e1"];
+    const field = () => setInputs(exCards()[0])[1].value;
+    const start = () => { watch().onclick(); t0 = Date.parse(entry().draft.holdStart); };
+    const open = reps => {
+      loadSynthetic([{ name: "Wall sit", sets: "3", reps }, { name: "Back squat", sets: "3", reps: "5" }]);
+      logCardNode(); at(0);
+      return live.size;                                  /* the rest clock's, if it is running */
+    };
+
+    let idle = open("45 sec");
+    is(watch().text, "Time it", "an unstarted stopwatch offers to time the hold");
+    start();
+    is(live.size, idle + 1, "starting a hold starts one ticker");
+    at(5);
+    is(watch().text, "Stop · 0:05", "…which counts on screen");
+
+    const first = watch();
+    chooseRpe(exCards()[0], "8");
+    assert(watch() !== first, "choosing an effort rating redraws the editor");
+    at(9);
+    is(watch().text, "Stop · 0:09", "…and the running hold keeps counting");
+    is(live.size, idle + 1, "…on one ticker, not one per redraw");
+    is(first.text, "Stop · 0:05", "…while the button that left the page is no longer painted");
+
+    buttonOf(exCards()[0], /\+ note/).onclick();
+    is(live.size, idle + 1, "a redraw replaces the ticker at once, not a second later");
+    at(12);
+    is(watch().text, "Stop · 0:12", "opening a note does not freeze it either");
+
+    app.stepFocus(1);
+    at(20);
+    is(live.size, idle, "paging away stops the ticker with its button");
+    app.stepFocus(-1);
+    is(watch().text, "Stop · 0:20", "paging back shows the true elapsed time");
+    at(21);
+    is(watch().text, "Stop · 0:21", "…and it counts on from there");
+
+    /* A reload: no intervals survive, only what was stored. */
+    live.clear();
+    app.renderMain();
+    at(30);
+    is(watch().text, "Stop · 0:30", "a hold that was running before a reload is still counting");
+    is(field(), "", "nothing is written into the field while it runs");
+    is(entry().draft.reps, "", "…nor into the saved draft");
+    at(47);
+    watch().onclick();
+    is(entry().draft.reps, "47", "Stop records the whole hold in seconds, redraws and all");
+    is(entry().draft.holdStart, "", "…and clears the start");
+    is(watch().text, "Time it", "…and the button is ready for the next hold");
+    is(live.size, idle, "…with no ticker left behind");
+
+    idle = open("8-10 min");
+    start(); at(60);
+    chooseRpe(exCards()[0], "3");
+    at(510);
+    is(watch().text, "Stop · 8:30", "a hold in minutes keeps counting through a redraw too");
+    is(entry().draft.reps, "", "…with nothing written until Stop");
+    watch().onclick();
+    is(entry().draft.reps, "8.5", "…which records minutes");
+
+    /* Logging the set mid-hold: the next set starts with an unstarted stopwatch. */
+    idle = open("45 sec");
+    type(setInputs(exCards()[0])[1], "40");
+    start(); at(10);
+    actionBtn(exCards()[0], /Log set 1/).onclick();
+    is(entry().sets[0].reps, "40", "logging mid-hold logs what the field says");
+    assert(!entry().draft.holdStart && !entry().sets[0].holdStart,
+      "…and the start time is carried into neither the logged set nor the next one");
+    is(watch().text, "Time it", "…so the next set's stopwatch has not started");
+    at(11);
+    is(live.size, idle, "…and nothing is ticking");
+
+    clock.now = realNow; app.setInterval = realSet; app.clearInterval = realClear;
+  }
+
   /* ---- the rest clock ---- */
   loadFixture("program.v2.sample.json");
   is(app.parseRestSeconds({ rest: "90 sec" }), 90, "a rest in seconds is read as seconds");
