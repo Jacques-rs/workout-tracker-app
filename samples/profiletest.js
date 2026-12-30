@@ -256,6 +256,27 @@ setTimeout(() => {
   ok(/Private strength block[\s\S]*Block start row[\s\S]*Run in order row[\s\S]*Import from a file/.test(ordered.textContent),
     "and sits under the active programme with the run-in-order switch, before the library");
 
+  /* The plan shows a waiting update itself, so noticing one never needs Manage. */
+  const update = () => { const host = new Element("div"); ui.renderProgrammeUpdate(host); return host; };
+  same(update().children.length, 0, "with nothing waiting the plan has no update box");
+  const library = programState;
+  programState = { ...library, activeId: "program-one", items: [{ id: "program-one", title: "Private strength block",
+    weeks: 6, programVersion: 4, revision: 2, active: true, current: false, changeNote: "Lighter week 4" }] };
+  const before = activations;
+  ok(/Update available[\s\S]*v4: Lighter week 4/.test(update().textContent), "a waiting one is named, with the coach's note");
+  same(activations, before, "showing it activates nothing");
+  button("Update device", update()).onclick();
+  same(activations, before + 1, "only the tap does");
+
+  /* No programme on this device: importing one is the first thing, not a link under a library. */
+  programState = { ...library, activeId: "", items: [] };
+  ui.init({ getCachedProgram: () => null });
+  const bare = new Element("div"); ui.renderProgramme(bare);
+  ok(button("Import from a file", bare).classList.contains("primary"), "with no programme, import is the main button");
+  same(bare.findAll(item => item.tagName === "BUTTON")[0].textContent, "Import from a file", "and the first one");
+  ui.init({ getCachedProgram: () => personal });
+  programState = library;
+
   /* The workout browser is gone: a session that IS on this device is a date on the
      calendar, which is a better index than a flat list ever was. Only what the calendar
      cannot show stays reachable in Account. */
