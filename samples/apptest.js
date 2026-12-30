@@ -269,6 +269,9 @@ function endExercise(c){
   confirm.onclick();
 }
 function setLabel(c){ const n = c.findAll(x => x.classList.contains("setlabel"))[0]; return n && n.text; }
+/* The pain input under `node`, and the text of its range warning ("" while hidden). */
+function painInputIn(node){ return node.findAll(n => n.tagName === "INPUT" && n.type === "number" && String(n.getAttribute("max")) === "10")[0]; }
+function painWarning(node){ const w = node.findAll(n => n.classList.contains("painwhy"))[0]; return w && !w.hidden ? w.text : ""; }
 /* Type into a field WITHOUT re-finding the node afterwards — this is what would catch
    the old bug where oninput rebuilt the container and destroyed the input mid-keystroke. */
 function type(inp, v){ inp.value = v; inp.oninput(); }
@@ -592,6 +595,34 @@ console.log("\nderiving the flat summary from sets[]");
   const painRows = vals => vals.map(painDuring => ({ load: "", reps: "", rpe: "", painDuring, note: "" }));
   is(app.deriveSummary(painRows(["1", "3", "2"])).painDuring, "3", "the highest pain score wins");
   is(app.deriveSummary(painRows(["", "", ""])).painDuring, "", "no pain logged — empty, not zero");
+}
+
+console.log("\ndecimal commas are read as decimals, and other commas are not");
+{
+  [["62,5", 62.5], ["62.5", 62.5], [" 62,5 kg", 62.5], ["62,25", 62.25], ["7,5", 7.5], ["0,125", 0.125],
+   [",5", 0.5], ["-12,5", -12.5], ["62,", 62], ["7,5-8", 7.5],
+   ["1,000", 1000], ["1,250 kg", 1250], ["1,000.5", 1000.5],
+   ["60, 65, 70", 60], ["60,65,70", 60], ["5,3,1", 5], ["80,100", 80], ["100,110", 100], ["62,5, 65, 67,5", 62.5],
+   ["100", 100], ["", null], ["BW+20", null], ["heavy", null], [null, null]
+  ].forEach(([typed, n]) => is(app.parseNum(typed), n, `${JSON.stringify(typed)} is read as ${n}`));
+
+  const col = (k, vals) => vals.map(v => ({ load: "", reps: "", rpe: "", painDuring: "", note: "", [k]: v }));
+  is(app.deriveSummary(col("load", ["62", "62,5"])).load, "62,5", "a comma load wins a tie by its real weight, shown as typed");
+  is(app.deriveSummary(col("load", ["62,5", "70", "70", "62.5", "62,5"])).load, "62,5",
+     "62,5 and 62.5 count as the same load");
+  is(app.deriveSummary(col("rpe", ["7", "7,5"])).rpe, "7,5", "and a comma RPE is compared by its half point");
+  is(app.heaviestSet(col("load", ["62", "62,5"])).load, "62,5", "the top set last time sees the half kilo");
+  is(app.summaryText({ load: "62,5", sets: col("load", ["62,5", "62.5"]) }), "62,5",
+     "the same load typed two ways is not shown as a change");
+
+  loadFixture("program.v2.sample.json");
+  app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
+  const ex = app.dayExercises()[1];
+  type(setInputs(logCardNode())[0], "62,5");
+  actionBtn(logCardNode(), /Log set 1/).onclick();
+  const out = app.buildSessionExport().entries.find(x => x.exercise === ex.name);
+  is([app.getSession().entries[ex.id].sets[0].load, out.sets[0].load, out.load], ["62,5", "62,5", "62,5"],
+     "what was typed is saved and exported unchanged");
 }
 
 console.log("\nlogging one set at a time — the commit flow");
@@ -1481,6 +1512,127 @@ console.log("\npain on waking — a pre-session field, not a next-morning one");
   is(app.checkinFilled(app.getSession()), true, "and the session counts as filled");
   is(app.checkinSummary({ session: {} }), "Not filled", "an untouched session says so plainly");
   is(app.checkinFilled({ session: {} }), false, "…and reports itself as unfilled");
+}
+
+["program.sample.json", "program.v2.sample.json"].forEach(fixture => {
+  console.log(`\npain is 0 to 10 in every field (${fixture})`);
+  loadFixture(fixture);
+  app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
+  const ex = app.dayExercises()[1];
+  const entry = () => app.getSession().entries[ex.id];
+  const summary = () => logCardNode().findAll(n => n.tagName === "DETAILS").find(d => /Summary/.test(d.text));
+  const clean = msg => assert(!/"55"/.test(store.get(app.sessionKey()) + JSON.stringify(app.buildSessionExport())), msg);
+
+  /* The check-in. */
+  app.setView("list");
+  const checkin = checkinCard(), waking = painInputIn(checkin);
+  type(waking, "5"); type(waking, "55");
+  is(app.getSession().session.amPainOnWaking, "", "55 on waking is not saved, and neither is the 5 on the way to it");
+  assert(/0 to 10/.test(painWarning(checkin)), "…and the check-in says why");
+  is([waking.value, waking.getAttribute("aria-invalid")], ["55", "true"], "…leaving what was typed on screen, marked");
+  type(waking, "10");
+  is([app.getSession().session.amPainOnWaking, painWarning(checkin), waking.getAttribute("aria-invalid")],
+     ["10", "", "false"], "10 is saved and the warning goes");
+  ["-1", "10.5", "1e1"].forEach(v => { type(waking, v);
+    is(app.getSession().session.amPainOnWaking, "", `${v} is not saved`); });
+  ["0", "7.5", ""].forEach(v => { type(waking, v);
+    is([app.getSession().session.amPainOnWaking, painWarning(checkin)], [v, ""], `${JSON.stringify(v)} is saved as typed`); });
+  /* A number field holding text it cannot read ("3,5" on some phones) reports "". */
+  waking.validity = { badInput: true }; type(waking, "");
+  assert(/0 to 10/.test(painWarning(checkin)), "a value the field cannot read is explained too");
+
+  /* A set: it still logs, without the score. */
+  let C = logCardNode();
+  type(setInputs(C)[0], "80"); type(painInputIn(C), "55");
+  assert(/0 to 10/.test(painWarning(C)), "the set editor says why");
+  is(entry().draft.painDuring, "", "the draft does not hold it");
+  actionBtn(C, /Log set 1/).onclick();
+  is([entry().sets.length, entry().sets[0].load, entry().sets[0].painDuring, entry().painDuring], [1, "80", "", ""],
+     "the set is logged without the impossible score");
+  clean("55 is in neither the saved session nor the export");
+
+  /* Editing a logged set. */
+  C = logCardNode(); chipsOf(C)[0].onclick(); C = logCardNode();
+  type(painInputIn(C), "55"); actionBtn(C, /Save set 1/).onclick();
+  is(entry().sets[0].painDuring, "", "an edit cannot save it either");
+  C = logCardNode(); chipsOf(C)[0].onclick(); C = logCardNode();
+  type(painInputIn(C), "4"); actionBtn(C, /Save set 1/).onclick();
+  is([entry().sets[0].painDuring, entry().painDuring], ["4", "4"], "a real score saves as before");
+
+  /* Summary & notes. */
+  const sum = summary();
+  type(painInputIn(sum), "55");
+  is([entry().painDuring, entry().sets[0].painDuring], ["", "4"], "the summary refuses it and leaves the set alone");
+  assert(/0 to 10/.test(painWarning(sum)), "…and says why");
+  clean("55 is still in neither place");
+});
+
+console.log("\npain is 0 to 10 in conditioning too");
+{
+  const rows = loadSynthetic([{ name: "Rounds", sets: "3 rounds", reps: "10 swings", logHint: "Round splits" }]);
+  const entry = () => app.getSession().entries[rows[0].id];
+  app.STATE.focus = 0; app.STATE.setEdit = null;
+  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Round details/).onclick();
+  let C = logCardNode();
+  type(painInputIn(C), "55");
+  assert(/0 to 10/.test(painWarning(C)), "round details say why");
+  buttonOf(C, /Log round 1/).onclick();
+  is([entry().sets.length, entry().sets[0].painDuring], [1, ""], "the round is logged without it");
+
+  buttonOf(logCardNode(), /Finish circuit now/).onclick();
+  const sheet = stubFor("#sheetBody");
+  type(painInputIn(sheet), "55");
+  is([entry().painDuring, /0 to 10/.test(painWarning(sheet))], ["", true], "the finish sheet refuses it and says why");
+  type(painInputIn(sheet), "3");
+  is([entry().painDuring, painWarning(sheet)], ["3", ""], "…and takes a real one");
+  app.sheetClose();
+
+  const final = loadSynthetic([{ name: "For time", sets: "For time", reps: "21-15-9 thrusters" }]);
+  app.STATE.focus = 0; app.STATE.setEdit = null;
+  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Final result/).onclick();
+  C = logCardNode();
+  type(painInputIn(C), "55");
+  is([app.getSession().entries[final[0].id].painDuring, /0 to 10/.test(painWarning(C))], ["", true],
+     "the final result refuses it and says why");
+  assert(!/"55"/.test(store.get(app.sessionKey()) + JSON.stringify(app.buildSessionExport())),
+     "55 is in neither the saved session nor the export");
+}
+
+console.log("\na stored pain score outside 0 to 10 opens, and is not rewritten");
+{
+  loadFixture("program.v2.sample.json");
+  app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
+  const ex = app.dayExercises()[1];
+  type(setInputs(logCardNode())[0], "80"); actionBtn(logCardNode(), /Log set 1/).onclick();
+  const old = app.getSession(), e = old.entries[ex.id];
+  old.session.amPainOnWaking = "55"; e.sets[0].painDuring = "55"; e.painDuring = "55";
+  app.saveSession(old);
+  const raw = store.get(app.sessionKey());
+
+  app.setView("list");
+  const checkin = checkinCard();
+  is([painInputIn(checkin).value, /0 to 10/.test(painWarning(checkin)), /Not saved/.test(painWarning(checkin))],
+     ["55", true, false], "the check-in shows the stored value and flags it, without claiming it was not saved");
+  chipsOf(logCardNode())[0].onclick();
+  is(painInputIn(logCardNode()).value, "55", "so does the set");
+  is(store.get(app.sessionKey()), raw, "opening it changes nothing in storage");
+  const out = app.buildSessionExport();
+  is([out.session.amPainOnWaking, out.entries.find(x => x.exercise === ex.name).sets[0].painDuring], ["55", "55"],
+     "and the export still says what the log says");
+  const C = logCardNode();
+  type(setInputs(C)[0], "82"); actionBtn(C, /Save set 1/).onclick();
+  is([app.getSession().entries[ex.id].sets[0].load, app.getSession().entries[ex.id].sets[0].painDuring], ["82", "55"],
+     "editing the load leaves the old score alone");
+
+  /* Typed but not logged yet, in a draft or an open edit an earlier build stored. */
+  const s = app.getSession(), row = s.entries[ex.id].sets[0];
+  s.entries[ex.id].draft = { load: "90", reps: "5", rpe: "", painDuring: "55", note: "", dirty: true,
+    edited: { load: true, reps: true, painDuring: true } };
+  row.painDuring = "2"; row.edit = { load: "85", reps: "", rpe: "", painDuring: "55", note: "" };
+  store.set(app.sessionKey(), JSON.stringify(s));
+  app.confirmTypedDrafts(() => {}, "x"); sheetButton(/^Log|^Save/).onclick();
+  const sets = app.getSession().entries[ex.id].sets;
+  is(sets.map(r => [r.load, r.painDuring]), [["85", "2"], ["90", ""]], "a stored draft or open edit cannot log it now");
 }
 
 console.log("\nview modes — Overview (read-only) vs Log (one exercise)");
@@ -3556,6 +3708,11 @@ console.log("\nthe plate calculator");
   is(plateBtn.hidden, true, "hidden again the moment it stops parsing");
   type(loadInp, "100");
   is(plateBtn.hidden, false, "and back once more");
+  type(loadInp, "62,5");
+  plateBtn.onclick();
+  assert(/62\.5kg on a 20kg bar · 21\.25kg per side/.test(stubFor("#sheetBody").text), "a comma load loads the bar for 62.5");
+  app.sheetClose();
+  type(loadInp, "100");
 
   plateBtn.onclick();
   assert(/Plate breakdown/.test(stubFor("#sheetTitle").text), "tapping it opens the breakdown sheet");
@@ -3597,6 +3754,11 @@ console.log("\nthe plate calculator");
   assert(!!findChip(1.25), "the added plate shows as a removable chip");
   findChip(1.25).onclick();
   assert(!app.SETTINGS.plateConfig.plates.includes(1.25), "tapping a plate removes it");
+  addInput.value = "1,25";
+  buttonOf(body, /Add plate/).onclick();
+  assert(app.SETTINGS.plateConfig.plates.includes(1.25), "a plate typed with a comma is the same plate");
+  type(barInput, "7,5");
+  is(app.SETTINGS.plateConfig.barKg, 7.5, "and so is a bar weight");
 
   store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
