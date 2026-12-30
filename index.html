@@ -3619,8 +3619,10 @@ function renderHeader(){
      carries it in the focus logger, where there is no date head to read. Saying it
      twice on one screen is exactly the loose duplication this revamp removes. */
   if(viewMode()==="focus"){
+    /* "D2", not "Day 2": at 320px the longer one cuts off "not today". */
+    const p=dayParts(STATE.day,STATE.date),day=/\d$/.test(p.short)?p.num||p.short:p.short;
     ctx.textContent=STATE.day
-      ?`Week ${STATE.week} · ${dayParts(STATE.day,STATE.date).short} ${fmtDateShort(STATE.date)}`+(today?"":" · not today")
+      ?`Week ${STATE.week} · ${day} ${fmtDateShort(STATE.date)}`+(today?"":" · not today")
       :`Week ${STATE.week}`;
     ctx.classList.toggle("off",!today);
     $("#ctxSub").textContent=STATE.day?dayTheme(STATE.day,STATE.date):"No training days in this program";
@@ -3655,11 +3657,13 @@ function dayLabelOn(label,iso){
 }
 const WEEKDAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 /* "Day 1 (Mon) - Clean Skill + Front Squat" -> {num:"D1", short:"Mon"}. Pass the date
-   whenever the day is a session on one, so the weekday shown is the day it was done. */
+   whenever the day is a session on one, so the weekday shown is the day it was done. With
+   no weekday "Day 2 - Upper" is "Day 2"; a bare "Day 2" is not, as dayTheme() says it. */
 function dayParts(d,iso){
   if(iso)d=dayLabelOn(d,iso);
+  const numbered=parseWeekday(d)?null:/^\s*(Day\s+\d+)(?=.*[a-z])/i.exec(d||"");
   const m=/\(([A-Za-z]{3,9})\)/.exec(d||""), n=/Day\s*(\d+)/i.exec(d||"");
-  return {num:n?"D"+n[1]:"", short:m?m[1]:((d||"").split(/[\s(-]/)[0]||"Day")};
+  return {num:n?"D"+n[1]:"", short:m?m[1]:numbered?numbered[1]:((d||"").split(/[\s(-]/)[0]||"Day")};
 }
 /* …and the part after the dash, which names what the session actually is. Falls back to
    the whole label rather than to nothing — a generator need not use the dash. */

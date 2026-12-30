@@ -2323,6 +2323,13 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   is(next(), ["start", 1, B], "a long break does not run the block out");
   is(app.STATE.date, wed, "asking never moves the open date");
 
+  /* A label with no weekday is called by its number: "Day" alone names nothing. */
+  assert(/Week 1 · Day 2 · Upper/.test(home().text), "Home calls it Day 2");
+  app.gotoDate("2027-03-01", "home"); app.setView("focus"); app.renderHeader();
+  assert(/^Week 1 · D2 \S/.test(stubFor("#ctxLine").text), "and the logger's header, which is short of room, D2");
+  is([A, "Day 1 (Mon) - Lower", "Day 3 Thursday - Snatch", "Session A - Lower", "Day 1"].map(d => app.dayParts(d).short),
+    ["Day 1", "Mon", "Day", "Session", "Day"], "a label with a weekday, another name or nothing more to say reads as before");
+
   /* 2. Next: the rest of the week being trained, then the week after. */
   clean(); app.loadProgram(inOrder());
   train("2026-07-13", 1, B);
