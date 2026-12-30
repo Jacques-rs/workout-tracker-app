@@ -283,8 +283,14 @@
           programId: resolved && resolved.id || null,
           payload: validPayload(payload) ? payload : null
         });
-        if (shouldQueue && resolved && validPayload(payload) && !existing) {
-          stage(key, resolved.id, payload, false);
+        /* A save whose programme could not be resolved never reached stage(), so its edit
+           stamp is newer than the queue's. Only the programme it is already filed under may
+           claim it: before the library loads, another block can look like the only match. */
+        const editedAt = text(record.session.editedAt);
+        const missedEdit = !!(existing && resolved && resolved.id === existing.programId &&
+          editedAt > existing.updatedAt);
+        if (shouldQueue && resolved && validPayload(payload) && (!existing || missedEdit)) {
+          stage(key, resolved.id, payload, false, editedAt);
           const queued = queue[key];
           const staged = found.get(key);
           if (queued && staged) {
@@ -297,10 +303,11 @@
       emit();
     }
 
-    function stage(localKey, programId, payload, schedule = true) {
+    function stage(localKey, programId, payload, schedule = true, editedAt = "") {
       localKey = text(localKey);
       programId = text(programId);
       if (!localKey || !programId || !validPayload(payload)) return false;
+      const now = new Date().toISOString();
       const previous = queue[localKey];
       const sameProgram = !!(previous && previous.programId === programId);
       const programReady = !!(programs && programs.isRemoteAvailable &&
@@ -314,7 +321,8 @@
         generation: (previous && previous.generation || 0) + 1,
         dirty: true,
         payload: clone(payload),
-        updatedAt: new Date().toISOString(),
+        /* Never behind the edit it holds, or a stamp ahead of the clock re-uploads every start. */
+        updatedAt: editedAt > now ? editedAt : now,
         lastError: null
       };
       const local = localRows.get(localKey) || {};

@@ -309,7 +309,10 @@ or copy them; promotion/merging is deliberately deferred.
 
 On authenticated refresh, existing personal keys are backfilled only when their block, athlete,
 week/day and logged exercise ids identify one known programme safely. Ambiguous records stay local
-and are shown as saved on this device only. Remote history is paged 20 rows at a time and held in memory; an offline
+and are shown as saved on this device only. A session already in the queue is staged again only when
+its `editedAt` is newer than the queue item's `updatedAt`, meaning a save could not find its
+programme, and only onto the programme it is already filed under. Remote history is paged 20 rows at
+a time and held in memory; an offline
 cold start shows only this installation's reconstructable local/queued sessions. Explicit sign-out
 hides queue and history state without deleting either. `tp_demo_*` sessions never enter this path.
 
