@@ -1731,6 +1731,11 @@ console.log("\nclear early stopping and reopening");
   is(entry().sets.length, 1, "…without inventing the sets that were never logged");
   is([app.STATE.focus, questionIn(logCardNode())], [exIdx, "How hard was set 1?"], "and the screen stays put, with the last set still to rate");
   assert(/^Next: /.test(actionBtn(logCardNode(), /^Next/).text), "…and Next as the main button");
+  const later = sandbox.setTimeout, seen = [];
+  sandbox.setTimeout = f => { f(); return 0; };
+  ["1|rpe", "1|rpe", "1|pain"].forEach(k => app.showQuestion(k, { scrollIntoView: () => seen.push(k) }));
+  sandbox.setTimeout = later;
+  is(seen, ["1|rpe", "1|pain"], "each question is brought clear of that button once, when first asked");
 
   const reopen = actionBtn(logCardNode(), /Reopen exercise/);
   assert(!!reopen, "a completed exercise can be reopened");

@@ -773,6 +773,8 @@
   .setask{padding:var(--s2) var(--s2) var(--s3)}
   .setask .setlabelrow{margin-bottom:0}
   .setask .quietaction{min-height:var(--h-tap);padding:0 var(--s2)}
+  /* Clear of the header above, and of the main button and the toast below: see showQuestion(). */
+  .setask{scroll-margin:176px 0 calc(190px + env(safe-area-inset-bottom))}
   .askgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:6px}
   .askgrid button{min-height:var(--h-tap);padding:0 2px;font-variant-numeric:tabular-nums}
   .setgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
@@ -5920,8 +5922,15 @@ function questionNode(ex,e,s,onchange){
     const other=el("button",{},"Other");
     other.onclick=()=>openRpePicker("",ex.rpe,v=>{if(v)answer(v);});grid.append(other);
   }
-  return el("div",{className:"setask",attrs:{role:"group","aria-label":title}},[
-    el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},title+(rpe?" (RPE)":" (0 to 10)")),skip]),grid]);
+  return showQuestion(ex.id+"|"+a.n+"|"+a.key,el("div",{className:"setask",attrs:{role:"group","aria-label":title}},[
+    el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},title+(rpe?" (RPE)":" (0 to 10)")),skip]),grid]));
+}
+/* Brings a question into view once, when it is first asked. Under the sticky main button its
+   last answers would be covered, and a tap meant for a 9 would log a set or move on. */
+let ASKED="";
+function showQuestion(key,node){
+  if(key!==ASKED)setTimeout(()=>{if(node.scrollIntoView)node.scrollIntoView({block:"nearest"});});
+  ASKED=key;return node;
 }
 /* The next exercise not finished yet, or -1. Only ever looks ahead. */
 function nextExercise(s,idx){
