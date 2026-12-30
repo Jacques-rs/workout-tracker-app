@@ -4929,41 +4929,170 @@ console.log("\nthe plate calculator");
     "and the 1kg that can't be made from 1.25kg-and-up plates is shown, not rounded away");
   is(app.greedyPlateBreakdown(0, olympic), { used: [], shortfall: 0 }, "zero a side needs no plates");
 
-  /* The button beside the Load field: hidden entirely, never disabled, whenever the load
-     does not parse — the same fail-safe stance metricOf() takes elsewhere — and it must
-     never rebuild the field it lives beside (the old focus-loss bug). */
+  /* The Plates button: on every exercise, whatever it is and whatever has been typed. */
+  const plates = c => c.findAll(n => n.tagName === "BUTTON" && n.text === "Plates");
+  const weightBox = () => stubFor("#sheetBody").findAll(n => n.tagName === "INPUT")[0];
+  const sheetSays = () => stubFor("#sheetBody").text;
+  const chipsShown = () => stubFor("#sheetBody").findAll(n => n.classList.contains("platechip")).map(n => n.text);
+  const bars = () => stubFor("#sheetBody").findAll(n => n.tagName === "BUTTON" && /bar$/.test(n.text));
+  const pressed = () => bars().filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.text);
+  const openPlates = c => { const b = plates(c)[0]; assert(!!b, "a Plates button is there to tap"); if(b) b.onclick(); return !!b; };
+  /* Everything a sheet could disturb: what is stored, and what is in memory. */
+  const logState = () => JSON.stringify([[...store.entries()], app.getSession(), app.STATE]);
+
+  for(const fixture of ["program.v2.sample.json", "program.sample.json"]){
+    loadFixture(fixture); app.SETTINGS.view = "focus";
+    app.dayExercises().forEach((ex, i) => {
+      app.STATE.focus = i; app.STATE.setEdit = null;
+      const found = plates(logCardNode());
+      is([found.length, found[0] && !!found[0].hidden, found[0] && !!found[0].disabled], [1, false, false],
+        `${fixture}: one Plates button on "${ex.name}" with nothing typed`);
+    });
+  }
+
   loadFixture("program.v2.sample.json");
   app.STATE.week = 1; app.STATE.focus = 0; app.STATE.setEdit = null;
-  const C = logCardNode();
-  const plateBtn = buttonOf(C, /Plate breakdown/);
-  assert(!!plateBtn, "the button exists beside the Load field");
-  is(plateBtn.hidden, true, "hidden before any load is typed");
-  const loadInp = setInputs(C)[0];
-  type(loadInp, "100");
-  assert(buttonOf(C, /Plate breakdown/) === plateBtn, "typing a load does not replace the button");
-  is(plateBtn.hidden, false, "shown once the load parses as a plain number");
+  let C = logCardNode();
+  const plateBtn = plates(C)[0], loadInp = setInputs(C)[0], repsInp = setInputs(C)[1];
   type(loadInp, "heavy");
-  is(plateBtn.hidden, true, "hidden again the moment it stops parsing");
-  type(loadInp, "100");
-  is(plateBtn.hidden, false, "and back once more");
-  type(loadInp, "62,5");
-  plateBtn.onclick();
-  assert(/62\.5kg on a 20kg bar · 21\.25kg per side/.test(stubFor("#sheetBody").text), "a comma load loads the bar for 62.5");
-  app.sheetClose();
-  type(loadInp, "100");
+  assert(plates(C)[0] === plateBtn && !plateBtn.hidden, "typing words leaves the same button in place");
 
-  plateBtn.onclick();
-  assert(/Plate breakdown/.test(stubFor("#sheetTitle").text), "tapping it opens the breakdown sheet");
-  const sheetText = stubFor("#sheetBody").text;
-  assert(/100kg on a 20kg bar/.test(sheetText) && /40kg per side/.test(sheetText),
-    "the sheet states the load, the bar and the per-side weight");
-  assert(/25kg/.test(sheetText) && /15kg/.test(sheetText), "and the plates it allocated");
+  /* From empty, and from words: a blank box that works by itself. */
+  openPlates(C);
+  is(stubFor("#sheetTitle").text, "Plates", "tapping it opens the Plates sheet");
+  is(weightBox().value, "", "a load that is not a number starts the box empty");
+  assert(/Type a weight/.test(sheetSays()), "and the sheet asks for a weight");
+  assert(/never changes your log/.test(sheetSays()), "and says it never changes the log");
+  type(weightBox(), "100");
+  is(chipsShown(), ["25kg", "15kg"], "a weight typed in the sheet is worked out as it is typed");
+  assert(/40kg each side/.test(sheetSays()), "with the weight that goes on each side");
+  type(weightBox(), "62,5");
+  assert(/62\.5kg on a 20kg bar/.test(sheetSays()) && /21\.25kg each side/.test(sheetSays()),
+    "a comma is a decimal in the sheet too");
+  type(weightBox(), "lots");
+  assert(/Type a weight/.test(sheetSays()) && !chipsShown().length, "nonsense asks again and shows no plates");
+  type(weightBox(), "15");
+  assert(/Lighter than the 20kg bar/.test(sheetSays()) && !chipsShown().length, "a weight under the bar says so");
+  type(weightBox(), "20");
+  is(chipsShown(), ["Bar only"], "the bar's own weight needs no plates");
+  type(weightBox(), "102");
+  is(chipsShown(), ["25kg", "15kg"], "a weight the plates cannot make shows the nearest below");
+  assert(/2kg can’t be made up/.test(sheetSays()), "and the whole difference, both sides together");
+  type(weightBox(), "99999999");
+  assert(/too heavy/i.test(sheetSays()) && !chipsShown().length,
+    "a slipped thumb is not turned into thousands of plates");
   app.sheetClose();
 
-  /* Below the bar: no arithmetic on a negative number, a plain explanation instead. */
-  app.openPlateSheet(null, 10);
-  assert(/Below the bar/.test(stubFor("#sheetBody").text), "a load under the bar weight says so, not a breakdown");
+  /* The two buttons beside the box, for a thumb that does not want the keyboard. */
+  type(loadInp, "");
+  openPlates(C);
+  const up = () => sheetButton(/^\+$/), down = () => sheetButton(/^−$/);
+  up().onclick();
+  is(weightBox().value, "20", "from empty, plus starts at the bar");
+  up().onclick(); is(weightBox().value, "22.5", "then goes up by the smallest usual pair");
+  is(chipsShown(), ["1.25kg"], "and the plates follow");
+  type(weightBox(), "1,5"); down().onclick();
+  is(weightBox().value, "0", "and minus never goes below nothing");
   app.sheetClose();
+
+  /* The bar: the athlete's own first, the two common ones beside it, for this sheet only. */
+  openPlates(C);
+  is([bars().map(b => b.text), pressed()], [["20kg bar", "15kg bar"], ["20kg bar"]], "it starts on the athlete's own bar");
+  type(weightBox(), "60");
+  bars().find(b => /^15/.test(b.text)).onclick();
+  is(pressed(), ["15kg bar"], "another bar is one tap");
+  assert(/60kg on a 15kg bar/.test(sheetSays()) && /22\.5kg each side/.test(sheetSays()), "and the sum follows it");
+  is(app.plateConfigOf().barKg, 20, "which leaves the saved bar alone");
+  assert(!store.has("tp_account_settings_v1"), "and writes no setting at all");
+  app.sheetClose(); openPlates(C);
+  is(pressed(), ["20kg bar"], "so the next time it is the athlete's own bar again");
+  app.sheetClose();
+  app.setSetting("plateConfig", { barKg: 7.5, plates: [10, 5] });
+  openPlates(C);
+  is([bars().map(b => b.text), pressed()], [["20kg bar", "15kg bar", "7.5kg bar"], ["7.5kg bar"]],
+    "a saved bar of another weight is offered, and is the one it starts on");
+  type(weightBox(), "37,5"); is(chipsShown(), ["10kg", "5kg"], "with the plates the athlete owns");
+  app.sheetClose();
+  app.setSetting("plateConfig", { barKg: 20, plates: olympic });
+
+  /* It never writes. A copied draft is the case that would hurt: one that starts counting
+     as typed is a set that never happened. */
+  type(loadInp, "62,5"); type(repsInp, "5");
+  buttonOf(C, /Log set|Log final set/).onclick();
+  app.STATE.focus = 1; app.STATE.setEdit = null; C = logCardNode();
+  type(setInputs(C)[0], "80"); type(setInputs(C)[1], "45");
+  buttonOf(C, /Log set 1/).onclick();
+  const useSheet = () => {
+    type(weightBox(), "140"); up().onclick(); down().onclick();
+    bars().find(b => /^15/.test(b.text)).onclick(); app.sheetClose();
+  };
+  const copied = logState();
+  is(app.draftDirty(app.getSession().entries.w1d1e2), false, "a copied draft is not typed");
+  openPlates(C); is(weightBox().value, "80", "the sheet starts from the load on screen");
+  useSheet();
+  is(logState(), copied, "using it writes nothing: no load, no draft, no autosave, no place moved");
+  /* The card holds its own copy of the entry, so save from the card before looking. */
+  const draftOf = () => JSON.stringify(app.getSession().entries.w1d1e2.draft), draftWas = draftOf();
+  buttonOf(C, /^Adjust sets$/).onclick(); up().onclick(); app.sheetClose();
+  is([draftOf(), app.draftDirty(app.getSession().entries.w1d1e2)], [draftWas, false],
+    "and at the next save the copied draft still is not typed");
+
+  /* Typed and unlogged, then closed: the same set, the same fields, the same text. */
+  const typedLoad = setInputs(C)[0], typedReps = setInputs(C)[1];
+  type(typedLoad, "82,5"); type(typedReps, "40");
+  const typed = logState(), label = setLabel(C);
+  openPlates(C); is(weightBox().value, "82.5", "a comma load is carried in");
+  useSheet();
+  is(logState(), typed, "closing it leaves a typed set exactly as it was");
+  is([setLabel(C), setInputs(C)[0] === typedLoad, typedLoad.value, typedReps.value], [label, true, "82,5", "40"],
+    "on the same set, in the same fields, with the same text");
+
+  /* Editing a logged set: the box starts from what is being edited, and the edit is kept. */
+  chipsOf(C)[0].onclick();
+  type(setInputs(C)[0], "85");
+  const editing = logState();
+  openPlates(C); is(weightBox().value, "85", "an open edit is the current load");
+  useSheet();
+  is([logState(), app.STATE.setEdit], [editing, 0], "and is still open and unsaved afterwards");
+  buttonOf(C, /^Cancel$/).onclick();
+
+  /* Finished: no fields on screen, so it starts from what was logged. */
+  app.STATE.focus = 0; app.STATE.setEdit = null; C = logCardNode();
+  assert(!!buttonOf(C, /^Next: /), "the first exercise is finished");
+  openPlates(C); is(weightBox().value, "62.5", "a finished exercise starts from the load it was logged at");
+  useSheet();
+  assert(app.getSession().entries.w1d1e1.done, "and stays finished");
+  chipsOf(C)[0].onclick(); C = logCardNode(); type(setInputs(C)[0], "65");
+  openPlates(C); is(weightBox().value, "65", "a set opened to correct it starts from the correction");
+  app.sheetClose(); buttonOf(C, /^Cancel$/).onclick();
+
+  /* Conditioning, in every way it can be logged. */
+  loadSynthetic([{ name: "Rounds", sets: "4 rounds", reps: "5 cleans + 15 cal bike", load: "60 kg" },
+    { name: "For time", sets: "For time", reps: "21-15-9 thrusters" },
+    { name: "AMRAP", sets: "12 min AMRAP", reps: "5 cleans" },
+    { name: "EMOM", sets: "10 min EMOM", reps: "3 snatches" },
+    { name: "Ladder", sets: "21-15-9", reps: "Deadlift" }]);
+  app.SETTINGS.view = "focus";
+  app.dayExercises().forEach((ex, i) => ["quick", "details", "final"].forEach(mode => {
+    app.STATE.focus = i; app.STATE.setEdit = null;
+    const s = app.getSession(); app.circuitState(app.entryFor(s, ex), ex).mode = mode; app.saveSession(s);
+    C = logCardNode();
+    is(plates(C).length, 1, `${ex.name}, ${mode}: a Plates button with no load typed`);
+    if(!openPlates(C)) return;
+    is(weightBox().value, "", `${ex.name}, ${mode}: which opens empty`);
+    app.sheetClose();
+    const loadField = C.findAll(n => n.classList.contains("fld") || n.tagName === "INPUT")
+      .find(n => n.tagName === "INPUT" && /Only if/.test(n.getAttribute("placeholder") || ""));
+    is(!!loadField, mode !== "quick", `${ex.name}, ${mode}: has its own load field or does not`);
+    if(!loadField) return;
+    type(loadField, "52,5");
+    const before = logState();
+    openPlates(C); is(weightBox().value, "52.5", `${ex.name}, ${mode}: starts from the changed load`);
+    useSheet();
+    is([logState(), loadField.value], [before, "52,5"], `${ex.name}, ${mode}: and writes nothing back`);
+  }));
+
+  loadFixture("program.v2.sample.json");
 
   /* The setting itself: account-scoped, like painLabel, and never exported. */
   assert(app.accountScoped("plateConfig"), "plateConfig follows the account, like painLabel");

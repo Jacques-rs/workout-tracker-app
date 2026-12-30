@@ -1049,6 +1049,18 @@
   .platelist-add button{flex:0 0 auto;white-space:nowrap}
   .platerow{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}
   .dnote.warn{color:var(--accent-ink)}
+  .platesheet .adjustbox input{flex:1 1 0;min-width:0;min-height:var(--h-field);text-align:center;
+    font-size:var(--t-lg);font-weight:800;font-variant-numeric:tabular-nums}
+  .platesheet .adjustbox button{flex:0 0 auto}
+  .platesbtn{flex:0 0 auto;margin-left:auto;min-height:36px;padding:0 var(--s3);
+    border-radius:999px;color:var(--ink-dim);font-size:var(--t-sm);white-space:nowrap}
+  /* Three abreast cuts off last time's load on a phone this narrow, so Plates drops a line.
+     A grid, not flex-wrap: the clock's label changes as it ticks and must not move a button. */
+  @media (max-width:420px){
+    .instrument.withlast{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:var(--s1)}
+    .withlast .itimer{max-width:none}
+    .withlast .lasttime{grid-column:2}
+    .withlast .platesbtn{grid-column:1/-1;justify-self:end}}
 
   /* ---------- footer / misc ----------
      One bar, two contents: the export actions in Overview, and prev/next in Log, where
@@ -1584,8 +1596,8 @@ const FIELD_DEFS=[
 /* palette + accent + mode + view are cosmetic and deliberately NOT part of the session export —
    the `tracking` block is built from FIELD_DEFS and painLabel alone, so nothing here can
    leak into a log. `sv` is a one-shot settings-migration marker — see loadSettings(). */
-/* The athlete's bar and the plates they own, for the plate calculator beside the Load
-   field (see the set editor section). An Olympic default so the screen isn't empty on
+/* The athlete's bar and the plates they own, for the plate calculator (see the
+   set editor section). An Olympic default so the screen isn't empty on
    day one; equipment, not a tracked field, so it is not in FIELD_DEFS. */
 const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",view:"focus",sv:2,restCue:false,
   plateConfig:{barKg:20,plates:[25,20,15,10,5,2.5,1.25]}};
@@ -6082,9 +6094,8 @@ function openPreviousSheet(ex,rec){
   where.push(agoWords(daysBetween(rec.date,STATE.date)));
   sheetOpen(ex.name,where.join(" · "),body);
 }
-/* The two instruments on one rule. If the clock has nothing to say it hides itself and
-   "last time" has the row to itself — on a 320×568 screen every row above the fields is
-   a row the primary action moves down by. */
+/* The two instruments and Plates on one rule. A clock with nothing to say hides itself —
+   on a 320×568 screen every row above the fields is a row the primary action moves down by. */
 function instrumentRail(ex,e,s,onchange){
   const rail=el("div",{className:"instrument"});
   /* An interval exercise swaps the rest clock for its timer: "since last set" means
@@ -6092,7 +6103,8 @@ function instrumentRail(ex,e,s,onchange){
   const clock=intervalSpec(ex,e)?intervalNode(ex,e,s,onchange||(()=>{})):restClockNode(ex,s);
   rail.append(clock);
   const last=lastTimeNode(ex,e);
-  if(last)rail.append(last);
+  if(last){rail.classList.add("withlast");rail.append(last);}
+  rail.append(plateButton(ex,e));
   startRestTick(clock);
   return rail;
 }
@@ -6263,13 +6275,9 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     else unsaved.hidden=!editPending(rows[editIdx]);
     paintSays();saveSession(s);
   };
-  /* Set once the plate-calculator button below exists, so its one keystroke handler can
-     toggle it without rebuilding anything else in the row. */
-  let plateBtn=null;
   const loadInp=el("input",{type:"text",value:data.load??"",className:copied("load")?"copied":"",
     attrs:{placeholder:"kg",inputmode:"decimal","aria-label":"Load",...commonAttrs}});
-  loadInp.oninput=()=>{data.load=loadInp.value;onFieldInput("load",loadInp);
-    if(plateBtn)plateBtn.hidden=parseNum(loadInp.value)===null;};
+  loadInp.oninput=()=>{data.load=loadInp.value;onFieldInput("load",loadInp);};
   /* The two values the athlete is actually aiming at get the instrument treatment: big
      tabular numerals on a rule. Marked here rather than by grid position, so reordering
      the row cannot silently move the emphasis. */
@@ -6305,15 +6313,6 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     grid.append(field(painLblShort(),painInp,"/10",asked?"asked":""),painWhy);
   }
   now.append(grid);
-  /* A quiet button beside the Load field, same tier as "last time" and "Adjust sets" —
-     never a primary action — opening the per-side plate breakdown for what was just
-     typed. Hidden entirely, never disabled, whenever the load does not parse as a plain
-     number: the same fail-safe stance metricOf() takes elsewhere. Pure UI tool; it is
-     never part of the session export. */
-  plateBtn=el("button",{className:"quietaction",type:"button"},"Plate breakdown");
-  plateBtn.onclick=()=>openPlateSheet(ex,parseNum(loadInp.value));
-  plateBtn.hidden=parseNum(data.load)===null;
-  host.append(el("div",{className:"setnoteinp"},plateBtn));
   if(metric.unit==="s"||metric.unit==="min")
     host.append(el("div",{className:"setnoteinp"},
       watch=holdStopwatchNode(data,metric,repsInp,s,()=>onFieldInput("reps",repsInp),paintSays)));
@@ -6412,29 +6411,67 @@ function greedyPlateBreakdown(perSide,plates){
 /* Trims float noise (40.00000000000001) without hardcoding a decimal count the plates
    themselves don't need. */
 function fmtKg(n){return String(Math.round(Number(n)*100)/100);}
+/* The load on screen: an open edit, the draft, or a circuit's own load field. With no load
+   field showing (finished, or Quick rounds) it is what the exercise was logged at. */
+function currentLoad(ex,e){
+  const row=STATE.setEdit==null?null:e.sets[STATE.setEdit];
+  if(row)return txt((row.edit||row).load);
+  const spec=circuitOf(ex),fields=!(e.done&&!isReopened(ex))&&(!spec||circuitState(e,ex).mode==="details");
+  return txt(fields?e.draft.load:e.load);
+}
+/* Reads the load at the tap, so typing never has to repaint the button. */
+function plateButton(ex,e){
+  const b=el("button",{className:"ghost platesbtn",type:"button"},"Plates");
+  b.onclick=()=>openPlateSheet(ex,currentLoad(ex,e));return b;
+}
+/* Past this it is a typing slip, and working it out would draw thousands of plates. */
+const PLATE_MAX_KG=1000,PLATE_STEP_KG=2.5;
+/* A scratch pad: it is handed a load and never the entry, so it cannot write to the log.
+   The bar picked here lasts as long as the sheet; the saved one is changed in Account. */
 function openPlateSheet(ex,load){
-  const cfg=plateConfigOf();
+  const cfg=plateConfigOf(),start=parseNum(load);
+  let bar=cfg.barKg;
   const body=el("div",{className:"platesheet"});
-  if(load==null){
-    body.append(el("p",{className:"dnote"},"Type a load to see the breakdown."));
-  }else if(load<cfg.barKg){
-    body.append(el("p",{className:"dnote"},`Below the bar (${fmtKg(cfg.barKg)}kg) — no plates needed.`));
-  }else{
-    const perSide=(load-cfg.barKg)/2;
-    const{used,shortfall}=greedyPlateBreakdown(perSide,cfg.plates);
-    body.append(el("p",{className:"dnote"},
-      `${fmtKg(load)}kg on a ${fmtKg(cfg.barKg)}kg bar · ${fmtKg(perSide)}kg per side`));
+  const box=el("input",{type:"text",value:start==null?"":fmtKg(start),
+    attrs:{inputmode:"decimal",autocomplete:"off",placeholder:"kg","aria-label":"Total weight, kg"}});
+  const out=el("div",{className:"plateout",attrs:{"aria-live":"polite"}});
+  const say=(words,cls)=>out.append(el("p",{className:"dnote"+(cls||"")},words));
+  const paint=()=>{
+    const kg=parseNum(box.value);
+    out.innerHTML="";
+    if(kg==null){say("Type a weight to see the plates.");return;}
+    if(kg<bar){say(`Lighter than the ${fmtKg(bar)}kg bar.`);return;}
+    if(kg>PLATE_MAX_KG){say("That is too heavy to work out. Check the weight.");return;}
+    const perSide=(kg-bar)/2,{used,shortfall}=greedyPlateBreakdown(perSide,cfg.plates);
     const row=el("div",{className:"platerow"});
     if(used.length)used.forEach(p=>row.append(el("span",{className:"platechip"},fmtKg(p)+"kg")));
     else row.append(el("span",{className:"platechip empty"},"Bar only"));
-    body.append(row);
+    out.append(row);
+    say(`${fmtKg(kg)}kg on a ${fmtKg(bar)}kg bar · ${fmtKg(perSide)}kg each side`);
     /* Never silently rounded away: a plate set that can't make the exact number says so. */
-    if(shortfall>0)body.append(el("p",{className:"dnote warn"},
-      `+${fmtKg(shortfall)}kg not available from your plates.`));
-  }
+    if(shortfall>0)say(`${fmtKg(shortfall*2)}kg can’t be made up with your plates.`," warn");
+  };
+  box.oninput=paint;
+  const step=(sign,label,name)=>{
+    const b=el("button",{type:"button",attrs:{"aria-label":name}},label);
+    b.onclick=()=>{const kg=parseNum(box.value);
+      box.value=fmtKg(kg==null?bar:Math.max(0,kg+sign*PLATE_STEP_KG));paint();};
+    return b;
+  };
+  const bars=el("div",{className:"seg",attrs:{role:"group","aria-label":"Bar"}});
+  [20,15,cfg.barKg].filter((kg,i,all)=>all.indexOf(kg)===i).forEach(kg=>{
+    const b=el("button",{type:"button",attrs:{"aria-pressed":String(kg===bar)}},fmtKg(kg)+"kg bar");
+    b.onclick=()=>{bar=kg;bars.querySelectorAll("button").forEach(x=>
+      x.setAttribute("aria-pressed",String(x===b)));paint();};
+    bars.append(b);
+  });
   const close=el("button",{className:"ghost"},"Close");close.onclick=sheetClose;
-  body.append(el("div",{className:"sheet-actions"},close));
-  sheetOpen("Plate breakdown",(ex&&ex.name)||"",body);
+  body.append(el("span",{className:"lbl"},"Total weight (kg)"),
+    el("div",{className:"adjustbox"},[step(-1,"−","2.5kg lighter"),box,step(1,"+","2.5kg heavier")]),
+    bars,out,el("p",{className:"seg-note"},"This never changes your log."),
+    el("div",{className:"sheet-actions"},close));
+  paint();
+  sheetOpen("Plates",(ex&&ex.name)||"",body);
 }
 
 /* ---------- summary & notes (collapsed, inside Log view) ----------
