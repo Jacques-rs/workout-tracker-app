@@ -249,7 +249,7 @@
       } else {
         copy.textContent = state.owner && state.owner.signedOut
           ? `Signed out · ${state.owner.email}. Workout data remains on this device.`
-          : "Sign in to import a personal program and use future cloud backup.";
+          : "Sign in to import your programme and save your training to your account.";
         const signin = node(document, "button", { className: "primary", textContent: "Sign in" });
         signin.onclick = () => open("sign-in"); actions.append(signin);
       }

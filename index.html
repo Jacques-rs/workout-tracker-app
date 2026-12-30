@@ -1335,7 +1335,7 @@ const ACCOUNT_SUBS={
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
-  data:{title:"Your data",info:"Follows your account. The copy includes this device’s local-only and queued work. Deletion removes cloud data and this device’s personal data; other offline installations and managed backups are not erased immediately."}
+  data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
 /* `sub` is an Account sub-screen, and part of the route rather than a screen of its own:
    the same page chrome, with a back arrow, and nothing else to show or hide. A tab tap
@@ -1694,7 +1694,7 @@ function renderConsent(host){
   host.innerHTML="";
   const c=consentNow(),given=consentInForce();
   const st=window.TPConsent?TPConsent.getState():null;
-  const queued=st&&st.pending?" Saved on this device · queued for your account.":"";
+  const queued=st&&st.pending?" Saved on this device · still to save to your account.":"";
   const status=given?`Consented ${consentDate(c.decidedAt)}.`
     :c&&c.action==="withdrawn"&&c.version>=CONSENT_VERSION?`You withdrew consent on ${consentDate(c.decidedAt)}. Health fields are off, and your coach no longer sees them, in earlier logs either.`
     :c&&c.version<CONSENT_VERSION?"The privacy notice has changed how health data is used. Health fields are off until you consent again."
@@ -2640,7 +2640,7 @@ function entryLogged(e){
 /* ASCII punctuation and dashes only: normName() drops every non-Latin letter, which would
    make two different exercises equal. */
 function exerciseName(ex){
-  return txt(ex.name).toLowerCase().replace(/[\s!-\/:-@\[-`{-~\u2010-\u2015]+/g," ").trim();
+  return txt(ex.name).toLowerCase().replace(/[\s!-\/:-@\[-\u0060{-~\u2010-\u2015]+/g," ").trim();
 }
 /* The one row in `next` that is `ex`, or null. A name used twice in a day is told apart by
    its sets and reps, never by position. */
@@ -2816,9 +2816,9 @@ function acceptProgramImport(obj,fromProfile=APP.surface==="profile"){
     return Promise.resolve(pending).then(result=>{
       if(fromProfile)showSurface("profile");
       if(result&&result.ok){
-        toast(result.pending?"Programme ready · cloud backup queued":"Programme added to your library");
+        toast(result.pending?"Programme ready · still to save to your account":"Programme added to your library");
       }else{
-        const message=result&&result.error&&result.error.message||"Cloud backup failed";
+        const message=result&&result.error&&result.error.message||"Could not save it to your account";
         toast("Programme ready on this device · "+message);
       }
       return result;
@@ -2903,6 +2903,7 @@ async function boot(){
     hasLocalSession:(date,day)=>{
       try{return localStorage.getItem(LS.sess(date,day))!=null;}catch(e){return false;}
     },
+    dayLabel:dayLabelOn,
     onImport:requestProgramImport,
     blockStart:blockStartRow,
     onActivateProgram:id=>{
@@ -2911,8 +2912,8 @@ async function boot(){
     },
     onBackUpCached:async()=>{
       const result=await TPPrograms.backUpCached();
-      toast(result.ok?(result.pending?"Cloud backup queued":"Programme backed up"):
-        result.error&&result.error.message||"Cloud backup failed");
+      toast(result.ok?(result.pending?"Still to save to your account":"Programme backed up"):
+        result.error&&result.error.message||"Could not save it to your account");
     },
     onRemoveProgram:async item=>{
       const label=item&&item.title||"this programme";
@@ -2929,7 +2930,7 @@ async function boot(){
     onDeleteAccount:async()=>{
       if(!window.TPAccountData)throw new Error("Account deletion is unavailable.");
       const approved=window.confirm&&window.confirm(
-        "Delete this account permanently? Cloud programmes and workout history will be deleted. " +
+        "Delete this account permanently? The programmes and workouts saved to your account will be deleted. " +
         "This device’s personal data will be cleared after deletion succeeds. Offline data on other devices and managed backups may remain temporarily. Choose Save a copy of everything first if you want a copy."
       );
       if(!approved)return;
@@ -3503,10 +3504,10 @@ function renderHeader(){
      twice on one screen is exactly the loose duplication this revamp removes. */
   if(viewMode()==="focus"){
     ctx.textContent=STATE.day
-      ?`Week ${STATE.week} · ${dayParts(STATE.day).short} ${fmtDateShort(STATE.date)}`+(today?"":" · not today")
+      ?`Week ${STATE.week} · ${dayParts(STATE.day,STATE.date).short} ${fmtDateShort(STATE.date)}`+(today?"":" · not today")
       :`Week ${STATE.week}`;
     ctx.classList.toggle("off",!today);
-    $("#ctxSub").textContent=STATE.day?dayTheme(STATE.day):"No training days in this program";
+    $("#ctxSub").textContent=STATE.day?dayTheme(STATE.day,STATE.date):"No training days in this program";
   }else{
     const prog=dateProgram();
     ctx.textContent=prog.meta.block||"Training block";
@@ -3515,15 +3516,39 @@ function renderHeader(){
       +(rev?` · v${rev}`:"");
   }
 }
-/* "Day 1 (Mon) - Clean Skill + Front Squat" -> {num:"D1", short:"Mon"} */
-function dayParts(d){
+/* A day label as it reads on a date it was done: "Monday - Lower" trained on a Wednesday is
+   "Wednesday - Lower". Display only — the label itself is half the session key and what
+   exercise rows match on. The parenthetical wins, then the part before the dash, and a
+   label naming several days is left as the coach wrote it. */
+function dayLabelOn(label,iso){
+  const s=txt(label),real=weekdayOf(iso),words=[];
+  s.replace(/\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/gi,(word,at)=>{
+    const n=matchWeekday(word);
+    /* "Wall sat" is an exercise: a bare sat/sun straight after another word is not a day. */
+    if(n&&!(/^(sat|sun)$/i.test(word)&&/[a-z]\s+$/i.test(s.slice(0,at))))words.push({n,at});
+    return word;
+  });
+  const paren=/\([^)]*\)/.exec(s),dash=s.search(/\s[-–—]\s/);
+  const within=(from,to)=>words.filter(w=>w.at>=from&&w.at<to);
+  const inParen=paren?within(paren.index,paren.index+paren[0].length):[];
+  const head=dash>0?within(0,dash):[];
+  const named=(inParen.length?inParen:head.length?head:words).map(w=>w.n);
+  if(!real||!named.length||named.some(n=>n!==named[0])||named[0]===real)return s;
+  return s.replace(/[a-z]+/gi,(word,at)=>words.some(w=>w.at===at&&w.n===named[0])
+    ?(/day$/i.test(word)?WEEKDAY_NAMES[real-1]:weekdayShort(real)):word);
+}
+const WEEKDAY_NAMES=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
+/* "Day 1 (Mon) - Clean Skill + Front Squat" -> {num:"D1", short:"Mon"}. Pass the date
+   whenever the day is a session on one, so the weekday shown is the day it was done. */
+function dayParts(d,iso){
+  if(iso)d=dayLabelOn(d,iso);
   const m=/\(([A-Za-z]{3,9})\)/.exec(d||""), n=/Day\s*(\d+)/i.exec(d||"");
   return {num:n?"D"+n[1]:"", short:m?m[1]:((d||"").split(/[\s(-]/)[0]||"Day")};
 }
 /* …and the part after the dash, which names what the session actually is. Falls back to
    the whole label rather than to nothing — a generator need not use the dash. */
-function dayTheme(d){
-  const s=(d||"").trim();
+function dayTheme(d,iso){
+  const s=iso?dayLabelOn(d,iso):(d||"").trim();
   const m=/\s[-–—]\s(.+)$/.exec(s);
   return m?m[1].trim():s;
 }
@@ -3655,7 +3680,7 @@ function renderMain(){
     :"No exercises for this day in the program."));
   const orphans=orphanExercises();
   if(orphans.length)m.append(el("div",{className:"banner"},
-    `${orphans.length} exercise${orphans.length>1?"s":""} on this day (${orphans.map(o=>o.name).join("; ")}) have no valid week and are not shown in any week. Re-generate program.json.`));
+    `${orphans.length} exercise${orphans.length>1?"s":""} on this day (${orphans.map(o=>o.name).join("; ")}) cannot be shown: no week set. Ask your coach to check the programme.`));
   clampFocus();
   let checkinHost=null;
   if(!list){
@@ -4045,7 +4070,7 @@ function dateHead(s){
   if(rel)top.append(el("span",{className:"dh-rel"},rel));
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
-    ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day).short," · ",dayTheme(STATE.day)]
+    ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
     :"Rest day — nothing scheduled"));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
@@ -4169,7 +4194,7 @@ function homeToday(today){
     return box;
   }
   box.append(el("div",{className:"ht-what"},
-    [el("strong",{},"Week "+d.week)," · ",dayParts(d.day).short," · ",dayTheme(d.day)]));
+    [el("strong",{},"Week "+d.week)," · ",dayParts(d.day,today).short," · ",dayTheme(d.day,today)]));
   if(d.kind==="resume")box.append(el("p",{className:"ht-note"},progressWords(recordProgress(d.claims[0]))));
   if(d.kind==="review"){
     const p=recordProgress(d.claims[0]);
@@ -4527,8 +4552,8 @@ function renderAccountSub(host,sub){
   else if(sub==="fields"){
     const sync=window.TPAccountSettings&&TPAccountSettings.getState?TPAccountSettings.getState():null;
     const note=!sync?""
-      :sync.status==="offline"?"Saved on this device · queued for your account."
-      :sync.status==="error"?"Saved on this device · "+(sync.error&&sync.error.message||"sync failed")
+      :sync.status==="offline"?"Saved on this device. It will save to your account when you are back online."
+      :sync.status==="error"?"Saved on this device · "+(sync.error&&sync.error.message||"could not save to your account")
       :sync.pending?"Saving to your account…":"";
     if(note)host.append(el("p",{className:"page-copy"},note));
     renderFields(body);
@@ -4679,7 +4704,7 @@ function coachSessionView(rec){
   const payload=rec.payload,p=coachProgress(payload);
   const box=el("div");
   box.append(el("div",{className:"cl-sub"},
-    [el("strong",{},"Week "+rec.week)," · ",dayParts(rec.day).short," · ",dayTheme(rec.day)]));
+    [el("strong",{},"Week "+rec.week)," · ",dayParts(rec.day,rec.date).short," · ",dayTheme(rec.day,rec.date)]));
   box.append(el("div",{className:"cl-sub"},coachFinishWords(payload)));
   box.append(el("div",{className:"cl-progress",attrs:{"data-state":coachProgressState(p)}},
     coachProgressWords(p)+(rec.updatedAt?" · last change "+coachAgo(rec.updatedAt):"")));
@@ -4724,7 +4749,7 @@ function coachBlockGrid(program,data){
       const cell=el("button",{className:"cal-cell",attrs:{"data-state":mark,
         "data-today":String(!!rec&&rec.date===today),
         "data-missed":String(!rec&&w<current),
-        "aria-label":`Week ${w} ${dayParts(l).short}: `+(rec?coachProgressWords(coachProgress(rec.payload)):"not logged")}},
+        "aria-label":`Week ${w} ${dayParts(l,rec&&rec.date).short}: `+(rec?coachProgressWords(coachProgress(rec.payload)):"not logged")}},
         [el("span",{className:"cc-mark",attrs:{"aria-hidden":"true"}},CAL_GLYPH[mark]||"")]);
       cell.onclick=()=>rec?openClientSession(rec.id):openClientDay(w,l);
       grid.append(cell);
@@ -4735,7 +4760,7 @@ function coachBlockGrid(program,data){
 function coachSessionRow(rec){
   const p=coachProgress(rec.payload);
   return menuRow(fmtDateLong(rec.date),
-    `W${rec.week} · ${dayParts(rec.day).short} · ${p.done}/${p.total}`,()=>openClientSession(rec.id));
+    `W${rec.week} · ${dayParts(rec.day,rec.date).short} · ${p.done}/${p.total}`,()=>openClientSession(rec.id));
 }
 function renderClientList(host,st){
   setPageTitle("Clients");
@@ -4770,7 +4795,7 @@ function renderClientHome(host,client,data){
     if(last){
       const p=coachProgress(last.payload);
       const go=el("button",{className:"quietaction"},
-        `Last: ${fmtDateLong(last.date)} · Week ${last.week} · ${dayParts(last.day).short} · ${p.done}/${p.total}`);
+        `Last: ${fmtDateLong(last.date)} · Week ${last.week} · ${dayParts(last.day,last.date).short} · ${p.done}/${p.total}`);
       go.onclick=()=>openClientSession(last.id);
       todayBox.append(el("div",{className:"ht-quiet"},go));
     }
@@ -5343,7 +5368,7 @@ function openPreviousSheet(ex,rec){
   /* Where it came from, said only when it differs from where the athlete is now. */
   const where=[fmtDate(rec.date)];
   if(then&&then.week)where.push("Week "+then.week);
-  if(rec.day!==txt(STATE.day))where.push(rec.day);
+  if(rec.day!==txt(STATE.day))where.push(dayLabelOn(rec.day,rec.date));
   if(rec.block!==txt(STATE.block)){const b=blockByKey(rec.block),m=b&&b.program&&b.program.meta;
     if(m&&m.block)where.push(m.block);}
   where.push(agoWords(daysBetween(rec.date,STATE.date)));

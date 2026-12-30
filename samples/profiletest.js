@@ -109,6 +109,8 @@ ui.init({
   }
 });
 
+/* What a client must never read: the store's own vocabulary. */
+const JARGON = /conflict|local[- ]only|cloud|sync|queued|json|elsewhere/i;
 function render(next) { state = next; ui.render(); return profileBody.textContent; }
 function button(label, host = profileBody) {
   return host.findAll(item => item.tagName === "BUTTON").find(item => item.textContent === label);
@@ -136,7 +138,7 @@ ok(/Private strength block/.test(copy), "the authenticated owner sees the cached
 ok(/v3 · 6 weeks/.test(copy), "named with its version and length");
 ok(!/On this device|Update available|Sample Athlete/.test(copy),
   "and nothing else while it is backed up and current — a row shows values, not states it is in");
-ok(/Cloud history ready/.test(copy), "sync state is one explicit line, not a browser");
+ok(/All training saved to your account/.test(copy), "sync state is one explicit line, not a browser");
 ok(!/2026-08-14/.test(copy), "a copy not on this device is not on the menu itself");
 ok(ui.offDeviceCount() === 1, "but it is counted, so the menu can say it is there");
 const dataHost = new Element("div");
@@ -170,10 +172,14 @@ sessionState = { ...sessionState, status: "offline", pending: 1, conflicts: 1,
   items: [{ ...sessionState.items[0], syncState: "conflict", conflictOf: "canonical-one" }] };
 copy = render({ status: "offline-owner", user: null,
   owner: { email: "one@example.invalid", signedOut: false }, error: null });
-ok(/1 change queued/.test(copy), "offline history reports queued local work");
+ok(/Offline\. What you log is saved on this device · 1 workout will save to your account when you are back online/.test(copy),
+  "offline says where the training is and that it saves itself later");
+ok(!/All training saved/.test(copy), "and never claims the account has everything");
 const offlineData = new Element("div");
 ui.renderAccountData(offlineData);
-ok(/Conflict copy/.test(offlineData.textContent), "recoverable conflicts are clearly labelled");
+ok(/Extra version · 1\/1 exercises/.test(offlineData.textContent), "recoverable conflicts are clearly labelled");
+ok(!JARGON.test(copy.replace("Cloud conditioning block", "") + offlineData.textContent),
+  "neither screen uses sync jargon, the athlete's own programme title aside");
 ok(!button("Save a copy of everything", offlineData), "the account copy waits for a connection");
 
 programState = { ...programState, activeId: "program-one", items: [
@@ -236,7 +242,7 @@ setTimeout(() => {
   ui.renderProgramme(programmeHost);
   same(accountHost.children.length, 1, "Account's head is one block: the menu rows are the app's");
   ok(/^one@example\.invalid/.test(accountHost.textContent), "the email first");
-  ok(/Cloud history ready/.test(accountHost.textContent), "carrying sync state as one line");
+  ok(/All training saved to your account/.test(accountHost.textContent), "carrying sync state as one line");
   ok(!/Private strength block/.test(accountHost.textContent), "…without the programme library");
   ok(/Private strength block/.test(programmeHost.textContent), "Programme renders the library alone");
   ok(!/one@example/.test(programmeHost.textContent), "…without the account controls");
@@ -261,11 +267,55 @@ setTimeout(() => {
     items: [{ ...sessionState.items[0], syncState: "conflict", conflictOf: "canonical-one" }] };
   const conflicted = new Element("div");
   ui.renderAccountData(conflicted);
-  ok(/Conflict copy/.test(conflicted.textContent),
+  ok(/Extra version/.test(conflicted.textContent),
     "but a conflict copy is always listed, however local the date looks");
   const head = new Element("div");
   ui.renderAccount(head);
-  ok(/1 conflict copy kept/.test(head.textContent), "and counted in the sync line");
+  ok(/1 extra version kept in Your data/.test(head.textContent), "and counted in the sync line");
+
+  console.log("\nwhere the training is saved, in plain words");
+  const line = next => {
+    sessionState = { status: "ready", error: null, syncing: false, pending: 0, conflicts: 0,
+      localOnly: 0, hasMore: false, items: [], ...next };
+    const host = new Element("div");
+    ui.renderAccount(host);
+    const words = host.textContent.replace("one@example.invalid", "");
+    ok(!JARGON.test(words), `no sync jargon: ${words}`);
+    return words;
+  };
+  same(line({}), "All training saved to your account", "everything saved is said once");
+  same(line({ pending: 2 }), "2 workouts still to save to your account",
+    "a waiting workout is not hidden behind 'all saved'");
+  same(line({ localOnly: 1 }), "1 workout saved on this device only",
+    "nor is one the account cannot hold");
+  same(line({ conflicts: 2 }), "All training saved to your account · 2 extra versions kept in Your data",
+    "extra versions say where to find them");
+  same(line({ syncing: true, pending: 1 }), "Saving to your account… · 1 workout still to save to your account",
+    "saving is said while it happens");
+  same(line({ status: "loading" }), "Checking your account…", "loading makes no claim yet");
+  same(line({ status: "idle" }), "What you log is saved on this device",
+    "a store that has not checked never claims the account has it");
+  ok(/^Could not reach your account\. What you log is saved on this device/.test(line({ status: "error" })),
+    "a failure still says the training is safe");
+
+  /* Every label a listed copy can carry, and the day it was done rather than planned. */
+  const listed = (syncState, id) => {
+    sessionState = { ...sessionState, items: [{ id: id || "session-one", date: "2026-08-12",
+      day: "Monday - Lower", completedExercises: 1, totalExercises: 2, syncState }] };
+    const host = new Element("div");
+    ui.renderAccountData(host);
+    const info = host.findAll(item => item.className === "infobtn").map(item => item.attributes["data-info"]).join(" ");
+    ok(!JARGON.test(host.textContent + info), `no sync jargon on a ${syncState} copy`);
+    return host.textContent;
+  };
+  ok(/Saved to your account · 1\/2/.test(listed("synced")), "one logged on another device is in the account");
+  ok(/Still to save to your account · 1\/2/.test(listed("queued")), "one waiting says so");
+  ok(/On this device only · 1\/2/.test(listed("local-only")), "one only here says so");
+  ok(/saved on this device\. Its programme is missing/.test(listed("local-only", "no-payload")),
+    "a workout that cannot be shown says it is still safe");
+  ui.init({ dayLabel: (day, date) => `${day} on ${date}` });
+  ok(/Monday - Lower on 2026-08-12/.test(listed("synced")),
+    "a copy's day is named by the app, which knows the date it was done");
 
   console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
   process.exit(failures ? 1 : 0);

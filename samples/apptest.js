@@ -412,7 +412,7 @@ console.log("\ntp-program-2 — week-aware filtering");
   delete victim.week;
   is(app.dayExercises().length, before - 1, "a row with no week drops out of the list");
   const warn = cards().filter(c => c.classList.contains("banner"))
-                      .find(b => /no valid week/.test(b.text));
+                      .find(b => /no week set/.test(b.text));
   assert(!!warn && warn.text.includes(victim.name), "and the athlete is told which exercise vanished");
   victim.week = 1;
 }
@@ -2262,6 +2262,61 @@ console.log("\nschedule fallbacks: unlabelled days, and no programme at all");
   is(app.setAnchorMonday("2026-01-05"), "", "and the anchor cannot be set");
 }
 
+console.log("\na session names the day it was done, not the day it was planned");
+{
+  /* 2026-06-01 is a Monday and 2026-06-03 a Wednesday. */
+  const on = (label, iso = "2026-06-03") => app.dayLabelOn(label, iso);
+  is(on("Monday - Lower"), "Wednesday - Lower", "a full weekday name follows the date");
+  is(on("Day 1 (Mon) - Clean Skill"), "Day 1 (Wed) - Clean Skill", "and so does the short one");
+  is(on("Lower Monday"), "Lower Wednesday", "wherever it sits in the label");
+  is(on("Day 1 (Mon) - Sunday long grind"), "Day 1 (Wed) - Sunday long grind",
+    "only the day the label is planned for changes, not a word in its theme");
+  is(on("Monday - Lower", "2026-06-01"), "Monday - Lower", "done on its own day, nothing changes");
+  is(on("Session A - Lower"), "Session A - Lower", "a label with no weekday is left alone");
+  is(on("Day 2 - Wall sat + Monostructural"), "Day 2 - Wall sat + Monostructural",
+    "an exercise is not a weekday");
+  is(on("Monday/Thursday - Lower"), "Monday/Thursday - Lower", "a label for several days is left as written");
+  is([on("", "2026-06-03"), on("Monday - Lower", "")], ["", "Monday - Lower"], "no day or no date changes nothing");
+
+  /* Both programme versions, on every screen that names a stored session's day. */
+  const day = "Monday - Lower", other = "Tuesday - Upper", wed = "2026-06-03";
+  ["tp-program-1", "tp-program-2"].forEach(schema => {
+    store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+    const row = (id, d) => ({ id, week: 1, day: d, name: "Back squat", sets: "2", reps: "5", load: "100",
+      rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" });
+    app.loadProgram({ meta: { schema, block: "Named days", athlete: "Sample", athleteId: "sample",
+      weeks: 2, days: [day, other] }, exercises: [row("w1d1e1", day), row("w1d2e1", other)] });
+    app.openDate(wed); app.applyClaim(1, day);
+    app.startSession();
+    app.setView("list");
+    const title = cards()[0].find(n => n.classList.contains("dh-what")).text;
+    is(title, "Week 1 · Wednesday · Lower", `${schema}: the date view titles it with the day it was done`);
+    app.setView("focus"); app.renderHeader();
+    assert(/^Week 1 · Wednesday /.test(stubFor("#ctxLine").text), "so does the header while logging");
+    is([app.STATE.day, app.sessionKey()], [day, `tp_sess_v1::${wed}::${day}`], "the stored day and its key are untouched");
+    is(app.buildSessionExport().day, day, "and so is the export");
+    is(app.dayExercises().map(e => e.id), ["w1d1e1"], "and the exercises still match");
+    assert(/^Wed/.test(app.calLabel(wed, app.calendarMark(wed))), "the calendar names the date itself");
+
+    /* Home, for a session on today that was planned for another weekday. */
+    const today = app.todayISO(), wd = app.weekdayOf(today);
+    const names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const planned = wd === 1 ? other : day;
+    app.openDate(today); app.applyClaim(1, planned); app.startSession();
+    app.renderHome();
+    is(stubFor("#homeBody").find(n => n.classList.contains("ht-what")).text,
+      `Week 1 · ${names[wd - 1]} · ${planned.split(" - ")[1]}`, "Home names today, not the planned weekday");
+    app.setView("list");
+  });
+
+  /* "Last time" names another day only by the day it was done. */
+  app.openDate(wed); app.applyClaim(1, day);
+  app.openPreviousSheet(app.dayExercises()[0], { date: "2026-05-29", day: other, block: app.STATE.block, sets: [], entry: {} });
+  assert(/Friday - Upper/.test(stubFor("#sheetCopy").text) && !/Tuesday/.test(stubFor("#sheetCopy").text),
+    "the last-time sheet names the day that session was done");
+  app.sheetClose();
+}
+
 console.log("\nsession lifecycle state, read tolerantly");
 {
   const prog = loadFixture("program.v2.sample.json");
@@ -3950,6 +4005,20 @@ console.log("\nClients: a coach reads a linked athlete's session as it happens, 
     app.openClient("a1");
     assert(expected.test(page.text), `the client's session on screen says ${expected}`);
   }
+  /* The coach sees the day it was done too: 2026-07-22 is a Wednesday. */
+  data.sessions[1].date = "2026-07-22"; data.sessions[1].day = "Day 1 (Mon) - Lower";
+  data.programs[0].payload = { ...programme, meta: { ...programme.meta,
+    days: ["Day 1 (Mon) - Lower", programme.meta.days[1]] } };
+  app.openClient("a1");
+  assert(/W1 · Wed · /.test(page.text) && !/W1 · Mon/.test(page.text), "a recent session is listed by the day it was done");
+  assert(page.findAll(n => n.classList.contains("cal-cell"))
+    .some(n => /^Week 1 Wed: /.test(n.getAttribute("aria-label"))), "and so is its cell in the block");
+  app.openClientSession("s-old");
+  is(page.find(n => n.classList.contains("cl-sub")).text, "Week 1 · Wed · Lower", "and its title");
+  const todays = data.sessions.shift();
+  app.openClient("a1");
+  assert(/Last: .* · Week 1 · Wed · /.test(page.text), "and the link to their last session");
+  data.sessions.unshift(todays); data.programs[0].payload = programme;
 
   live.tracking = { ...live.tracking, painPerExercise: false, painOnWaking: false };
   app.openClient("a1");
@@ -3961,6 +4030,21 @@ console.log("\nClients: a coach reads a linked athlete's session as it happens, 
   is(app.APP.coach.athlete, null, "and forgets where it was");
   delete sandbox.TPCoach; delete sandbox.window.TPCoach;
   app.paintTabs();
+}
+
+console.log("\nno sync wording in anything the app can say");
+{
+  /* Every sentence in the source rather than one screen at a time: most of these are
+     toasts and errors no other test triggers. State names such as "local-only" are code
+     and have no space in them. */
+  const JARGON = /conflict cop|local[- ]only|\bcloud\b|\bsync(ed|ing|hroni\w+)?\b|\bqueued?\b|\bjson\b/i;
+  const said = src => [...src.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, " ")
+    .matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map(m => m[0]).filter(s => /\s/.test(s));
+  assert(JARGON.test(said('toast("Cloud backup queued")').join()), "the check sees a sentence");
+  ["index.html", ...fs.readdirSync(path.join(ROOT, "js")).map(f => "js/" + f)].forEach(f => {
+    const src = fs.readFileSync(path.join(ROOT, f), "utf8");
+    is(said(src).filter(s => JARGON.test(s)), [], `${f} says none of it`);
+  });
 }
 
 console.log("\nno file-format or folder wording on screen");

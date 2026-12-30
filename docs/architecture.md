@@ -95,7 +95,7 @@ order in the file** — keep additions in the matching section, and if you add o
 20. **session lifecycle state** — `normalizeSessionState()`/`sealed()`/`editedSinceExport()`/`nextStamp()`, and the per-key contract for `status`/`sealedAt`/`exportedAt`/`editedAt`/`lastSetAt`.
 21. **the session index** — `sessionIndex()`, `invalidateSessionIndex()`, `sessionsOn(date)`, `lastLoggedFor(ex, date)`, `previousFor(ex, date)` (same programme day last week first — the rail and its popup both ask it), `prescribedThen(rec)`, `normName()`. A **cache** over the sibling `tp_sess_v1::*` keys, built once and dropped by every write. `saveSession()` runs on every keystroke, so **never call the builder from a render path**.
 22. **set mutation** — `blankEntry()`, `blankDraft()`/`seedDraft()`/`draftEmpty()`/`draftDirty()`, `entryState()`/`summaryTyped()`, `renumber()`, the working copy of a logged row (`openRowEdit()`/`editPending()`/`saveRowEdit()`/`cancelRowEdit()`/`editIndex()`), `commitSet()`, `deleteSet()`, `deleteRound()`, `commitDraftIfDirty()` (End exercise), and `typedDrafts()`/`confirmTypedDrafts()`, the prompt Finish and Export raise for a typed-but-unlogged set or an unsaved edit. Every commit path takes the session so `stampLastSet()` can write `lastSetAt` — the rest clock's only state.
-23. **rendering** — `renderAll()` = `renderHeader()` + `renderMain()`; `dayParts()`, `dayTheme()`, the `fmt*`/`relDay()` date formatters, `field(label, node, unit, labelClass)`, `updateProgress()`.
+23. **rendering** — `renderAll()` = `renderHeader()` + `renderMain()`; `dayParts()`, `dayTheme()` — both take the session's date, and `dayLabelOn(label, date)` then shows the weekday it was done rather than the planned one, for display only: `STATE.day`, keys, matching and exports keep the coach's label — the `fmt*`/`relDay()` date formatters, `field(label, node, unit, labelClass)`, `updateProgress()`.
 24. **view mode** — `viewMode()`, `setView()`, `syncView()` (toggle state, footer/header visibility, and capture/restore of the runtime-only Overview scroll position), `firstUndone()`, `resetFocus()`, `clampFocus()`, `goFocus(i)`, `stepFocus(d)`, `renderNav()` (rebuilds the pips) and `paintNav()` (repaints their state without touching structure).
 25. **the session check-in** — `sessionCard()`, rendered into `#checkinHost` by `renderCheckin()`, which rebuilds *only* that block because the exercise list below holds a scroll position a full rebuild would throw away.
 26. **other activity** — `activitiesOn()`, `upsertActivity()`, `removeActivity()`, `activityDates()`, `openActivitySheet()`, `activityList()`. Unprescribed training kept per date, outside every session; it never marks a day done, moves the schedule or reaches a session export.
@@ -309,13 +309,15 @@ or copy them; promotion/merging is deliberately deferred.
 
 On authenticated refresh, existing personal keys are backfilled only when their block, athlete,
 week/day and logged exercise ids identify one known programme safely. Ambiguous records stay local
-and are labelled local-only. Remote history is paged 20 rows at a time and held in memory; an offline
+and are shown as saved on this device only. Remote history is paged 20 rows at a time and held in memory; an offline
 cold start shows only this installation's reconstructable local/queued sessions. Explicit sign-out
 hides queue and history state without deleting either. `tp_demo_*` sessions never enter this path.
 
 **There is no separate history browser.** Every session on this device is a date on the calendar,
 which is a better index than a flat list ever was, and this week's are on the hub's strip. Sync
-state is **one line** inside Account. What the calendar cannot show is a copy that is
+state is **one line** inside Account, worded as where the training is saved and never in this
+file's own terms (`apptest.js` scans every string for them): a conflict copy is an "extra version"
+on screen, and "All training saved to your account" is only said when nothing is waiting. What the calendar cannot show is a copy that is
 *not* on this device — a conflict copy, or a session logged on another install — so those, and only
 those, stay reachable under Account → Your data (whose row counts them) in a "Copies not on this
 device" section with their save/copy actions. `hasLocalSession(date, day)` is the filter; a conflict copy is always listed
