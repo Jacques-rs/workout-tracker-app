@@ -613,6 +613,9 @@
   /* Keep this tight: the suffix eats width from a 56–74px numeric column, and more
      padding clips the value itself on a 360px screen. */
   .fld.has-unit input{padding-right:31px}
+  /* Its own row under the field. `dense` lets the next field keep its place beside pain. */
+  .painwhy{grid-column:1 / -1;color:var(--bad);font-size:var(--t-sm);font-weight:600}
+  .log,.circuitresult{grid-auto-flow:dense}
   /* ---------- what the programme says to capture ----------
      The programme's own list of what matters for this movement: one chip per instruction,
      not one line of prose behind a "Log:" prefix that the eye slides straight off.
@@ -1302,7 +1305,15 @@ function toast(msg,action){const t=$("#toast");t.innerHTML="";t.classList.toggle
 function hideToast(){const t=$("#toast");t.classList.remove("show","action");t.innerHTML="";}
 function slug(s){return (s||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/(^-|-$)/g,"").slice(0,40);}
 const txt=v=>String(v??"").trim();
-function parseNum(s){const n=parseFloat(s);return Number.isFinite(n)?n:null;}
+/* The leading number of a typed value with its comma resolved, for comparing and sums only:
+   what is stored and exported stays as typed. "62,5" is a decimal and "1,000" a thousand;
+   any other comma separates a list ("60, 65, 70", "80,100") and is left for parseFloat to
+   stop at. */
+function commaToPoint(s){
+  return txt(s).replace(/^([+-]?[1-9]),(\d{3})(?!,?\d)/,"$1$2")
+    .replace(/^[+-]?(?:0?,\d+|\d+,\d{1,2})(?![.,]?\d)/,m=>m.replace(",","."));
+}
+function parseNum(s){const n=parseFloat(commaToPoint(s));return Number.isFinite(n)?n:null;}
 
 function cachedProgram(){
   try{
@@ -1485,7 +1496,7 @@ function sheetActions(primaryLabel,onprimary,secondaryLabel="Cancel"){
 function openRpePicker(value,prescribed,onpick){
   const wrap=el("div");const grid=el("div",{className:"rpe-grid"});
   for(let n=1;n<=10;n+=.5){const v=String(n),b=el("button",{
-    attrs:{"aria-pressed":String(txt(value)===v),"aria-label":"RPE "+v}},v);
+    attrs:{"aria-pressed":String(commaToPoint(value)===v),"aria-label":"RPE "+v}},v);
     b.onclick=()=>{sheetClose();onpick(v);};grid.append(b);}
   wrap.append(grid);const clear=el("button",{className:"ghost",style:"width:100%;margin-top:12px"},"Clear RPE");
   clear.onclick=()=>{sheetClose();onpick("");};wrap.append(clear);
@@ -3065,9 +3076,9 @@ function entryFor(s,ex){
    reps count sets[] doesn't support. */
 function pickMode(vals){
   if(!vals.length)return "";
-  const freq=new Map();
-  vals.forEach(v=>freq.set(v,(freq.get(v)||0)+1));
-  let best=vals[0],bestCount=freq.get(vals[0]);
+  const freq=new Map(),typed=new Map();     /* "62,5" and "62.5" are one load, shown as first typed */
+  vals.forEach(v=>{const k=commaToPoint(v);if(!typed.has(k))typed.set(k,v);freq.set(k,(freq.get(k)||0)+1);});
+  let best=commaToPoint(vals[0]),bestCount=freq.get(best);
   freq.forEach((c,v)=>{
     if(c>bestCount){best=v;bestCount=c;}
     else if(c===bestCount){
@@ -3077,7 +3088,7 @@ function pickMode(vals){
       if(pv!=null&&(pb==null||pv>pb)){best=v;bestCount=c;}
     }
   });
-  return best;
+  return typed.get(best);
 }
 function pickMax(vals){
   if(!vals.length)return "";
@@ -3154,6 +3165,10 @@ function normalizeEntry(e,stored){
     e.draft.edited=e.draft.dirty?{load:true,reps:true,rpe:true,painDuring:true,note:true}:{};
     changed=true;
   }
+  /* A draft or open edit stored with an impossible pain score is not a log yet, so it is
+     dropped here, before a tap can log it. Logged rows are never rewritten. */
+  if(!painOk(e.draft.painDuring))e.draft.painDuring="";
+  e.sets.forEach(r=>{if(r&&r.edit&&!painOk(r.edit.painDuring))r.edit.painDuring=txt(r.painDuring);});
   if(e.circuit&&typeof e.circuit==="object"){
     const normalized={...blankCircuit(),...e.circuit};
     if(JSON.stringify(normalized)!==JSON.stringify(e.circuit)){e.circuit=normalized;changed=true;}
@@ -3783,6 +3798,26 @@ function field(labelText,node,unit,labelClass){
   return el("div",{},[el("label",{className:"lbl"+(labelClass?" "+labelClass:"")},labelText),fld]);
 }
 
+/* Every pain input goes through here: `write` gets the score, or "" for anything outside
+   0–10, so an impossible value is never stored and never stops a set being logged. It gets
+   "" and not the last good value because "5" is on the way to "55". Returns the warning
+   node to place after the field. */
+function painOk(v){const s=txt(v);return !s||(/^[\d.]+$/.test(s)&&Number(s)<=10);}
+function guardPain(inp,write){
+  const why=el("div",{className:"painwhy",attrs:{role:"alert"}});
+  const check=typed=>{
+    const bad=!painOk(inp.value)||!!(inp.validity&&inp.validity.badInput);
+    why.textContent=bad?(typed?"Not saved. ":"")+"Pain is 0 to 10.":"";
+    why.hidden=!bad;inp.setAttribute("aria-invalid",String(bad));
+    return !bad;
+  };
+  inp.oninput=()=>write(check(true)?inp.value:"");
+  /* A stored score may be out of range: flag it, never rewrite it. */
+  inp._check=()=>check(false);
+  inp._check();
+  return why;
+}
+
 /* ---------- the session check-in ----------
    Sits near the top of the date view and NEVER gates Start — the primary action stays
    above it. `amPainOnWaking` describes the response to the PREVIOUS session, not this
@@ -3810,8 +3845,11 @@ function sessionCard(s){
   };
   /* First in the grid on purpose: for a tendon block this is the highest-value number in
      the file, and it is only true before training — asked late, it gets missed. */
-  if(SETTINGS.painOnWaking)
-    wrap.append(mk("amPainOnWaking",painLbl(" on waking"),"number",{min:0,max:10},"/10"));
+  if(SETTINGS.painOnWaking){
+    const pain=el("input",{type:"number",value:s.session.amPainOnWaking??"",attrs:{min:0,max:10}});
+    const why=guardPain(pain,v=>{s.session.amPainOnWaking=v;saveSession(s);});
+    wrap.append(field(painLbl(" on waking"),pain,"/10"),why);
+  }
   if(SETTINGS.readiness){
     const rd=el("select",{},["","Green","Amber","Red"].map(o=>
       el("option",{value:o,textContent:o||"Readiness…",selected:s.session.readiness===o})));
@@ -4950,7 +4988,7 @@ function summaryText(e){
   const b=[];
   const sets=Array.isArray(e.sets)?e.sets:[];
   const loads=txtCol(sets,"load");
-  if(loads.length>1&&new Set(loads).size>1)b.push(loads.join(" → "));
+  if(loads.length>1&&new Set(loads.map(commaToPoint)).size>1)b.push(loads.join(" → "));
   else if(txt(e.load))b.push(txt(e.load));
   else if(loads.length)b.push(loads[0]+(loads.length>1?` ×${loads.length}`:""));
 
@@ -4961,7 +4999,7 @@ function summaryText(e){
   if(rpe)b.push("RPE "+rpe);
 
   if(SETTINGS.painPerExercise){
-    const pain=txt(e.painDuring)||txtCol(sets,"painDuring").sort().slice(-1)[0];
+    const pain=txt(e.painDuring)||pickMax(txtCol(sets,"painDuring"));
     if(pain)b.push(painLbl().toLowerCase()+" "+pain+"/10");
   }
   return b.join(" · ");
@@ -5609,14 +5647,14 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     const painInp=el("input",{type:"number",value:data.painDuring??"",className:copied("painDuring")?"copied":"",
       attrs:{min:0,max:10,placeholder:"0",
         "aria-label":painLbl()+(asked?" — this exercise asks for it":"")}});
-    painInp.oninput=()=>{data.painDuring=painInp.value;onFieldInput("painDuring",painInp);};
+    const painWhy=guardPain(painInp,v=>{data.painDuring=v;onFieldInput("painDuring",painInp);});
     /* Accented, never hidden: the field exists on every exercise so an empty value stays
        readable as "no pain", and `tracking.painPerExercise` keeps meaning what it says. */
     /* The site alone, not "Knee pain": this column is about 70px and the label is now
        uppercase and letterspaced, so the full wording ellipses — and the /10 beside it
        already says it is a score. Same reasoning as Dist over Distance. The aria-label
        above keeps the full wording. */
-    grid.append(field(painLblShort(),painInp,"/10",asked?"asked":""));
+    grid.append(field(painLblShort(),painInp,"/10",asked?"asked":""),painWhy);
   }
   host.append(grid);
   /* A quiet button beside the Load field, same tier as "last time" and "Adjust sets" —
@@ -5767,7 +5805,7 @@ function buildSummaryPanel(host,ex,e,s){
   let pain=null;
   if(SETTINGS.painPerExercise){
     pain=mk("painDuring",painLbl(),"number",{min:0,max:10,placeholder:"0"},"/10");
-    wrap.append(pain.node);
+    wrap.append(pain.node,guardPain(pain.inp,v=>{e.painDuring=v;e.summaryAuto=false;saveSession(s);}));
   }
   host.append(wrap);
   const nt=el("textarea",{value:e.notes||"",attrs:{placeholder:"Notes…"}});
@@ -5776,7 +5814,7 @@ function buildSummaryPanel(host,ex,e,s){
   host._refresh=()=>{
     load.inp.value=e.load??"";reps.inp.value=e.reps??"";
     rpe.inp._setValue(e.rpe);
-    if(pain)pain.inp.value=e.painDuring??"";
+    if(pain){pain.inp.value=e.painDuring??"";pain.inp._check();}
   };
 }
 
@@ -5870,8 +5908,8 @@ function openCircuitFinish(ex,e,s,idx,onchange){
   grid.append(field("Final RPE",rpe));
   if(SETTINGS.painPerExercise){const pain=el("input",{type:"number",value:e.painDuring,
       attrs:{min:0,max:10,placeholder:"0","aria-label":painLbl()}});
-    pain.oninput=()=>{e.painDuring=pain.value;c.touched=true;saveSession(s);};
-    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""));}
+    const why=guardPain(pain,v=>{e.painDuring=v;c.touched=true;saveSession(s);});
+    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);}
   const note=el("input",{type:"text",value:c.note,attrs:{placeholder:"Optional finish note"}});
   note.oninput=()=>{c.note=note.value;e.notes=txt(note.value);c.touched=true;saveSession(s);};
   grid.append(el("div",{className:"full"},field("Note",note)));
@@ -5949,8 +5987,8 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   load.oninput=()=>{data.load=load.value;changed();};
   grid.append(field("Changed load",load));
   if(SETTINGS.painPerExercise){const pain=el("input",{type:"number",value:data.painDuring,
-      attrs:{min:0,max:10,placeholder:"0"}});pain.oninput=()=>{data.painDuring=pain.value;changed();};
-    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""));}
+      attrs:{min:0,max:10,placeholder:"0"}});const why=guardPain(pain,v=>{data.painDuring=v;changed();});
+    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);}
   const note=el("input",{type:"text",value:data.note,attrs:{placeholder:"Optional round note"}});
   note.oninput=()=>{data.note=note.value;changed();};grid.append(el("div",{className:"full"},field("Note",note)));
   host.append(grid);
@@ -6000,8 +6038,8 @@ function buildFinalCircuit(host,ex,e,s,idx,onchange){
   else{mk("time","Finish time","e.g. 12:34");mk("result","Completed work","as prescribed or where you stopped");}
   const rpe=rpeButton(e.rpe,ex.rpe,v=>{e.rpe=v;c.touched=true;syncFinalCircuit(ex,e);saveSession(s);onchange("");},"Final RPE");grid.append(field("Final RPE",rpe));
   if(SETTINGS.painPerExercise){const pain=el("input",{type:"number",value:e.painDuring,attrs:{min:0,max:10,placeholder:"0"}});
-    pain.oninput=()=>{e.painDuring=pain.value;c.touched=true;saveSession(s);if(end)end.textContent="End circuit now";};
-    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""));}
+    const why=guardPain(pain,v=>{e.painDuring=v;c.touched=true;saveSession(s);if(end)end.textContent="End circuit now";});
+    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);}
   mk("load","Changed load","Only if different");
   const note=el("input",{type:"text",value:c.note,attrs:{placeholder:"Optional finish note"}});
   note.oninput=()=>{c.note=note.value;c.touched=true;syncFinalCircuit(ex,e);saveSession(s);

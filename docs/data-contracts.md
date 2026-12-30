@@ -432,6 +432,10 @@ round rows are complementary.
   logged set is in the file only once it was saved; until then the file has the logged values.
 - RPE may carry a half point (`"7.5"`); the picker offers 1–10 in 0.5 increments. Stored as a
   string, and legacy prose values remain readable — parse as a float if at all, never an integer.
+- **A typed number may use a decimal comma** (`"62,5"`), exported as typed. A plain float parse
+  reads it as 62; `docs/architecture.md` has the rule the app uses.
+- The app saves a pain score only from 0 to 10, and `""` for anything else. Logs from older builds
+  can hold an impossible one (`"55"`), kept as stored: treat it as a typing mistake, not a reading.
 - `tracking.perSetLogging` is unconditionally `true`: it is not a switch, it is how every exercise
   is logged. `false` appears in older files and keeps its meaning there.
 
