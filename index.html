@@ -3331,6 +3331,7 @@ function renderAll(){renderHeader();renderMain();}
    how far through it you are. The date view states the date itself, so the context line
    only carries it in the focus logger. */
 function renderHeader(){
+  HEADER_ON=todayISO();
   if(!PROGRAM){
     $("#ctxLine").textContent="Training Tracker";
     $("#ctxLine").classList.remove("off");
@@ -3862,7 +3863,7 @@ function dateHead(s){
   claim.onclick=openClaimPicker;
   /* A scheduled date that has passed with nothing logged stays not-done — greyed and
      quiet, never red, never rolled forward. Only the wording of the action changes. */
-  const past=(daysBetween(todayISO(),STATE.date)||0)<0;
+  const isPast=()=>(daysBetween(todayISO(),STATE.date)||0)<0,past=isPast();
   if(st==="rest"){
     const next=nextScheduled(STATE.date);
     if(next)box.append(el("div",{className:"dh-status"},
@@ -3870,7 +3871,10 @@ function dateHead(s){
     quiet.append(claim);
   }else if(st==="start"){
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
-    go.onclick=()=>{startSession();setView("focus");};
+    go.onclick=()=>{
+      /* Midnight has turned this button into the other one: show that before acting on it. */
+      if(isPast()!==past){repaintDateHead();return;}
+      startSession();setView("focus");};
     action.append(go);
     quiet.append(claim);
   }else if(st==="resume"){
@@ -3898,6 +3902,24 @@ function dateHead(s){
   if(action.children.length)box.append(action);
   if(quiet.children.length)box.append(quiet);
   return box;
+}
+/* The head alone, so the check-in and the list below keep their fields and their scroll. */
+function repaintDateHead(){
+  const box=$("#main").querySelector(".datehead");if(!box)return;
+  const fresh=dateHead(getSession());
+  box.innerHTML="";
+  box.setAttribute("data-state",fresh.getAttribute("data-state"));
+  box.append(...Array.from(fresh.children));
+}
+/* The date the date view's header was last drawn on. */
+let HEADER_ON="";
+/* On a new date, a day with nothing stored stops calling itself today. It stays on its own
+   date, and a started session is not touched at all. */
+function refreshDatePage(){
+  const st=openState();
+  if(HEADER_ON===todayISO()||(st!=="start"&&st!=="rest"))return;
+  renderHeader();
+  repaintDateHead();
 }
 /* The end of the session belongs at the end of the list, which is where the athlete is
    standing when the work is done. */
@@ -4030,7 +4052,7 @@ function weekStrip(today){
 /* The date the hub or the calendar on screen was drawn for. */
 let DRAWN_ON="";
 /* Redraws whichever of the two is showing once the date has moved on, and says whether it
-   did. Never the date view: a session that runs past midnight keeps its own date. */
+   did. The date view keeps its own date — see refreshDatePage(). */
 function refreshToday(){
   if(DRAWN_ON===todayISO())return false;
   if(APP.route==="home")renderHome();
@@ -4038,6 +4060,7 @@ function refreshToday(){
   else return false;
   return true;
 }
+function refreshOnResume(){if(APP.route==="date")refreshDatePage();else refreshToday();}
 function renderHome(){
   const host=$("#homeBody");if(!host)return;
   host.innerHTML="";
@@ -5929,8 +5952,8 @@ $("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();else openAccoun
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
 /* All three, because an installed iPhone app can resume without a visibility change. */
-if(document.addEventListener)document.addEventListener("visibilitychange",refreshToday);
-if(window.addEventListener)["pageshow","focus"].forEach(type=>window.addEventListener(type,refreshToday));
+if(document.addEventListener)document.addEventListener("visibilitychange",refreshOnResume);
+if(window.addEventListener)["pageshow","focus"].forEach(type=>window.addEventListener(type,refreshOnResume));
 $("#ctxBtn").onclick=openClaimPicker;
 $("#sheetClose").onclick=sheetClose;
 $("#sheetBg").onclick=sheetClose;

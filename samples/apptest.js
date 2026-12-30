@@ -2393,6 +2393,47 @@ console.log("\na new calendar date redraws Home and Calendar, and nothing else")
   app.backFromDate();
   is(homeDate(), app.fmtDateLong(day2), "and leaving it shows today's Home");
 
+  /* A day opened but not started holds nothing yet, so it stops calling itself today. */
+  const main2 = stubFor("#main");
+  const head = () => main2.findAll(n => n.classList.contains("datehead"))[0];
+  const rel = () => head().findAll(n => n.classList.contains("dh-rel"))[0].text;
+  const openDay1 = () => { setup(); app.setView("list"); app.showRoute("home"); app.gotoDate(day1, "home"); };
+  for(const type of ["visibilitychange", "pageshow", "focus"]){
+    openDay1();
+    const drawn = head().children[0], rest = main2.children.slice();
+    resume(type);
+    assert(head().children[0] === drawn, `${type} on the same date redraws nothing on an unstarted day`);
+    app.todayISO = () => day2;
+    resume(type);
+    is(rel(), "Yesterday", `${type} on a new date: an unstarted day says Yesterday`);
+    assert(!!buttonOf(head(), /^Log it late$/) && !buttonOf(head(), /^Start session$/), "…and offers to log late");
+    is([app.STATE.date, app.STATE.day, sessions()], [day1, d1, []], "…on the date that was opened, writing nothing");
+    assert(main2.children.every((n, i) => n === rest[i]), "…with the check-in and exercises below untouched");
+  }
+  openDay1(); app.todayISO = () => day2;
+  buttonOf(head(), /^Start session$/).onclick();
+  is([sessions(), rel(), app.viewMode()], [[], "Yesterday", "list"],
+    "Start on an unstarted day drawn as today, tapped after midnight, says Yesterday and writes nothing");
+  buttonOf(head(), /^Log it late$/).onclick();
+  is(sessions(), [`tp_sess_v1::${day1}::${d1}`], "Log it late then logs to the date it names");
+  setup(); app.setView("list"); app.showRoute("home"); app.gotoDate(day2, "home"); app.todayISO = () => day2;
+  buttonOf(head(), /^Start session$/).onclick();
+  is(sessions(), [`tp_sess_v1::${day2}::${d2}`], "a day opened ahead of time starts at once when it arrives");
+
+  openDay1(); app.setView("focus");
+  const logged = main2.children[0];
+  setInputs(logged)[0].focus();
+  const field = ACTIVE_ELEMENT;
+  assert(!/not today/.test(stubFor("#ctxLine").textContent), "the logger's header is quiet on today");
+  app.todayISO = () => day2; resume("focus");
+  assert(/not today/.test(stubFor("#ctxLine").textContent), "and says not today after midnight, before anything is logged");
+  assert(main2.children[0] === logged && ACTIVE_ELEMENT === field, "without rebuilding the card or moving focus");
+
+  openDay1(); app.startSession(); app.renderMain();
+  const open = head().children[0];
+  app.todayISO = () => day2; resume("focus");
+  assert(head().children[0] === open, "a started session's page is not redrawn at all");
+
   app.PROGRAM = null; app.refreshSchedule(); app.invalidateSessionIndex();
   app.showRoute("calendar");
   const empty = page.children[0];
