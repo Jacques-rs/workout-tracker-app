@@ -18,10 +18,11 @@ must accept every version it has ever emitted**. What changed:
 Version detection is `meta.schema` / `schema`. Neither reader should infer version from the
 presence of a field.
 
-**No schema change since `tp-session-3`.** The app has since learned to read the prescription
+**One additive field since `tp-session-3`, and no new version:** `finishedAt`, optional, on the
+session side only. The app has also learned to read the prescription
 more closely — what the reps field measures, whether work is ordinary sets or a circuit, and
 which circuit format needs live round taps versus one final result — but every one of those is
-**inference from strings the generator already writes**. No field was added, removed or retyped on either side, and
+**inference from strings the generator already writes**, so
 `program-builder` needs no matching change. Where that inference changes how a value should be
 *read*, it is written down below: see `reps` and `logHint` in the programme table, and
 "Reading a logged `reps` value" on the session side.
@@ -49,7 +50,7 @@ Note the asymmetry between the two sides. A programme is hand-authored, so a fie
 genuinely absent. **A session file is machine-written and never omits a key** — the app merges
 every entry against a blank template at export, so on the session side "optional" means the
 *value* may be `""`, not that the key may be missing. That is why the review step never has to
-probe.
+probe. The one exception is `finishedAt`, where a missing key is itself the answer.
 
 `program-builder` enforces the input table via its own `scripts/validate_program.py`, which runs on the
 assembled programme before the file is written. **The app enforces almost none of it, on
@@ -88,7 +89,7 @@ strict. Do not move the strictness into the app.
 
 ## `tp-session-*` — required
 
-The app writes these **unconditionally** — no key is omitted because a value is empty or a
+Except `finishedAt`, the app writes these **unconditionally** — no key is omitted because a value is empty or a
 field was switched off. So "required for v3" here means *always present in a v3 file*, and a
 reader never has to probe.
 
@@ -99,6 +100,7 @@ reader never has to probe.
 | `athleteId` | slug | — | ✅ | ✅ | skill→app | From `meta.athleteId`, else slugged from `meta.athlete`. Names the `athlete/<slug>/logs/` folder. **Can be `""`** if the programme had neither. |
 | `programVersion` | number | — | — | ✅ | app | `meta.version` of the programme trained off. **`0`** = the programme predates versioning. |
 | `week`, `day`, `date` | number/string | ✅ | ✅ | ✅ | app | What was trained, and when. |
+| `finishedAt` | ISO string or `""` | — | — | optional | app | When the athlete tapped Finish. `""` = not finished. **Absent = not known**, never "not finished". See "`finishedAt`" below. |
 | `exportedAt` | ISO string | ✅ | ✅ | ✅ | app | |
 | `tracking` | object | — | ✅ | ✅ | app | Which optional fields this device collects. **Absent = treat as all-true.** |
 | `session` | object | ✅ | ✅ | ✅ | athlete | Check-in block. Always present, always with every key — merged from a blank template at export. |
@@ -124,7 +126,7 @@ it is *not collected*. Distinguishing those two is the whole reason `tracking` e
 programme side, `meta.weeks` and `exercises[].week`. Everything else is a string, including
 every prescription — never assume one parses numerically.
 
-**Keys never disappear.** Switching a field off in the Account screen's Tracked fields section flips a
+**A tracked field's key never disappears.** Switching a field off in the Account screen's Tracked fields section flips a
 `tracking` flag; the key stays and its value is `""`. That is what lets a reader tell *not logged* from
 *not tracked*, and it means the review step never probes for missing keys.
 
@@ -332,6 +334,7 @@ Filename pattern: `session-2026-07-27-day-1-mon-clean-skill-front-squat-knee-cap
   "week": 2,
   "day": "Day 1 (Mon) - Clean Skill + Front Squat + Knee Capacity",
   "date": "2026-07-27",
+  "finishedAt": "2026-07-27T17:41:52.310Z",
   "exportedAt": "2026-07-27T17:42:10.001Z",
   "tracking": {
     "painLabel": "Knee",
@@ -554,13 +557,26 @@ was to diff the log's denormalised `prescribed` values against the current `prog
 works, and is still the fallback for older logs, but is inference. Now it is a direct comparison
 against `meta.version`.
 
+### `finishedAt` — did they tap Finish
+
+| In the file | Meaning |
+|---|---|
+| an ISO time (UTC) | **Finished**, at that time. Exercises left `done: false` were left on purpose. |
+| `""` | **Not finished** when this copy left the phone: still training, walked out, or never tapped Finish. |
+| key absent | **Not known.** Every v1 and v2 file, v3 files from before the field, and any record that cannot say. Never read it as unfinished. |
+
+It is the finish, not the last edit: editing a finished session keeps the time. Reopening the day
+sets it back to `""`, and finishing again stamps the new time. It says nothing about how much was
+done — read `entries[].done` for that. A synced session gains the field the next time the athlete
+changes it; the app does not re-send old ones to fill it in.
+
 ### Consumer expectations (the review step)
 
 The coach reads every `athlete/<slug>/logs/*.json` logged since the programme's `meta.reviewedThrough` and compares logged load/reps/RPE against `prescribed`, checks `painDuring` and the morning pain field against the pain-monitoring rules, reads `readiness`/`sleep` for the autoregulation call, and then recommends the smallest effective adjustment. **Keep that in mind before dropping any field** — that is the reason this section exists.
 
 **Read `schema` first**, then `tracking`, then the entries. Everything a reader needs to do that
-is above: the two tables, "Per-set logging", "Circuit logging", "Morning pain" and
-"`programVersion`".
+is above: the two tables, "Per-set logging", "Circuit logging", "Morning pain",
+"`programVersion`" and "`finishedAt`".
 
 What to *do* with those facts — the order of the review, which deviations are findings, how an
 adjustment is sized and gated — belongs to the `review-workout-log` skill in `athlete/skills/`,

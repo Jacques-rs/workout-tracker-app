@@ -61,7 +61,8 @@ simply replaced, so a mis-import does not push the next start back.
 ## Why sessions are sealed
 
 Without a status, "complete" has to be inferred from a session's entries, which cannot distinguish
-"I finished" from "I did four of six and walked out" — a difference the coaching side cares about.
+"I finished" from "I did four of six and walked out" — a difference the coaching side cares about,
+so the finish travels with the session as `finishedAt`.
 
 Sealing is **local and works with the radio off**, deliberately not tied to sync or export: a
 dropped connection must not look like an unfinished workout. **An edit does not un-seal.**
