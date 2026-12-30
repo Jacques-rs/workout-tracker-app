@@ -179,10 +179,13 @@
         "Could not reach your account. What you log is saved on this device");
       else if (history.status !== "ready") bits.push("What you log is saved on this device");
       // "All" is a promise, so it is only made when nothing below contradicts it.
-      else if (!history.pending && !history.localOnly) bits.push("All training saved to your account");
+      else if (!history.pending && !history.removing && !history.localOnly) bits.push("All training saved to your account");
       if (history.pending) bits.push(offline
         ? `${workouts(history.pending)} will save to your account when you are back online`
         : `${workouts(history.pending)} still to save to your account`);
+      if (history.removing) bits.push(offline
+        ? `${workouts(history.removing)} will be removed from your account when you are back online`
+        : `${workouts(history.removing)} still to remove from your account`);
       if (history.conflicts) bits.push(`${history.conflicts} extra ${history.conflicts === 1 ? "version" : "versions"} kept in Your data`);
       if (history.localOnly) bits.push(`${workouts(history.localOnly)} saved on this device only`);
       return bits.join(" · ");

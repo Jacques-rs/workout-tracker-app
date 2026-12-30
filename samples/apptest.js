@@ -348,6 +348,8 @@ console.log("\ndevice-first session synchronization boundary");
   }};
   sandbox.TPPrograms = programStore; sandbox.window.TPPrograms = programStore;
   sandbox.TPSessions = sessionStore; sandbox.window.TPSessions = sessionStore;
+  app.startSession();
+  staged.length = 0;
   const session = app.getSession();
   session.session.overall = "Saved locally before cloud staging";
   app.saveSession(session);
@@ -1316,16 +1318,43 @@ console.log("\na phone that cannot save says so, and never claims a set was logg
   app.applyClaim(2, ex.day);
   is([app.STATE.week, entry(ex).draft.load], [1, "80"], "typed work with no stored copy does not lose its exercise to a week change");
   /* Two dates unsaved: the first save that works writes both. */
-  const first = app.sessionKey();
+  const first = app.earlyKey();
   app.openDate(app.addDays(app.todayISO(), 7)); app.applyClaim(1, ex.day); app.STATE.focus = 0;
   type(setInputs(logCardNode())[0], "70");
   full(false); type(setInputs(logCardNode())[0], "70.5");
   is([JSON.parse(store.get(first) || "{}").entries?.[ex.id].draft.load, warning()], ["80", false],
     "a save that works also writes what an earlier date could not");
   /* A copy changed or removed on the phone since then is not brought back. */
+  app.startSession();
   full(true); type(setInputs(logCardNode())[0], "71"); store.delete(app.sessionKey());
   is(Object.keys(app.getSession().entries).length, 0, "a session removed since the failed save stays removed");
   full(false); app.saveSession(app.getSession());
+
+  /* A first save that fails must not start the session. */
+  const today = app.todayISO(), held = () => app.sessionsOn(today).length;
+  ex = open(); type(setInputs(logCardNode())[0], "80");
+  const early = app.earlyKey();
+  full(true); actionBtn(logCardNode(), /^Log set 1/).onclick();
+  is([said(), app.sessionStored(), held(), app.openState()], ["Set 1 not logged", false, 0, "start"],
+    "a first set that did not save leaves the date not started");
+  is([setInputs(logCardNode())[0].value, warning()], ["80", true], "…with the load still in its box and the warning up");
+  full(false); type(setInputs(logCardNode())[0], "81");
+  is([store.has(app.sessionKey()), JSON.parse(store.get(early)).entries[ex.id].draft.load, warning()], [false, "81", false],
+    "once there is space, typing is kept but still starts nothing");
+  actionBtn(logCardNode(), /^Log set 1/).onclick();
+  is([onDisk(ex).sets.map(r => r.load), store.has(early), held()], [["81"], false, 1], "and Log then starts it, with the set stored once");
+
+  /* Typed, never stored, then started on a phone that is still full. */
+  ex = open(); full(true); type(setInputs(logCardNode())[0], "90"); app.startSession();
+  is([app.openState(), entry(ex).draft.load], ["resume", "90"], "Start on a full phone opens the session with what was typed");
+  full(false); app.saveSession(app.getSession());
+  is([onDisk(ex).draft.load, store.has(app.earlyKey()), warning()], ["90", false, false], "…and one record is stored once there is space");
+
+  /* Removing a session whose last change was never stored. */
+  full(true); type(setInputs(logCardNode())[0], "95"); app.removeSession();
+  is([app.sessionStored(), held(), warning()], [false, 0, false], "a removed session does not come back from what could not be saved");
+  full(false); app.openDate(today); app.saveSession(app.getSession());
+  is([held(), warning()], [0, false], "…nor on the next save");
 }
 
 console.log("\ncopied values look copied, and pain is never copied");
@@ -3134,6 +3163,223 @@ console.log("\nthe date view: one date, one action, and a claim picker");
   assert(!!buttonOf(head(), /Doing a different day\?/), "and the picker is still there");
   assert(!checkinCard(), "a rest day has no check-in to fill");
   assert(!foot(), "and nothing to finish");
+}
+
+console.log("\nonly Start, a logged set or a check-in answer starts a session");
+{
+  const today = app.todayISO();
+  const wd = app.weekdayOf(today);
+  const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
+  const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
+  const program = { meta: { schema: "tp-program-2", block: "Starting", athlete: "Sample",
+    athleteId: "sample", weeks: 2, days: [d1, d2] }, exercises: [] };
+  for(let w = 1; w <= 2; w++) for(const day of [d1, d2])
+    program.exercises.push({ id: `w${w}${day === d1 ? "d1" : "d2"}e1`, week: w, day,
+      name: day === d1 ? "Back squat" : "Strict press", sets: "2", reps: "5", load: "100",
+      rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" });
+  const fresh = () => {
+    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+    app.loadProgram(JSON.parse(JSON.stringify(program)));
+    app.setView("list");
+  };
+  const sessionKeys = () => [...store.keys()].filter(k => /^tp_(demo_)?sess_v1::/.test(k));
+  const reload = () => {
+    app.STATE = { week: 1, day: null, date: "not-a-date", focus: 0, setEdit: null };
+    app.invalidateSessionIndex();
+    app.adoptDate(today);
+  };
+  const headState = () => cards().find(c => c.classList.contains("datehead")).getAttribute("data-state");
+  const notStarted = what => {
+    is(sessionKeys(), [], `${what} stores no session`);
+    is([app.openState(), headState(), app.calendarMark(today), app.dateStateOf(today).kind],
+      ["start", "start", "scheduled", "start"], "…the date view, the calendar and Home agree on that");
+  };
+
+  const staged = [];
+  sandbox.TPPrograms = { getActiveIdentity: () => ({ id: "p", revision: 1, pending: false }) };
+  sandbox.TPSessions = { stage(key, id, payload){ staged.push(payload); } };
+  sandbox.window.TPPrograms = sandbox.TPPrograms; sandbox.window.TPSessions = sandbox.TPSessions;
+
+  fresh();
+  notStarted("opening a date");
+  type(setInputs(logCardNode())[0], "9");
+  app.setView("list");
+  notStarted("typing one character in a set");
+  is(staged.length, 0, "…nothing is sent to the account");
+  is(app.readPersonalSessions().length, 0, "…and nothing is there for a later upload to find");
+  is(app.lastLoggedFor(app.dayExercises()[0], app.addDays(today, 1)), null, "…nor for last time");
+  reload();
+  is(app.getSession().entries["w1d1e1"].draft.load, "9", "what was typed is still there after a reload");
+  assert(/typed, not logged/i.test(exCards()[0].text), "and shown as typed, not logged");
+  app.applyClaim(2, d1);
+  is(app.getSession().entries["w2d1e1"]?.draft.load, "9", "it follows a change of week");
+  is(sessionKeys(), [], "which still starts nothing");
+  app.applyClaim(1, d1);
+  const box = checkinCard();
+  const notes = box.findAll(n => n.tagName === "TEXTAREA")[0];
+  type(notes, "s");
+  notStarted("a character in the overall notes");
+
+  const started = what => {
+    is([sessionKeys().length, app.openState(), staged.length > 0], [1, "resume", true], what);
+    is([...store.keys()].filter(k => /early/.test(k)), [], "…and what was typed is in it, not beside it");
+  };
+  buttonOf(cards().find(c => c.classList.contains("datehead")), /^Start session$/).onclick();
+  started("tapping Start starts it");
+  is([app.getSession().entries["w1d1e1"].draft.load, app.getSession().session.overall], ["9", "s"],
+    "with everything typed before it");
+
+  fresh(); staged.length = 0;
+  const c = logCardNode();
+  type(setInputs(c)[0], "95"); type(setInputs(c)[1], "5");
+  is(sessionKeys(), [], "a typed set is not a started session");
+  actionBtn(c, /^Log set/).onclick();
+  started("logging a set starts it");
+
+  fresh(); staged.length = 0;
+  endExercise(logCardNode());
+  started("skipping an exercise is a tap that logs something, so it starts it too");
+
+  fresh(); staged.length = 0;
+  cards();
+  const answer = checkinCard().findAll(n => n.tagName === "INPUT")[0];
+  type(answer, "3");
+  started("answering the check-in starts it");
+  is(stubFor("#main").children.find(n => n.classList && n.classList.contains("datehead")).getAttribute("data-state"),
+    "resume", "the open page says so without being redrawn");
+  assert(stubFor("#main").children.some(n => n.classList && n.classList.contains("datefoot")),
+    "and gains its foot");
+
+  /* A new block that puts the same day on the same date starts from its own blank page. */
+  fresh();
+  type(setInputs(logCardNode())[0], "9");
+  app.setView("list");
+  const next = JSON.parse(JSON.stringify(program)); next.meta.block = "Another block";
+  app.loadProgram(next);
+  is(app.openState(), "start", "a replaced block's date is still not started");
+  is(Object.keys(app.getSession().entries), [], "and text typed for the old block is not shown under the new one");
+  app.loadProgram(JSON.parse(JSON.stringify(program)));
+  is(app.getSession().entries["w1d1e1"]?.draft.load, "9", "it waits for the block it was typed for");
+
+  /* A phone in use today: a stored session is a started one, whatever is or is not in it. */
+  fresh();
+  store.set(app.sessionKey(), JSON.stringify({ block: "Starting", athlete: "Sample", week: 1, day: d1,
+    date: today, session: { overall: "x" }, entries: {} }));
+  reload();
+  is(app.openState(), "resume", "a session stored by an earlier version counts as started");
+
+  /* The sample keeps its own, like everything else about it. */
+  fresh();
+  app.APP.source = "sample"; app.invalidateSessionIndex();
+  type(setInputs(logCardNode())[0], "9");
+  is([...store.keys()].filter(k => /early/.test(k)).map(k => /^tp_demo_/.test(k)), [true],
+    "the sample's typed text stays in the sample");
+  app.APP.source = "personal"; app.invalidateSessionIndex();
+  app.setView("list");
+  sandbox.TPPrograms = undefined; sandbox.window.TPPrograms = undefined;
+  sandbox.TPSessions = undefined; sandbox.window.TPSessions = undefined;
+}
+
+console.log("\nremoving a session");
+{
+  const today = app.todayISO();
+  const wd = app.weekdayOf(today);
+  const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
+  const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
+  const rows = [d1, d2].map((day, i) => ({ id: `w1d${i + 1}e1`, week: 1, day,
+    name: "Back squat", sets: "2", reps: "5", load: "100", rpe: "RPE 7", tempo: "", rest: "",
+    logHint: "", focus: "", progression: "" }));
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.loadProgram({ meta: { schema: "tp-program-2", block: "Removing", athlete: "Sample",
+    athleteId: "sample", weeks: 1, days: [d1, d2] }, exercises: rows });
+  app.setView("list");
+
+  const calls = [];
+  let saved = true, accepts = true;
+  sandbox.TPPrograms = { getActiveIdentity: () => ({ id: "p", revision: 1, pending: false }) };
+  sandbox.TPSessions = { stage(){}, isSaved: () => saved,
+    remove(key){ calls.push([key, store.has(key)]); return accepts; } };
+  sandbox.window.TPPrograms = sandbox.TPPrograms; sandbox.window.TPSessions = sandbox.TPSessions;
+
+  const page = () => stubFor("#main").children.filter(n => n.nodeType === 1);
+  const removeLink = () => { const f = cards().find(c => c.classList.contains("datefoot"));
+    return f && buttonOf(f, /^Remove session$/); };
+  const logSet = () => { const c = logCardNode(); type(setInputs(c)[0], "95"); type(setInputs(c)[1], "5");
+    actionBtn(c, /^Log set|^Log final/).onclick(); app.setView("list"); };
+  const copy = () => stubFor("#sheetCopy").text;
+
+  assert(!removeLink(), "a date with no session has nothing to remove");
+  logSet(); logSet();
+  const key = app.sessionKey(), before = store.get(key);
+  const last = cards()[cards().length - 1];
+  assert(last.classList.contains("datefoot"), "the foot is the end of the session");
+  is(last.findAll(n => n.tagName === "BUTTON").pop().text, "Remove session", "and removing is the last thing in it");
+  is(removeLink().className, "quietaction", "small, not a main button");
+
+  removeLink().onclick();
+  assert(copy().includes(app.fmtDateLong(today)) && /\b2 sets\b/.test(copy()),
+    `the question names the date and the number of sets (got ${JSON.stringify(copy())})`);
+  assert(/hidden copy/.test(copy()), "and says the account keeps a hidden copy");
+  is(store.get(key), before, "opening the question removes nothing");
+  sheetButton(/^Cancel$/).onclick();
+  is([store.get(key) === before, calls.length], [true, 0], "nor does cancelling it");
+
+  saved = false;
+  removeLink().onclick();
+  assert(/gone for good/.test(copy()) && !/hidden copy/.test(copy()),
+    "a session the account never had is said to be gone for good");
+  sheetButton(/^Cancel$/).onclick();
+  saved = true;
+
+  accepts = false;
+  removeLink().onclick(); sheetButton(/^Remove$/).onclick();
+  is(store.get(key), before, "a removal the phone cannot store leaves the session alone");
+  accepts = true; calls.length = 0;
+
+  /* A second session on the same date, which must be left as it is. */
+  app.applyClaim(1, d2); app.startSession(); logSet();
+  const otherKey = app.sessionKey(), other = store.get(otherKey);
+  app.applyClaim(1, d1);
+  store.set(app.earlyKey(), JSON.stringify({ week: 1, session: {}, entries: {} }));
+  removeLink().onclick(); sheetButton(/^Remove$/).onclick();
+  is(calls, [[key, true]], "the removal is noted for the account before the phone lets go of the session");
+  assert(!store.has(key), "it is gone from the phone");
+  assert(![...store.keys()].some(k => /early/.test(k)), "with anything typed beside it");
+  is(store.get(otherKey), other, "the other session on that date is untouched");
+  is([app.STATE.day, app.openState()], [d2, "resume"], "and is what the date now shows");
+  is(app.lastLoggedFor(app.PROGRAM.exercises[0], app.addDays(today, 1)).day, d2, "last time no longer finds it");
+
+  removeLink().onclick(); sheetButton(/^Remove$/).onclick();
+  is([app.STATE.day, app.STATE.week, app.openState()], [d1, 1, "start"],
+    "with none left the date goes back to what the programme says");
+  is(app.calendarMark(today), "scheduled", "on the calendar too");
+  is(app.lastLoggedFor(app.PROGRAM.exercises[0], app.addDays(today, 1)), null, "and last time is empty");
+  assert(!page().some(n => n.classList.contains("datefoot")), "nothing is left to remove");
+
+  /* Finished sessions can be removed too, and rounds are counted as rounds. */
+  logSet(); app.sealSession();
+  assert(!!removeLink(), "a finished session can be removed");
+  app.setView("focus");
+  assert(!cards().some(c => buttonOf(c, /Remove session/)), "Log does not offer it");
+  app.setView("list");
+
+  /* The account says another phone removed it. */
+  app.showRoute("date");
+  app.droppedElsewhere(app.sessionKey());
+  is([app.openState(), app.sessionsOn(today).length], ["start", 0],
+    "a session removed on another phone leaves this one while it is open");
+  assert(/another device/.test(stubFor("#toast").text), "and the page says why");
+  app.showRoute("home");
+  sandbox.TPPrograms = undefined; sandbox.window.TPPrograms = undefined;
+  sandbox.TPSessions = undefined; sandbox.window.TPSessions = undefined;
+
+  loadSynthetic([{ sets: "3 rounds", reps: "10 swings + 10 burpees" }]);
+  app.startSession();
+  const s = app.getSession(), e = app.entryFor(s, app.dayExercises()[0]);
+  app.circuitState(e, app.dayExercises()[0]);
+  e.sets.push({ set: 1, load: "", reps: "As prescribed", rpe: "", painDuring: "", note: "" });
+  is(app.loggedCount(s), "1 round", "a circuit counts rounds");
+  is(app.loggedCount({ entries: {} }), "no sets", "and an empty session says it has none");
 }
 
 console.log("\nexport records that the session left the phone");

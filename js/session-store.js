@@ -21,6 +21,9 @@
 
   const QUEUE_KEY = "tp_session_sync_v1";
   const PAGE_SIZE = 20;
+  /* A removal waits in the queue under this plus the row's id, so the session's own key is
+     free for a new session on the same date and day. */
+  const REMOVED_KEY = "removed::";
   const COLUMNS = "id,program_id,conflict_of,session_date,day,week,schema_version," +
     "program_version,payload,revision,created_at,updated_at,deleted_at";
   const RETRY_DELAYS = [2000, 10000, 30000, 60000];
@@ -75,12 +78,16 @@
           revision: Math.max(0, Math.floor(Number(item.revision) || 0)),
           generation: Math.max(1, Math.floor(Number(item.generation) || 1)),
           dirty: !!item.dirty,
+          /* Set when this item was split off a row it was an edit of — see insertItem(). */
+          editOf: text(item.editOf) || null,
+          removed: !!item.removed,
+          hiddenCopy: !!item.hiddenCopy,
           payload: validPayload(item.payload) ? item.payload : null,
           updatedAt: text(item.updatedAt),
           lastError: item.lastError && typeof item.lastError === "object"
             ? { message: text(item.lastError.message), permanent: !!item.lastError.permanent } : null
         };
-        if (items[key].dirty && !items[key].payload) delete items[key];
+        if (items[key].dirty && !items[key].payload && !items[key].removed) delete items[key];
       });
       return items;
     } catch (_) {
@@ -206,7 +213,7 @@
 
     function historyItems() {
       const items = new Map();
-      remoteRows.filter(row => !row.deletedAt).forEach(row => {
+      remoteRows.filter(row => !row.deletedAt && !queue[REMOVED_KEY + row.id]).forEach(row => {
         items.set(row.id, summaryFor(row.id, row.payload, {
           programId: row.programId,
           conflictOf: row.conflictOf,
@@ -248,12 +255,13 @@
 
     function publicState() {
       const items = historyItems();
-      const pending = Object.values(queue).filter(item => item.dirty).length;
+      const waiting = Object.values(queue).filter(item => item.dirty);
       return {
         status: state.status,
         error: state.error ? { ...state.error } : null,
         syncing: state.syncing,
-        pending,
+        pending: waiting.filter(item => !item.removed).length,
+        removing: waiting.filter(item => item.removed).length,
         conflicts: items.filter(item => item.syncState === "conflict").length,
         localOnly: items.filter(item => item.syncState === "local-only").length,
         lastSyncedAt: state.lastSyncedAt,
@@ -326,6 +334,7 @@
         programId,
         programReady: programReady || !!(sameProgram && previous.programReady),
         conflictOf: sameProgram ? previous.conflictOf : null,
+        editOf: sameProgram ? previous.editOf : null,
         revision: sameProgram ? previous.revision : 0,
         generation: (previous && previous.generation || 0) + 1,
         dirty: true,
@@ -374,10 +383,124 @@
       return normalizeRow(result.data);
     }
 
-    function forkConflict(localKey, canonicalId) {
+    /* The queue entry while it is still the session `item` was sent for. The athlete can
+       remove a session, and start another under the same key, while a request is out. */
+    function liveItem(localKey, item) {
       const current = queue[localKey];
+      return current && current.id === item.id ? current : null;
+    }
+
+    /* Does the account hold this session, if only an older version of it? */
+    function known(item) { return !!item && (item.revision > 0 || !!item.editOf); }
+
+    function fileRemoval(localKey, payload) {
+      const before = queue, item = queue[localKey];
+      /* Sent in the order filed, so the row is marked before a new session on the same date
+         and day goes up, which would otherwise look like a second version of it. */
+      queue = { ...before };
+      delete queue[localKey];
+      queue[REMOVED_KEY + item.id] = { ...item, removed: true, dirty: true, payload, lastError: null,
+        hiddenCopy: !item.revision && !!item.editOf };
+      if (persistQueue()) return true;
+      queue = before;
+      return false;
+    }
+
+    /* Called on the athlete's own confirmed tap. False means nothing was changed, and the
+       caller must keep the session. What the account never had is not kept for it either; the
+       removal still goes out, because a first upload can be stored without its reply arriving. */
+    function remove(localKey) {
+      localKey = text(localKey);
+      const item = queue[localKey];
+      if (item && !fileRemoval(localKey, known(item) ? item.payload : null)) return false;
+      localRows.delete(localKey);
+      emit();
+      if (item) scheduleDrain(750);
+      return true;
+    }
+
+    /* Is there an edit on this phone that never reached the queue (see scanLocal)? */
+    function unqueuedEdit(localKey, item) {
+      let sessions = [];
+      try { sessions = options.readLocalSessions ? options.readLocalSessions() : []; } catch (_) {}
+      const record = (Array.isArray(sessions) ? sessions : [])
+        .find(entry => entry && text(entry.key) === localKey);
+      return !!(record && record.session && text(record.session.editedAt) > item.updatedAt);
+    }
+
+    function dropLocal(localKey) {
+      localRows.delete(localKey);
+      emit();
+      try { if (options.onRemoved) options.onRemoved(localKey); } catch (_) {}
+    }
+
+    /* The account says this session was removed on another device. Removed stays removed: this
+       phone's unsent edit goes up as a hidden copy, and only once that is safely queued does
+       the phone let go of the session. */
+    function acceptRemoval(localKey, item) {
+      const current = liveItem(localKey, item);
+      if (!current) return;
+      if (unqueuedEdit(localKey, current) || !fileRemoval(localKey, current.payload)) {
+        current.lastError = { message: "", permanent: true };
+        persistQueue();
+        return;
+      }
+      dropLocal(localKey);
+    }
+
+    /* A copy with nothing unsent on it is never uploaded, so it has to ask. */
+    async function dropRemoved() {
+      const synced = () => Object.keys(queue).filter(key =>
+        !queue[key].removed && !queue[key].dirty && queue[key].revision > 0);
+      if (!synced().length) return;
+      const result = await client().from("session_logs").select("id")
+        .not("deleted_at", "is", null).order("updated_at", { ascending: false }).range(0, 999);
+      if (result.error) throw result.error;
+      const removed = new Set((Array.isArray(result.data) ? result.data : []).map(row => text(row.id)));
+      synced().forEach(localKey => {
+        if (!removed.has(queue[localKey].id) || unqueuedEdit(localKey, queue[localKey])) return;
+        delete queue[localKey];
+        persistQueue();
+        dropLocal(localKey);
+      });
+    }
+
+    /* Marks the account's row as removed, whatever revision it has reached, and keeps any edit
+       this phone had not sent: on the row itself if nothing newer is there, else as a hidden
+       copy beside it. The entry leaves the queue only when all of that is stored. */
+    async function sendRemoval(key, item) {
+      let row = await findById(item.id);
+      if (!row && item.hiddenCopy) {
+        const added = await client().from("session_logs")
+          .insert({ ...recordFor(item), deleted_at: new Date().toISOString() }).select(COLUMNS).single();
+        if (added.error) throw added.error;
+      } else if (row && !row.deletedAt) {
+        const change = item.payload && row.revision === item.revision ? recordFor(item) : {};
+        ["id", "program_id", "conflict_of"].forEach(name => { delete change[name]; });
+        change.deleted_at = new Date().toISOString();
+        const result = await client().from("session_logs").update(change)
+          .eq("id", item.id).eq("revision", row.revision).is("deleted_at", null)
+          .select(COLUMNS).maybeSingle();
+        if (result.error) throw result.error;
+        row = normalizeRow(result.data);
+        if (!row) return;
+      }
+      delete queue[key];
+      if (row && item.payload && !samePayload(row.payload, item.payload)) {
+        const id = uuid();
+        queue[REMOVED_KEY + id] = { ...item, id, conflictOf: row.conflictOf || row.id,
+          revision: 0, hiddenCopy: true, lastError: null };
+      }
+      remoteRows = remoteRows.filter(old => old.id !== item.id);
+      persistQueue();
+      state.lastSyncedAt = new Date().toISOString();
+    }
+
+    function forkConflict(localKey, item, canonicalId, editOf) {
+      const current = liveItem(localKey, item);
       if (!current) return;
       current.id = uuid();
+      current.editOf = text(editOf) || null;
       current.conflictOf = text(canonicalId) || current.conflictOf || null;
       current.revision = 0;
       current.dirty = true;
@@ -387,9 +510,10 @@
 
     async function insertItem(localKey, item) {
       const byId = await findById(item.id);
+      if (byId && byId.deletedAt) { acceptRemoval(localKey, item); return null; }
       if (byId) {
         if (samePayload(byId.payload, item.payload)) return byId;
-        const current = queue[localKey];
+        const current = liveItem(localKey, item);
         if (current) {
           current.revision = byId.revision;
           current.conflictOf = byId.conflictOf;
@@ -397,11 +521,17 @@
         }
         return null;
       }
+      /* An edit split off a session that has since been removed belongs to that session. A
+         conflict between two separately logged sessions does not, and is left alone. */
+      if (item.editOf) {
+        const edited = await findById(item.editOf);
+        if (edited && edited.deletedAt) { acceptRemoval(localKey, item); return null; }
+      }
       if (!item.conflictOf) {
         const canonical = await findCanonical(item);
         if (canonical) {
           if (samePayload(canonical.payload, item.payload)) return canonical;
-          forkConflict(localKey, canonical.conflictOf || canonical.id);
+          forkConflict(localKey, item, canonical.conflictOf || canonical.id);
           return null;
         }
       }
@@ -411,7 +541,7 @@
         if (text(result.error.code) === "23505") {
           const canonical = await findCanonical(item);
           if (canonical && samePayload(canonical.payload, item.payload)) return canonical;
-          if (canonical) { forkConflict(localKey, canonical.id); return null; }
+          if (canonical) { forkConflict(localKey, item, canonical.id); return null; }
           const retry = await findById(item.id);
           if (retry) return retry;
         }
@@ -433,13 +563,14 @@
       if (row) return row;
       const remote = await findById(item.id);
       if (!remote) {
-        const current = queue[localKey];
+        const current = liveItem(localKey, item);
         if (current) current.revision = 0;
         persistQueue();
         return null;
       }
+      if (remote.deletedAt) { acceptRemoval(localKey, item); return null; }
       if (samePayload(remote.payload, item.payload)) return remote;
-      forkConflict(localKey, remote.conflictOf || remote.id);
+      forkConflict(localKey, item, remote.conflictOf || remote.id, remote.id);
       return null;
     }
 
@@ -459,29 +590,36 @@
       const keys = Object.keys(queue);
       for (const localKey of keys) {
         const live = queue[localKey];
-        if (!live || !live.dirty || !validPayload(live.payload)) continue;
+        if (!live || !live.dirty || !(live.removed || validPayload(live.payload))) continue;
         if (live.lastError && live.lastError.permanent) continue;
         if (!live.programReady && programs && programs.isRemoteAvailable &&
             programs.isRemoteAvailable(live.programId)) live.programReady = true;
-        if (!live.revision && !live.programReady && programs && programs.isRemoteAvailable &&
+        if (!live.removed && !live.revision && !live.programReady && programs && programs.isRemoteAvailable &&
             !programs.isRemoteAvailable(live.programId)) continue;
         const generation = live.generation;
         const snapshot = clone(live);
+        let sent = snapshot;
         try {
+          if (snapshot.removed) {
+            await sendRemoval(localKey, snapshot);
+            retryIndex = 0;
+            continue;
+          }
           let row = snapshot.revision > 0
             ? await updateItem(localKey, snapshot) : await insertItem(localKey, snapshot);
           const changedIdentity = queue[localKey] &&
             (queue[localKey].id !== snapshot.id || queue[localKey].revision !== snapshot.revision ||
              queue[localKey].conflictOf !== snapshot.conflictOf);
-          if (!row && changedIdentity) {
-            const retry = clone(queue[localKey]);
+          if (!row && changedIdentity && !queue[REMOVED_KEY + snapshot.id]) {
+            const retry = sent = clone(queue[localKey]);
             row = retry.revision > 0
               ? await updateItem(localKey, retry) : await insertItem(localKey, retry);
           }
           if (!row) continue;
-          const current = queue[localKey];
+          const current = liveItem(localKey, sent);
           if (!current) continue;
           current.id = row.id;
+          current.editOf = null;
           current.programId = row.programId || current.programId;
           current.programReady = true;
           current.conflictOf = row.conflictOf;
@@ -496,10 +634,13 @@
           retryIndex = 0;
           state.lastSyncedAt = new Date().toISOString();
         } catch (error) {
-          const current = queue[localKey];
+          const current = liveItem(localKey, sent);
           const transient = isNetworkError(error);
           if (current) current.lastError = {
-            message: transient ? "Connection lost. This workout is saved on this device and will save to your account when you are back online."
+            message: snapshot.removed
+              ? transient ? "Connection lost. A removed workout will leave your account when you are back online."
+                : text(error && error.message) || "A removed workout could not be removed from your account."
+              : transient ? "Connection lost. This workout is saved on this device and will save to your account when you are back online."
               : text(error && error.message) || "This workout is saved on this device but could not be saved to your account.",
             permanent: !transient
           };
@@ -519,7 +660,7 @@
       drainRun = performDrain().finally(() => {
         drainRun = null;
         const runnable = Object.values(queue).some(item => item.dirty && !item.lastError &&
-          (item.revision > 0 || item.programReady || !programs || !programs.isRemoteAvailable ||
+          (item.removed || item.revision > 0 || item.programReady || !programs || !programs.isRemoteAvailable ||
            programs.isRemoteAvailable(item.programId)));
         if (runnable && authState().status === "authenticated") scheduleDrain(0);
       });
@@ -551,6 +692,7 @@
       scanLocal(true);
       await drain();
       try {
+        if (authState().status === "authenticated" && client()) await dropRemoved();
         return await fetchPage(true);
       } catch (error) {
         const offline = isNetworkError(error);
@@ -621,6 +763,8 @@
     return {
       init,
       stage,
+      remove,
+      isSaved(localKey) { return known(queue[text(localKey)]); },
       refresh,
       retry,
       loadMore,

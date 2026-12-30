@@ -1240,6 +1240,8 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
   /* The account half of the settings — see the settings section for the scope split. */
   acct:"tp_account_settings_v1",
   sessPrefix:"tp_sess_v1::", demoSessPrefix:"tp_demo_sess_v1::",
+  /* What is typed on a date before its session starts — see earlyKey(). */
+  early:"tp_early_v1::", demoEarly:"tp_demo_early_v1::",
   sess:(d,day)=>`tp_sess_v1::${d}::${day}`,
   demoSess:(d,day)=>`tp_demo_sess_v1::${d}::${day}` };
 /* `date` is the primary axis and always starts at TODAY — the app never opens another date,
@@ -2656,7 +2658,8 @@ function recoverBlocks(){
 
      noprogram  nothing imported
      rest       nothing scheduled and nothing stored — notes only
-     start      scheduled, nothing stored yet (worded "Log it late" once it has passed)
+     start      scheduled and not started (worded "Log it late" once it has passed); text
+                typed so far is kept, but is not a session
      resume     an open session exists on this date
      review     a sealed session exists — viewable, and editable
 
@@ -2851,8 +2854,9 @@ function applyClaim(week,day,removeStuck){
   STATE.day=txt(day)||null;
   const stored=sessionsOn(STATE.date).find(r=>r.day===STATE.day);
   if(stored&&stored.block)STATE.block=stored.block;
-  if(stored&&stored.week!==to){
-    const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,stored.week,to);
+  const from=stored?stored.week:earlyWeek();
+  if(from&&from!==to){
+    const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,from,to);
     if(plan.stuck.length&&!removeStuck){
       Object.assign(STATE,before);
       confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true));
@@ -2864,7 +2868,7 @@ function applyClaim(week,day,removeStuck){
     /* saveSession() stamps week/day/date from STATE, which is exactly the claim. */
     if(!saveSession(s)){
       undo();Object.assign(STATE,before);updateProgress();
-      toast(`Week not changed. Still Week ${stored.week}`);
+      toast(`Week not changed. Still Week ${from}`);
       return;
     }
   }
@@ -2875,12 +2879,13 @@ function applyClaim(week,day,removeStuck){
   renderMain();resetViewScroll();
 }
 /* Starting a session writes it, and that write is what makes the date a claim: from here
-   on the stored record, not the schedule, decides what this date is. */
+   on the stored record, not the schedule, decides what this date is. Logging a set or
+   answering the check-in starts it too, through sessionBegun(). */
 function startSession(){
   if(!PROGRAM||!txt(STATE.day))return null;
   const s=getSession();
   s.status="open";s.sealedAt="";
-  saveSession(s);
+  saveSession(s,{start:true});
   return s;
 }
 /* ---------- sealing ----------
@@ -2915,6 +2920,50 @@ function markExported(){
   const s=getSession();
   saveSession(s,{exported:true});
   return s;
+}
+/* ---------- removing a session ----------
+   The account is told first: the removal has to be stored before the session leaves the
+   phone, or a crash in between would upload it again as a new one. */
+function loggedCount(s){
+  let sets=0,rounds=0;
+  Object.keys(s.entries).forEach(id=>{const e=s.entries[id],n=(e.sets||[]).length;
+    if(e.circuit)rounds+=n||(e.done?parseInt(e.circuit.rounds,10)||0:0);else sets+=n;});
+  const words=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
+  return [sets||!rounds?(sets?words(sets,"set"):"no sets"):"",rounds?words(rounds,"round"):""]
+    .filter(Boolean).join(" and ");
+}
+function forgetSession(key){localStorage.removeItem(key);delete UNSAVED[key];paintUnsaved();invalidateSessionIndex();}
+function syncedSessions(){return APP.source==="personal"&&window.TPSessions&&TPSessions.remove?TPSessions:null;}
+function removeSession(){
+  const key=sessionKey(),account=syncedSessions();
+  if(account&&!account.remove(key)){
+    toast("Could not remove it. Free up space on this device, then try again.");return;
+  }
+  forgetSession(earlyKey());forgetSession(key);
+  openDate(STATE.date);
+  toast("Session removed");
+}
+function confirmRemoveSession(){
+  const s=getSession(),account=syncedSessions(),body=el("div"),row=el("div",{className:"sheet-actions"});
+  const cancel=el("button",{className:"primary"},"Cancel");cancel.onclick=sheetClose;
+  const go=el("button",{className:"ghost danger armed"},"Remove");
+  go.onclick=()=>{sheetClose();removeSession();};
+  row.append(go,cancel);body.append(row);
+  sheetOpen("Remove this session?",
+    `${fmtDateLong(STATE.date)} · ${dayTheme(STATE.day,STATE.date)} · ${loggedCount(s)} logged. Everything in it goes, notes and check-in included. `+
+    (account&&account.isSaved(sessionKey())
+      ?"Your account keeps a hidden copy, which only “Save a copy of everything” includes."
+      :"It was never saved to your account, so it will be gone for good."),
+    body);
+}
+/* The account says this session was removed on another device. An open page or sheet still
+   holds the record and would write it back on the next tap, so both are redrawn. */
+function droppedElsewhere(key){
+  const open=APP.route==="date"&&key===sessionKey();
+  forgetSession(key);
+  if(open){sheetClose();setView("list");openDate(STATE.date);toast("This session was removed on another device");}
+  else if(APP.route==="home")renderHome();
+  else if(APP.route==="calendar")renderCalendar();
 }
 
 function loadProgram(obj){
@@ -3021,7 +3070,8 @@ async function boot(){
   }
   if(window.TPSessions)TPSessions.init({
     readLocalSessions:readPersonalSessions,
-    buildPayload:(session,program)=>buildSessionPayload(session,program)
+    buildPayload:(session,program)=>buildSessionPayload(session,program),
+    onRemoved:droppedElsewhere
   });
   if(window.TPProfileUI)TPProfileUI.init({
     getCachedProgram:cachedProgram,
@@ -3361,6 +3411,28 @@ function sessionKey(){
   if(!txt(STATE.day))return "";
   return APP.source==="sample"?LS.demoSess(STATE.date,STATE.day):LS.sess(STATE.date,STATE.day);
 }
+/* What is typed before a session starts is kept under a key of its own, so nothing that reads
+   sessions — the calendar, "last time", the account, a saved copy — can mistake it for one.
+   A record under sessionKey() is always a started session. The block is in the key because
+   exercise ids repeat across blocks, and a new block can put its own day on the same date. */
+function earlyKey(){
+  if(!txt(STATE.day))return "";
+  return (APP.source==="sample"?LS.demoEarly:LS.early)+STATE.date+"::"+STATE.day+"::"+txt(STATE.block);
+}
+/* The week that text was typed against, or 0 with none. */
+function earlyWeek(){
+  try{
+    const v=sessionStored()?null:JSON.parse(sessionRaw(earlyKey())||"null");
+    return v?Math.max(1,Math.floor(Number(v.week)||1)):0;
+  }catch(e){return 0;}
+}
+/* Does this record hold something that starts a session by itself: a logged set, a finished or
+   skipped exercise, a check-in answer? Text still being typed does not, overall notes included. */
+const CHECKIN_ANSWERS=Object.keys(BLANK_SESSION).filter(k=>k!=="overall");
+function sessionBegun(s){
+  return sealed(s)||CHECKIN_ANSWERS.some(k=>txt(s.session[k]))||
+    Object.keys(s.entries).some(id=>s.entries[id].done||s.entries[id].sets.length>0);
+}
 /* ---------- when the phone cannot save ----------
    What a failed write could not store is held here, by session key, and read in place of
    the phone's copy, so paging or changing date never loses what was typed. `base` is the
@@ -3383,14 +3455,15 @@ function storeSession(key,raw){
   /* The index is a cache over the sibling session keys. Anything that writes a session
      must drop it, or the calendar and "last time" would go stale mid-block. */
   invalidateSessionIndex();
-  $("#saveWarn").hidden=!Object.keys(UNSAVED).length;
+  paintUnsaved();
   return saved;
 }
+function paintUnsaved(){$("#saveWarn").hidden=!Object.keys(UNSAVED).length;}
 /* Take one before changing a session in a way that says "logged", "finished" or "moved";
    call it if saveSession() then returns false. Entries keep their identity because the open
    editor holds them, but their contents are new, so the caller must redraw. */
 function undoPoint(s){
-  const key=sessionKey(),raw=JSON.stringify(s);
+  const at=sessionKey(),key=sessionStored()?at:earlyKey(),raw=JSON.stringify(s);
   return ()=>{
     const was=JSON.parse(raw);
     Object.keys(was.entries).forEach(id=>{
@@ -3399,12 +3472,13 @@ function undoPoint(s){
       was.entries[id]=Object.assign(e,was.entries[id]);
     });
     Object.keys(s).forEach(k=>delete s[k]);Object.assign(s,was);
-    if(UNSAVED[key])UNSAVED[key].raw=raw;
+    /* A set that failed to save must not leave its session started. */
+    if(UNSAVED[at]||UNSAVED[key]){delete UNSAVED[at];UNSAVED[key]={base:localStorage.getItem(key),raw};}
     invalidateSessionIndex();updateProgress(s);
   };
 }
 function getSession(){
-  const raw=sessionRaw(sessionKey());
+  const key=sessionStored()?sessionKey():earlyKey(),raw=sessionRaw(key);
   let s=null;
   if(raw){
     try{
@@ -3427,7 +3501,7 @@ function getSession(){
     if(normalizeEntry(e,stored))changed=true;
     s.entries[id]=e;
   });
-  if(changed&&sessionKey()){try{localStorage.setItem(sessionKey(),JSON.stringify(s));}catch(e){}}
+  if(changed&&key){try{localStorage.setItem(key,JSON.stringify(s));}catch(e){}}
   return s;
 }
 /* Returns whether the phone stored it. Anything that announces a result must check. */
@@ -3445,11 +3519,15 @@ function saveSession(s,opts){
   if(opts&&opts.exported)s.exportedAt=s.editedAt;
   /* localStorage can throw (quota, private mode) — never let a keystroke's autosave
      take the rest of the app down with it. */
-  const saved=storeSession(sessionKey(),JSON.stringify(s));
+  const stored=sessionStored(),started=stored||!!(opts&&opts.start)||sessionBegun(s);
+  /* From here the session holds what was typed early, whether or not the phone stores it. */
+  if(started)delete UNSAVED[earlyKey()];
+  const saved=storeSession(started?sessionKey():earlyKey(),JSON.stringify(s));
+  if(saved&&started)localStorage.removeItem(earlyKey());
   /* The remote path begins only after the device write succeeds. stage() is synchronous:
      it snapshots the contract into a durable queue and schedules network work elsewhere,
      so a keystroke never waits for Supabase. Demo sessions never cross this boundary. */
-  if(saved&&APP.source==="personal"&&PROGRAM&&window.TPSessions&&window.TPPrograms){
+  if(saved&&started&&APP.source==="personal"&&PROGRAM&&window.TPSessions&&window.TPPrograms){
     /* An earlier block's session belongs to that block's library row, not the active
        one. Unresolvable offline is fine: the queue backfill resolves it the same way. */
     const prog=dateProgram();
@@ -3463,6 +3541,7 @@ function saveSession(s,opts){
     }
   }
   updateProgress(s);
+  if(started&&!stored)repaintStarted();
   return saved;
 }
 
@@ -4380,7 +4459,20 @@ function dateFoot(s){
     save.onclick=exportSession;
     box.append(el("div",{className:"df-quiet"},save));
   }
+  const remove=el("button",{className:"quietaction"},"Remove session");
+  remove.onclick=confirmRemoveSession;
+  box.append(el("div",{className:"df-quiet"},remove));
   return box;
+}
+/* A check-in answer starts the session from the middle of the page, so what surrounds the
+   check-in is brought up to date without rebuilding the field being typed into. */
+function repaintStarted(){
+  const m=$("#main");
+  if(!m.querySelector(".datehead"))return;
+  repaintDateHead();
+  const list=m.querySelector(".datelist"),fresh=list&&sessionList();
+  if(fresh){list.innerHTML="";list.append(...Array.from(fresh.children));}
+  if(!m.querySelector(".datefoot"))m.append(dateFoot(getSession()));
 }
 
 /* ---------- the hub ----------
