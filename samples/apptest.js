@@ -2301,6 +2301,106 @@ console.log("\nthe calendar: every date resolves to exactly one state");
   is(app.APP.route, "calendar", "so back returns to the calendar rather than the hub");
 }
 
+console.log("\na new calendar date redraws Home and Calendar, and nothing else");
+{
+  const realToday = app.todayISO;
+  const day1 = realToday(), day2 = app.addDays(day1, 1);
+  const wd = app.weekdayOf(day1);
+  const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
+  const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
+  const setup = () => {
+    app.todayISO = () => day1;
+    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+    app.loadProgram({ meta: { schema: "tp-program-2", block: "Midnight", athlete: "Sample",
+      athleteId: "sample", weeks: 2, days: [d1, d2] },
+      exercises: [1, 2].flatMap(week => [d1, d2].map(day => ({ id: `w${week}${day === d1 ? "d1" : "d2"}e1`,
+        week, day, name: day === d1 ? "Back squat" : "Strict press", sets: "3", reps: "5",
+        load: "100", rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" }))) });
+  };
+  const resume = type => {
+    const hits = LISTENERS.filter(([t]) => t === type);
+    hits.forEach(([, fn]) => fn({ type }));
+    return hits.length;
+  };
+  const home = stubFor("#homeBody"), page = stubFor("#pageBody");
+  const start = () => home.findAll(n => n.tagName === "BUTTON").find(b => /^Start session$/.test(b.text));
+  const cells = host => host.findAll(n => n.classList.contains("cal-cell"));
+  const marked = host => cells(host).filter(n => n.getAttribute("data-today") === "true")
+    .map(n => n.getAttribute("aria-label").split(" — ")[0]);
+  const homeDate = () => home.findAll(n => n.classList.contains("ht-date"))[0].text;
+  const sessions = () => [...store.keys()].filter(k => k.startsWith("tp_sess_v1::"));
+
+  /* An installed app may come back with any one of these and not the others. */
+  for(const type of ["visibilitychange", "pageshow", "focus"]){
+    setup(); app.showRoute("home");
+    const drawn = home.children[0];
+    assert(resume(type) > 0, `the app listens for ${type}`);
+    assert(home.children[0] === drawn, `${type} on the same date redraws nothing on Home`);
+    app.todayISO = () => day2;
+    resume(type);
+    is(homeDate(), app.fmtDateLong(day2), `${type} on a new date moves Home's Today to it`);
+    is(marked(home), [app.fmtDate(day2)], "…and the week strip's today");
+    assert(/Press day/.test(home.text), "…and the session offered");
+    start().onclick();
+    is([app.APP.route, app.STATE.date, app.STATE.day], ["date", day2, d2], "…and what Start opens");
+  }
+
+  setup(); app.showRoute("calendar");
+  const grid = page.children[0];
+  resume("visibilitychange");
+  assert(page.children[0] === grid, "the calendar is left alone on the same date");
+  app.todayISO = () => day2;
+  resume("visibilitychange");
+  is(marked(page), [app.fmtDate(day2)], "and marks the new today after midnight");
+
+  /* Midnight with Home on screen, so no resume event has run. */
+  setup(); app.showRoute("home");
+  app.todayISO = () => day2;
+  start().onclick();
+  is(app.APP.route, "home", "Start on yesterday's Home does not open the old date");
+  is(homeDate(), app.fmtDateLong(day2), "it redraws Home for today instead");
+  is(sessions(), [], "and writes nothing");
+  start().onclick();
+  is([app.APP.route, app.STATE.date], ["date", day2], "so the next tap starts today");
+  setup(); app.showRoute("calendar");
+  app.todayISO = () => day2;
+  cells(page).find(n => n.getAttribute("data-today") === "true").onclick();
+  is([app.APP.route, marked(page)], ["calendar", [app.fmtDate(day2)]],
+    "the calendar's old today cell redraws the same way");
+  setup(); app.showRoute("calendar");
+  app.todayISO = () => day2;
+  const other = app.addDays(day1, 7);
+  cells(page).find(n => n.getAttribute("aria-label").startsWith(app.fmtDate(other) + " ")).onclick();
+  is([app.APP.route, app.STATE.date], ["date", other], "a cell picked by its own date still opens at once");
+
+  /* Training past midnight: nothing under the athlete's hands moves. */
+  setup(); app.gotoDate(day1, "home"); app.startSession();
+  const card = logCardNode(), inputs = setInputs(card);
+  type(inputs[0], "97.5");
+  inputs[1].focus();
+  const before = JSON.stringify(app.STATE), main = stubFor("#main").children.slice();
+  app.todayISO = () => day2;
+  ["visibilitychange", "pageshow", "focus"].forEach(resume);
+  is(app.APP.route, "date", "an open session stays open past midnight");
+  is(JSON.stringify(app.STATE), before, "on the same date and exercise");
+  assert(stubFor("#main").children.every((n, i) => n === main[i]) && setInputs(card)[1] === inputs[1],
+    "with nothing rebuilt under the input");
+  assert(ACTIVE_ELEMENT === inputs[1], "and the field still focused");
+  type(inputs[1], "5");
+  actionBtn(card, /^Log set/).onclick();
+  is(sessions(), [`tp_sess_v1::${day1}::${d1}`], "the next set is logged to the date it was started on");
+  is(app.getSession().entries.w1d1e1.sets.map(x => x.load), ["97.5"], "in the same session");
+  app.backFromDate();
+  is(homeDate(), app.fmtDateLong(day2), "and leaving it shows today's Home");
+
+  app.PROGRAM = null; app.refreshSchedule(); app.invalidateSessionIndex();
+  app.showRoute("calendar");
+  const empty = page.children[0];
+  resume("focus");
+  assert(page.children[0] === empty, "a calendar with no programme is not redrawn on every resume");
+  app.todayISO = realToday;
+}
+
 console.log("\nrouting: one place decides which surface is visible");
 {
   const seen = {};
