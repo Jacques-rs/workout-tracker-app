@@ -645,13 +645,14 @@ console.log("\nlogging one set at a time — the commit flow");
   is(stored().done, true, "the final planned set completes the exercise");
   is(app.STATE.focus, originalIndex+1, "the final planned set advances to the next exercise");
 
-  /* The recovery action reads the latest session rather than its pre-navigation copy:
-     tapping it after starting the next exercise must never autosave that new work away. */
+  /* The toast lands over the next exercise, so a button on it would act on the wrong one. */
+  assert(/Exercise complete/.test(stubFor("#toast").text), "completion says so");
+  is(stubFor("#toast").findAll(n => n.tagName === "BUTTON").length, 0, "…with nothing to tap over the next exercise");
   const nextEx=app.dayExercises()[originalIndex+1],nextCard=card();
   type(setInputs(nextCard)[0],"keep me");
-  const addFromToast=buttonOf(stubFor("#toast"),/Add set/);assert(!!addFromToast,"completion offers a quiet Add set recovery action");
-  addFromToast.onclick();
-  is(app.getSession().entries[nextEx.id].draft.load,"keep me","Add set preserves anything already typed on the next exercise");
+  app.goFocus(originalIndex);
+  actionBtn(card(),/^Add a set$/).onclick();
+  is(app.getSession().entries[nextEx.id].draft.load,"keep me","Add a set, on the exercise itself, leaves the next one's typing alone");
 
   /* Every new draft seeds forward from the set just committed — that is the whole
      point, so logging another set past the prescribed count costs one tap, not four. */
@@ -674,9 +675,9 @@ console.log("\nlogging one set at a time — the commit flow");
   assert(!/Set \d+ of/.test(C3.text), "…and no 'Set N+1 of N+1' label");
   is(chipsOf(C3).length, logged, "…and no chip beyond the logged sets");
   assert(/All \d+ planned sets logged/.test(C3.text), "…it says the plan is complete instead");
-  actionBtn(C3, /Add another set/).onclick();
+  actionBtn(C3, /^Add a set$/).onclick();
   C3 = card();
-  is(setInputs(C3).length > 0, true, "Add another set opens a draft");
+  is(setInputs(C3).length > 0, true, "Add a set opens a draft");
   assert(/Log final set/.test(actionBtn(C3, /Log final set/).text), "…for exactly one set more than logged");
 
   /* Committing an entirely empty draft must be a no-op, not a phantom set. The only way
@@ -1287,7 +1288,7 @@ console.log("\nclear early stopping and reopening");
   const reopen = actionBtn(logCardNode(), /Reopen exercise/);
   assert(!!reopen, "a completed exercise can be reopened");
   reopen.onclick();
-  is(entry().done, false, "reopening clears done");
+  assert(!!actionBtn(logCardNode(), /Log set 2/), "reopening brings the editor back");
   is(entry().sets.length, 1, "…and does not touch what was already logged");
 
   /* A warm-up with zero sets can still be finished. */
@@ -1300,6 +1301,219 @@ console.log("\nclear early stopping and reopening");
   endExercise(wCard);
   is(app.getSession().entries[warm.id].done, true, "and it skips with an empty sets[]");
   is(app.getSession().entries[warm.id].sets.length, 0, "…exactly zero, not a fabricated set");
+}
+
+console.log("\nadding a set, and taking it back");
+{
+  const entry = ex => app.getSession().entries[ex.id] || app.blankEntry();
+  const removeBtn = () => buttonOf(logCardNode(), /^Remove$/);
+  const removes = () => removeBtn().getAttribute("aria-label");
+  const states = () => chipsOf(logCardNode()).map(c => c.getAttribute("data-state"));
+  const del = (i, re) => { chipsOf(logCardNode())[i].onclick();
+    const b = actionBtn(logCardNode(), re || /Delete set/); b.onclick(); b.onclick(); };
+  /* `sets` prescribed, `logged` of them logged, in the first of two exercises. */
+  const setup = (sets, logged) => {
+    const [ex] = loadSynthetic([{ name: "Row", sets, reps: "8" }, { name: "Press", sets: "3", reps: "8" }]);
+    app.STATE.focus = 0; app.STATE.setEdit = null;
+    if(logged)type(setInputs(logCardNode())[0], "50");
+    for(let i = 0; i < logged; i++)actionBtn(logCardNode(), /^Log /).onclick();
+    app.goFocus(0);
+    return ex;
+  };
+
+  /* Mid-exercise: on the exercise, one tap each way. */
+  let ex = setup("3", 1);
+  assert(!removeBtn(), "a set the programme asked for has no Remove beside it");
+  buttonOf(logCardNode(), /^Add a set$/).onclick();
+  is([app.targetSets(ex, entry(ex)), states().length], [4, 4], "Add a set adds one to the plan");
+  is(removes(), "Remove set 4", "…and Remove appears, naming the extra set");
+  assert(chipsOf(logCardNode()).slice(1).every(c => c.tagName === "SPAN" && !c.onclick), "…while upcoming chips stay inert");
+  removeBtn().onclick();
+  is([app.targetSets(ex, entry(ex)), states().length, entry(ex).setTarget], [3, 3, null], "Remove puts the plan back as it was");
+  assert(!removeBtn(), "…and goes no further than the programme");
+  buttonOf(logCardNode(), /^Add a set$/).onclick(); buttonOf(logCardNode(), /^Add a set$/).onclick();
+  removeBtn().onclick();
+  is(removes(), "Remove set 4", "two extras come off one at a time");
+  const capped = entry(ex); capped.setTarget = 12;
+  const cs = app.getSession(); cs.entries[ex.id] = capped; app.saveSession(cs);
+  assert(buttonOf(logCardNode(), /^Add a set$/).hidden, "there is no Add at the twelve-set limit");
+
+  /* A typed set is not thrown away by one tap. */
+  ex = setup("2", 2);
+  actionBtn(logCardNode(), /^Add a set$/).onclick();
+  type(setInputs(logCardNode())[0], "55");
+  app.renderMain();
+  const C = logCardNode(), rm = buttonOf(C, /^Remove$/);
+  rm.onclick();
+  is([entry(ex).draft.load, app.targetSets(ex, entry(ex))], ["55", 3], "one tap on Remove keeps a set that has been typed");
+  assert(/Tap again/.test(rm.text), "…and says it needs another");
+  rm.onclick();
+  is([app.targetSets(ex, entry(ex)), entry(ex).sets.length, app.draftDirty(entry(ex))], [2, 2, false],
+     "the second tap removes the extra set and what was typed in it");
+  is(entry(ex).done, true, "…which leaves the finished exercise finished");
+
+  /* Deleting a logged set gives its slot back. */
+  ex = setup("3", 3);
+  actionBtn(logCardNode(), /^Add a set$/).onclick();
+  actionBtn(logCardNode(), /Log final set/).onclick(); app.goFocus(0);
+  is([entry(ex).sets.length, entry(ex).done], [4, true], "an extra set can be logged");
+  actionBtn(logCardNode(), /Reopen exercise/).onclick();
+  del(3);
+  is([entry(ex).sets.length, app.targetSets(ex, entry(ex))], [3, 3], "deleting it shrinks the plan with it");
+  is(states(), ["done", "done", "done"], "…leaving no empty planned set behind");
+  del(2);
+  is([entry(ex).sets.length, app.targetSets(ex, entry(ex))], [2, 3], "the plan never drops below the programme's own sets");
+  ex = setup("4", 1);
+  const low = app.getSession(); low.entries[ex.id].setTarget = 2; app.saveSession(low);
+  del(0);
+  is(app.targetSets(ex, entry(ex)), 2, "…and deleting never raises a plan the athlete made shorter");
+  ex = setup("3", 3);
+  const over = app.getSession(); over.entries[ex.id].done = false; over.entries[ex.id].setTarget = 4;
+  over.entries[ex.id].sets.push({ ...over.entries[ex.id].sets[0], set: 4 }, { ...over.entries[ex.id].sets[0], set: 5 });
+  app.saveSession(over);
+  del(4);
+  is([entry(ex).sets.length, app.targetSets(ex, entry(ex))], [4, 4], "sets logged past the plan do not shrink it early");
+
+  /* Rounds. */
+  const rounds = mode => {
+    const [c] = loadSynthetic([{ name: "Circuit", sets: "2 rounds", reps: "10 swings" }]);
+    app.STATE.focus = 0; app.STATE.setEdit = null;
+    if(mode){ buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Round details/).onclick(); }
+    return c;
+  };
+  const roundBtn = () => buttonOf(logCardNode(), /^Complete (round|final)|^Log (round|final)/);
+  for(const mode of ["", "details"]){
+    const say = m => `${mode || "quick"} rounds: ${m}`;
+    ex = rounds(mode);
+    roundBtn().onclick();
+    assert(!removeBtn(), say("no Remove beside the programme's own"));
+    buttonOf(logCardNode(), /^Add a round$/).onclick();
+    is([app.targetSets(ex, entry(ex)), removes()], [3, "Remove round 3"], say("one can be added"));
+    is(app.statusLine(ex, entry(ex)), "1 of 3 rounds completed", say("Overview counts it"));
+    removeBtn().onclick();
+    is([app.targetSets(ex, entry(ex)), states().length], [2, 2], say("…and taken back"));
+    roundBtn().onclick();
+    is(stubFor("#sheetTitle").text, "Finish circuit", say("the last planned one still opens the finish sheet"));
+    sheetButton(/Save & next/).onclick();
+    is(entry(ex).done, true, say("finished"));
+    buttonOf(logCardNode(), /^Add a round$/).onclick();
+    is([entry(ex).done, states()], [false, ["done", "done", "current"]], say("one can be added to a finished circuit"));
+    removeBtn().onclick();
+    is(entry(ex).done, true, say("…and taking it back leaves the circuit finished"));
+  }
+  buttonOf(logCardNode(), /^Add a round$/).onclick();
+  roundBtn().onclick(); app.sheetClose();
+  is(entry(ex).sets.length, 3, "an extra round can be logged");
+  del(2, /Delete round/);
+  is([entry(ex).sets.length, app.targetSets(ex, entry(ex)), states()], [2, 2, ["done", "done"]],
+     "deleting it shrinks the plan and leaves no empty round");
+}
+
+console.log("\na finished exercise stays finished until something in it changes");
+{
+  const entry = ex => app.getSession().entries[ex.id];
+  const finished = () => {
+    const [ex] = loadSynthetic([{ name: "Row", sets: "2", reps: "8" }, { name: "Press", sets: "3", reps: "8" }]);
+    app.STATE.focus = 0; app.STATE.setEdit = null;
+    type(setInputs(logCardNode())[0], "50");
+    actionBtn(logCardNode(), /Log set 1/).onclick(); actionBtn(logCardNode(), /Log final set/).onclick();
+    app.goFocus(0);
+    return ex;
+  };
+  const reopen = () => actionBtn(logCardNode(), /Reopen/).onclick();
+
+  let ex = finished();
+  const stamp = app.getSession().editedAt;
+  reopen();
+  assert(!!actionBtn(logCardNode(), /Finish exercise/), "Reopen shows the editor");
+  is([entry(ex).done, app.getSession().editedAt], [true, stamp], "…without un-finishing it or marking the session edited");
+  chipsOf(logCardNode())[0].onclick();
+  actionBtn(logCardNode(), /Cancel/).onclick();
+  app.stepFocus(1);
+  is([entry(ex).done, app.getSession().editedAt], [true, stamp], "opening a set, cancelling and moving on leaves it finished");
+  app.stepFocus(-1);
+  assert(!!actionBtn(logCardNode(), /Reopen exercise/), "…and it comes back as finished");
+  reopen(); app.setView("list"); app.setView("focus");
+  assert(!!actionBtn(logCardNode(), /Reopen exercise/), "a look at Overview closes it too");
+
+  reopen();
+  chipsOf(logCardNode())[0].onclick();
+  const load = setInputs(logCardNode())[0];
+  type(load, "60");
+  is(entry(ex).done, false, "a changed value makes it unfinished, so the unsaved change stays on show");
+  is(app.typedDrafts(app.getSession()).length, 1, "…and Finish session asks about it");
+  actionBtn(logCardNode(), /Cancel/).onclick();
+  is(entry(ex).done, true, "cancelling that change puts it back");
+  chipsOf(logCardNode())[0].onclick();
+  type(setInputs(logCardNode())[0], "60");
+  actionBtn(logCardNode(), /Save set 1/).onclick();
+  app.stepFocus(1); app.stepFocus(-1);
+  is([entry(ex).done, entry(ex).sets[0].load], [false, "60"], "a saved change counts");
+  actionBtn(logCardNode(), /Finish exercise/).onclick();
+  is(entry(ex).done, true, "Finish exercise finishes it again");
+  app.goFocus(0); reopen();
+  actionBtn(logCardNode(), /Finish exercise/).onclick();
+  is([entry(ex).done, app.STATE.focus], [true, 1], "…as it does with nothing changed");
+
+  ex = finished();
+  const card = logCardNode();
+  actionBtn(card, /^Add a set$/).onclick();
+  assert(!card.classList.contains("done"), "a card that has become unfinished stops looking finished");
+  buttonOf(card, /^Remove$/).onclick();
+  assert(card.classList.contains("done"), "…and looks finished again when the change is taken back");
+
+  ex = finished(); reopen();
+  chipsOf(logCardNode())[1].onclick();
+  const d = actionBtn(logCardNode(), /Delete set/); d.onclick(); d.onclick();
+  is(entry(ex).done, false, "deleting a set counts");
+  type(setInputs(logCardNode())[0], "50");
+  actionBtn(logCardNode(), /Log final set/).onclick();
+  is([entry(ex).done, app.STATE.focus], [true, 1], "logging the last set finishes it, even back to what it was");
+
+  /* Ended early, then opened: the unlogged sets are still there, and still not a change. */
+  ex = finished();
+  const s = app.getSession(); s.entries[ex.id].sets.pop(); app.saveSession(s); app.renderMain();
+  actionBtn(logCardNode(), /^Add a set$/).onclick();
+  is([app.targetSets(ex, entry(ex)), setLabel(logCardNode()), entry(ex).done], [2, "Set 2 of 2", true],
+     "Add a set on one that was ended early opens the next planned set, not an extra");
+  type(setInputs(logCardNode())[0], "52");
+  is(entry(ex).done, false, "typing a set counts");
+  endExercise(logCardNode());
+  is([entry(ex).done, entry(ex).sets.length], [true, 2], "ending it finishes it again");
+
+  /* Circuits, by both routes in. */
+  const [amrap] = loadSynthetic([{ name: "AMRAP", sets: "AMRAP 12", reps: "10 swings" }]);
+  app.STATE.focus = 0;
+  const field = i => logCardNode().findAll(n => n.classList.contains("circuitresult"))[0]
+    .findAll(n => n.tagName === "INPUT")[i];
+  type(field(0), "4");
+  buttonOf(logCardNode(), /Save result/).onclick();
+  buttonOf(logCardNode(), /Edit result/).onclick();
+  assert(!!field(0), "Edit result opens the form");
+  is(entry(amrap).done, true, "…and the circuit is still finished");
+  type(field(0), "5");
+  is(entry(amrap).done, false, "a changed result counts");
+  type(field(0), "4");
+  is(entry(amrap).done, true, "…until it is typed back");
+  type(field(0), "5");
+  buttonOf(logCardNode(), /Save result/).onclick();
+  is([entry(amrap).done, entry(amrap).reps], [true, "5 rounds"], "saving the new result finishes it");
+  const [quick] = loadSynthetic([{ name: "Quick", sets: "2 rounds", reps: "10 swings" }]);
+  app.STATE.focus = 0;
+  buttonOf(logCardNode(), /Complete round 1/).onclick(); buttonOf(logCardNode(), /Complete final round/).onclick();
+  sheetButton(/Skip details/).onclick();
+  buttonOf(logCardNode(), /Reopen circuit/).onclick();
+  is([entry(quick).done, app.targetSets(quick, entry(quick))], [true, 2], "Reopen circuit changes nothing by itself");
+  buttonOf(logCardNode(), /Complete another round/).onclick(); app.sheetClose();
+  is([entry(quick).done, entry(quick).sets.length], [false, 3], "one more round does");
+  const [open] = loadSynthetic([{ name: "Open", sets: "AMRAP 12", reps: "10 swings" }]);
+  app.STATE.focus = 0;
+  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Quick rounds/).onclick();
+  buttonOf(logCardNode(), /Complete another round/).onclick();
+  buttonOf(logCardNode(), /Finish circuit now/).onclick(); sheetButton(/Skip details/).onclick();
+  buttonOf(logCardNode(), /^Add a round$/).onclick();
+  assert(!!buttonOf(logCardNode(), /Complete another round/), "with no round count, Add a round opens the counter");
+  is([entry(open).done, entry(open).setTarget], [true, null], "…and changes nothing until a round is done");
 }
 
 console.log("\nthe typed summary — auto-follows sets until overridden");

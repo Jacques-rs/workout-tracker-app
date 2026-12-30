@@ -718,6 +718,10 @@
     100%{transform:scale(1)}
   }
   .setchip.just{animation:chippop .42s cubic-bezier(.2,.8,.2,1)}
+  /* Remove sits outside the scrolling strip, so a long plan cannot push it out of reach. */
+  .setstrip{display:flex;align-items:flex-start;gap:var(--s2)}
+  .setstrip .setchips{min-width:0}
+  .setstrip .quietaction{flex:0 0 auto;white-space:nowrap}
   .setlabelrow{display:flex;align-items:center;gap:var(--s2);margin-bottom:var(--s2)}
   .setlabel{flex:1 1 auto;min-width:0;font-size:var(--t-sm);color:var(--muted);font-weight:700}
   /* A value copied from the last set is really in the field but muted until it is typed
@@ -803,9 +807,11 @@
     border:1.5px solid var(--muted);border-radius:50%;color:var(--muted);font-size:11px;
     font-weight:700;font-style:normal;line-height:1;text-transform:lowercase;letter-spacing:0}
   .infobtn:focus-visible{box-shadow:var(--ring);border-radius:50%}
-  .setsecondary{display:flex;justify-content:space-between;gap:var(--s3);align-items:center;
-    margin-top:var(--s2)}
-  .setsecondary button:last-child{text-align:right}
+  /* Three actions do not fit one line at 320px: the last one drops, whole. */
+  .setsecondary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 var(--s3);
+    align-items:center;margin-top:var(--s2)}
+  .setsecondary button{white-space:nowrap}
+  .setsecondary button:last-child{margin-left:auto}
   .adjustbox{display:flex;align-items:center;justify-content:center;gap:var(--s3);
     background:var(--well);border:1px solid var(--line-soft);border-radius:var(--r-sm);
     padding:var(--s3)}
@@ -2100,6 +2106,15 @@ function prescribedSets(ex){
 function targetSets(ex,e){
   return (typeof e.setTarget==="number"&&e.setTarget>=1)?e.setTarget:prescribedSets(ex);
 }
+/* Back at the programme's own count the plan is unset, so it follows a revised programme. */
+function setPlan(ex,e,n){e.setTarget=n===prescribedSets(ex)?null:n;}
+function loggedCount(e){return Math.max(e.sets.length,Number(e.circuit&&e.circuit.rounds)||0);}
+/* The slot of a deleted set goes with it when the plan is longer than the programme's.
+   Call before the row goes. Never raises a plan the athlete made shorter. */
+function shrinkPlan(ex,e){
+  const plan=targetSets(ex,e),n=Math.max(prescribedSets(ex),Math.max(plan,loggedCount(e))-1);
+  if(n<plan)setPlan(ex,e,n);
+}
 
 /* Circuits need a different question from a strength set. The format already tells us
    whether a live round counter or one final result is the lower-friction default. */
@@ -3048,6 +3063,28 @@ function editIndex(rows){
   STATE.setEdit=i<0?null:i;
   return STATE.setEdit;
 }
+/* A finished exercise, opened again. Opening one is not a change: `done` stays true and
+   the open editor is remembered here, in memory only. saveSession() compares the entry
+   with how it was opened, so `done` goes false with the first real difference and comes
+   back if that is undone. The flat fields count for a circuit only; a strength exercise's
+   Summary is editable without reopening. */
+let REOPENED=null;
+function entryPrint(ex,e){
+  const c=e.circuit||{},busy=(o,typed)=>typed||!!txt(o&&o.holdStart);
+  return JSON.stringify([targetSets(ex,e),
+    e.sets.map(r=>[ROW_KEYS.map(k=>txt(r[k])),busy(r.edit,editPending(r))]),
+    busy(e.draft,draftDirty(e)),
+    circuitOf(ex)?["rounds","extra","time","result","minutes","load","note"].map(k=>txt(c[k]))
+      .concat(txt(e.rpe),txt(e.painDuring),txt(e.notes)):0]);
+}
+function reopenExercise(ex,e){REOPENED={key:sessionKey(),ex,was:entryPrint(ex,e)};}
+function isReopened(ex){return !!(REOPENED&&ex&&REOPENED.key===sessionKey()&&REOPENED.ex.id===ex.id);}
+function settleReopened(s){
+  const e=REOPENED&&REOPENED.key===sessionKey()?s.entries[REOPENED.ex.id]:null;
+  if(e)e.done=entryPrint(REOPENED.ex,e)===REOPENED.was;
+}
+/* The only way an exercise is finished: a deliberate finish outranks the comparison. */
+function markDone(e){REOPENED=null;e.done=true;}
 /* The entry for an exercise on the open session, created on demand. The exercise's own
    name is stamped on it because "last time" has to match across blocks, where ids are
    regenerated — the id alone stops working exactly when the comparison is most wanted.
@@ -3253,6 +3290,7 @@ function saveSession(s,opts){
   s.week=STATE.week;s.day=STATE.day;s.date=STATE.date;
   /* Local only — buildSessionPayload names every exported key. */
   if(STATE.block)s.programKey=STATE.block;
+  settleReopened(s);
   s.editedAt=nextStamp(s.editedAt);
   /* Exporting is not an edit. Stamping both from the same instant is what keeps
      "edited since export" false until the athlete actually changes something after. */
@@ -3403,7 +3441,8 @@ function commitSet(e,unit,s){
   stampLastSet(s);
   return true;
 }
-function deleteSet(e,idx,unit){
+function deleteSet(e,idx,unit,ex){
+  shrinkPlan(ex,e);
   e.sets.splice(idx,1);renumber(e);
   /* An untouched draft is a copy of the last set, which may be the one just deleted. */
   if(!e.draft.dirty&&!e.draft.holdStart)
@@ -3412,7 +3451,8 @@ function deleteSet(e,idx,unit){
 }
 /* syncCircuitSummary() keeps any flat value it cannot re-derive, so what came from the
    rounds is cleared first — or a deleted round lives on in the exported headline. */
-function deleteRound(e,idx){
+function deleteRound(e,idx,ex){
+  shrinkPlan(ex,e);
   const was=deriveSummary(e.sets),c=e.circuit;
   e.sets.splice(idx,1);renumber(e);c.rounds=e.sets.length;
   ["load","rpe","painDuring"].forEach(k=>{if(txt(e[k])===was[k])e[k]="";});
@@ -3685,6 +3725,7 @@ function renderMain(){
   if(orphans.length)m.append(el("div",{className:"banner"},
     `${orphans.length} exercise${orphans.length>1?"s":""} on this day (${orphans.map(o=>o.name).join("; ")}) cannot be shown: no week set. Ask your coach to check the programme.`));
   clampFocus();
+  if(!isReopened(list?null:exs[STATE.focus]))REOPENED=null;
   let checkinHost=null;
   if(!list){
     if(exs.length)m.append(logCard(exs[STATE.focus],s,STATE.focus));
@@ -4982,7 +5023,7 @@ function statusLine(ex,e){
     const c=circuitState(e,ex),rounds=Math.max(Number(c.rounds)||0,n);
     if(c.mode==="final")return summaryText(e)||"Result in progress";
     const typed=draftDirty(e)?` · round ${n+1} typed, not logged`:"";
-    if(rounds)return (spec.target?`${rounds} of ${spec.target} rounds completed`:
+    if(rounds)return (spec.target?`${rounds} of ${roundPlan(ex,e,spec)} rounds completed`:
       `${rounds} round${rounds===1?"":"s"} completed`)+typed+unsaved;
     return typed?`Round 1 typed, not logged`:!circuitHasData(e)?"Summary filled in, no rounds logged"
       :"Round in progress — not logged yet";
@@ -5035,14 +5076,47 @@ function painLogged(e){
 let JUST=null,NOTE_OPEN=null;
 
 function advanceFrom(ex,e,s,idx,onchange,message){
-  const addAnother=()=>{const latest=getSession(),current=latest.entries[ex.id]||(latest.entries[ex.id]=blankEntry());
-    current.done=false;current.setTarget=Math.min(12,Math.max(targetSets(ex,current)+1,current.sets.length+1));
-    STATE.focus=idx;STATE.setEdit=null;saveSession(latest);renderMain();scrollTop();};
   if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
     STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
   }else onchange("");
   const nudge=painAsked(ex)&&!painLogged(e)?` · no ${painLbl().toLowerCase()} logged`:"";
-  toast((message||"Exercise complete")+nudge,{label:"Add set",onclick:addAnother});
+  /* No button here: the toast lands over the next exercise. */
+  toast((message||"Exercise complete")+nudge);
+}
+
+/* Adding a set or round, and taking it back. On a finished exercise with planned sets
+   still unlogged, Add only opens it at the next one: raising the plan there would leave
+   two empty sets for one tap. Nor does work with no round count have a plan to raise. */
+function addSetButton(ex,e,s,onchange,className){
+  const spec=circuitOf(ex),b=el("button",{className},`Add a ${spec?"round":"set"}`);
+  b.onclick=()=>{
+    const n=Math.max(targetSets(ex,e),loggedCount(e)),finished=e.done;
+    if(finished)reopenExercise(ex,e);
+    if((!spec||spec.target)&&(!finished||loggedCount(e)>=targetSets(ex,e))){setPlan(ex,e,Math.min(12,n+1));saveSession(s);}
+    onchange("");
+  };
+  b.hidden=Math.max(targetSets(ex,e),loggedCount(e))>=12;
+  return b;
+}
+/* The chip strip, with Remove beside it while its last set, number `n`, is an extra one
+   not logged yet. A set already typed into takes a second tap. */
+function chipStrip(chips,ex,e,s,n,onchange){
+  if(n<=Math.max(prescribedSets(ex),loggedCount(e)))return chips;
+  const b=el("button",{className:"quietaction"});
+  const say=t=>{b.textContent=t;b.setAttribute("aria-label",`${t} ${circuitOf(ex)?"round":"set"} ${n}`);};
+  let armed=false;say("Remove");
+  b.onclick=()=>{
+    const current=n===e.sets.length+1;
+    if(current&&draftDirty(e)&&!armed){armed=true;say("Tap again to remove");
+      setTimeout(()=>{armed=false;say("Remove");},4000);return;}
+    if(current)e.draft=e.sets.length&&!circuitOf(ex)?seedDraft(e.sets[e.sets.length-1]):blankDraft();
+    setPlan(ex,e,n-1);saveSession(s);
+    if(e.done)REOPENED=null;
+    onchange("");
+  };
+  /* On a narrow screen the extra set is the one that would be scrolled out of sight. */
+  setTimeout(()=>{chips.scrollLeft=chips.scrollWidth;});
+  return el("div",{className:"setstrip"},[chips,b]);
 }
 
 function openAdjustSets(ex,e,s,onchange){
@@ -5072,7 +5146,7 @@ function confirmEndExercise(ex,e,s,idx,onchange,metric){
   const body=el("div");body.append(sheetActions(primary,()=>{
     if(spec&&circuitState(e,ex).mode==="details")commitCircuitRound(e,s);
     else if(!spec)commitDraftIfDirty(e,metric.unit,s);
-    e.done=true;if(spec){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}saveSession(s);
+    markDone(e);if(spec){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}saveSession(s);
     if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
       STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
     }else onchange("");
@@ -5479,17 +5553,15 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const target=targetSets(ex,e);
   const metric=metricOf(ex);
   const asked=painAsked(ex);
-  if(e.done){
+  if(e.done&&!isReopened(ex)){
     if(rows.length)host.append(el("div",{className:"setrecap"},[
       el("span",{className:"rl"},"Completed"),
       el("span",{className:"rv tnum"},rows.map(r=>setRecap(r,metric.unit)).join(" · "))]));
     else host.append(el("div",{className:"setlabel"},"Exercise skipped — no sets logged"));
     const actions=el("div",{className:"setactions mainrow"});
     const reopen=el("button",{className:"ghost"},"Reopen exercise");
-    reopen.onclick=()=>{e.done=false;saveSession(s);onchange("");};
-    const add=el("button",{className:"primary"},"Add another set");
-    add.onclick=()=>{e.done=false;e.setTarget=Math.min(12,Math.max(target+1,rows.length+1));saveSession(s);onchange("");};
-    actions.append(reopen,add);host.append(actions);return;
+    reopen.onclick=()=>{reopenExercise(ex,e);onchange("");};
+    actions.append(reopen,addSetButton(ex,e,s,onchange,"primary"));host.append(actions);return;
   }
   const editIdx=editIndex(rows);
   const draftMode=editIdx===null;
@@ -5529,8 +5601,8 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     }else{
       /* An upcoming slot is a plan, not a destination and not a delete button. It must
          stay a plain placeholder: it reads as "jump to set 4", so a live control here
-         would drop sets on one unconfirmed tap. The count is changed in the secondary
-         Adjust sets sheet, where it cannot be hit by accident. */
+         would drop sets on one unconfirmed tap. The count is changed by Add a set, its
+         Remove (chipStrip) and the Adjust sets sheet. */
       chips.append(el("span",{className:"setchip",
         attrs:{"data-state":"todo","aria-hidden":"true"}},String(i+1)));
     }
@@ -5538,20 +5610,18 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   /* A strip holding one chip says nothing that "Set 1 of 1" doesn't, and it costs 40px of
      height on every warm-up and every AMRAP row — which is what pushes the primary action
      off a 320px screen. */
-  if(total>1)host.append(chips);
+  if(total>1)host.append(draftMode?chipStrip(chips,ex,e,s,total,onchange):chips);
 
   if(reached){
     host.append(el("div",{className:"setlabelrow"},
       el("div",{className:"setlabel"},`All ${rows.length} planned sets logged`)));
     const mainrow=el("div",{className:"setactions mainrow"});
     const finish=el("button",{className:"primary"},"Finish exercise");
-    finish.onclick=()=>{e.done=true;saveSession(s);
+    finish.onclick=()=>{markDone(e);saveSession(s);
       advanceFrom(ex,e,s,idx,onchange,`Exercise complete · ${rows.length} sets logged`);};
     mainrow.append(finish);
     const subrow=el("div",{className:"setactions subrow"});
-    const add=el("button",{className:"ghost"},"Add another set");
-    add.onclick=()=>{e.setTarget=Math.min(12,rows.length+1);saveSession(s);onchange("");};
-    subrow.append(add);
+    subrow.append(addSetButton(ex,e,s,onchange,"ghost"));
     host.append(mainrow,subrow);
     return;
   }
@@ -5665,7 +5735,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     del.onclick=()=>{
       if(!armed){armed=true;del.textContent="Tap again to delete";del.classList.add("armed");
         setTimeout(()=>{armed=false;},4000);return;}
-      deleteSet(e,editIdx,metric.unit);STATE.setEdit=null;saveSession(s);onchange();
+      deleteSet(e,editIdx,metric.unit,ex);STATE.setEdit=null;saveSession(s);onchange();
     };
     mainrow.append(save);
     subrow.append(cancel,del);
@@ -5681,7 +5751,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       saveSession(s);
       JUST={id:ex.id,n};
       if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}
-      if(finalPlanned){e.done=true;saveSession(s);
+      if(finalPlanned){markDone(e);saveSession(s);
         advanceFrom(ex,e,s,idx,onchange,`Exercise complete · ${n} sets logged`);}
       else{toast(`Set ${n} logged · ${setRecap(e.sets[n-1],metric.unit)}`);onchange();}
     };
@@ -5695,7 +5765,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     const n=rows.length+(draftDirty(e)?1:0);
     const end=el("button",{className:"quietaction"},n?`End after ${n} of ${target}`:"Skip exercise");
     end.onclick=()=>confirmEndExercise(ex,e,s,idx,onchange,metric);
-    secondary.append(adjust,end);host.append(secondary);}
+    secondary.append(addSetButton(ex,e,s,onchange,"quietaction"),adjust,end);host.append(secondary);}
 
 }
 
@@ -5849,7 +5919,7 @@ function syncCircuitSummary(e){
 }
 
 function finishCircuit(ex,e,s,idx,onchange,message){
-  e.done=true;
+  markDone(e);
   if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);
   else syncCircuitSummary(e);
   saveSession(s);
@@ -5895,27 +5965,32 @@ function roundCounter(done,target,label){
   box.append(el("span",{className:"rn-label"},label||"rounds"));
   return box;
 }
+/* Rounds planned today, or 0 for work with no round count. */
+function roundPlan(ex,e,spec){return spec.target?Math.max(spec.target,targetSets(ex,e)):0;}
 function buildQuickCircuit(host,ex,e,s,idx,onchange){
   const c=circuitState(e,ex),spec=circuitOf(ex),n=Math.max(c.rounds,e.sets.length);
-  const target=spec.target||Math.max(n+1,1),chips=el("div",{className:"setchips"});
-  const total=spec.target?Math.max(spec.target,n+1):Math.max(n+1,1);
-  host.append(roundCounter(n,spec.target||0,spec.label||"rounds"));
+  const target=roundPlan(ex,e,spec)||Math.max(n+1,1),chips=el("div",{className:"setchips"});
+  const total=Math.max(target,n);
+  host.append(roundCounter(n,spec.target?target:0,spec.label||"rounds"));
   for(let i=0;i<total;i++)chips.append(el("span",{className:"setchip",attrs:{"data-state":i<n?"done":i===n?"current":"todo"}},String(i+1)));
-  if(total>1)host.append(chips);
+  if(total>1)host.append(spec.target?chipStrip(chips,ex,e,s,total,onchange):chips);
   host.append(el("div",{className:"setlabel"},spec.target&&n<target?`Round ${n+1} of ${target}`:
-    spec.target?`${n} rounds completed · ${target} prescribed`:`${n} round${n===1?"":"s"} completed`));
+    spec.target?`${n} rounds completed · ${spec.target} prescribed`:`${n} round${n===1?"":"s"} completed`));
   const done=el("button",{className:"primary circuit-primary"},spec.target&&n<target?
     (n===target-1?"Complete final round":`Complete round ${n+1} of ${target}`):"Complete another round");
   done.onclick=()=>{const row={set:e.sets.length+1,load:"",reps:"As prescribed",rpe:"",painDuring:"",note:""};
     e.sets.push(row);c.rounds=e.sets.length;c.touched=true;syncCircuitSummary(e);stampLastSet(s);saveSession(s);
     if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}
-    if(spec.target&&c.rounds>=spec.target){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
+    if(spec.target&&c.rounds>=target){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
     else{toast(`Round ${c.rounds} logged`);onchange("");}};
   host.append(done);
+  if(spec.target&&n<target)host.append(addRound(ex,e,s,onchange));
   if(n){const end=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},"Finish circuit now");
     end.onclick=()=>openCircuitFinish(ex,e,s,idx,onchange);host.append(end);}
 }
 
+function addRound(ex,e,s,onchange){const b=addSetButton(ex,e,s,onchange,"quietaction");
+  b.style="width:100%;margin-top:8px";return b;}
 function circuitResultLabel(ex){const h=txt(ex.logHint);
   return /split/i.test(h)?"Time / split":/time/i.test(h)?"Round time":"Round result";}
 
@@ -5923,16 +5998,17 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const c=circuitState(e,ex),spec=circuitOf(ex),rows=e.sets;
   const edit=editIndex(rows);
   const cur=edit==null?rows.length:edit,data=edit==null?e.draft:openRowEdit(rows[edit]);
-  const target=spec.target||Math.max(rows.length+1,1),chips=el("div",{className:"setchips"});
-  for(let i=0;i<Math.max(target,rows.length+1);i++){
+  const target=roundPlan(ex,e,spec)||Math.max(rows.length+1,1),chips=el("div",{className:"setchips"});
+  const total=Math.max(target,rows.length+(draftDirty(e)?1:0));
+  for(let i=0;i<total;i++){
     if(i<rows.length){const b=el("button",{className:"setchip",attrs:{"data-state":i===edit?"current":"done","aria-label":`Round ${i+1}, tap to edit`}},String(i+1));
       b.onclick=()=>{STATE.setEdit=i;onchange("");};chips.append(b);}
     else chips.append(el("span",{className:"setchip",attrs:{"data-state":i===rows.length?"current":"todo"}},String(i+1)));
   }
-  host.append(roundCounter(rows.length,spec.target||0,spec.label||"rounds"));
-  if(Math.max(target,rows.length+1)>1)host.append(chips);
+  host.append(roundCounter(rows.length,spec.target?target:0,spec.label||"rounds"));
+  if(total>1)host.append(spec.target&&edit==null?chipStrip(chips,ex,e,s,total,onchange):chips);
   const roundLabel=edit!=null?`Edit round ${cur+1}${spec.target?` of ${target}`:""}`:
-    spec.target&&rows.length>=target?`${rows.length} rounds completed · ${target} prescribed`:
+    spec.target&&rows.length>=target?`${rows.length} rounds completed · ${spec.target} prescribed`:
     `Round ${cur+1}${spec.target?` of ${target}`:""}`;
   const labelRow=el("div",{className:"setlabelrow"},el("div",{className:"setlabel"},roundLabel));
   const unsaved=edit==null?null:unsavedTag(rows[edit]);
@@ -5962,9 +6038,9 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
     const del=el("button",{className:"ghost danger"},"Delete round");let armed=false;
     del.onclick=()=>{if(!armed){armed=true;del.textContent="Tap again to delete";del.classList.add("armed");
         setTimeout(()=>{armed=false;},4000);return;}
-      deleteRound(e,edit);STATE.setEdit=null;saveSession(s);onchange("");};
+      deleteRound(e,edit,ex);STATE.setEdit=null;saveSession(s);onchange("");};
     actions.append(save);subrow.append(cancel,del);
-  }else{const final=!!spec.target&&rows.length===spec.target-1;
+  }else{const final=!!spec.target&&rows.length===target-1;
     const log=el("button",{className:"primary"},final?"Log final round":
       spec.target&&rows.length>=target?"Log another round":`Log round ${rows.length+1}`);
     log.onclick=()=>{e.draft.dirty=!draftEmpty(e.draft);
@@ -5975,6 +6051,7 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
       else{toast(`Round ${rows.length} logged`);onchange("");}};
     actions.append(log);
   }host.append(actions,subrow);
+  if(edit==null&&spec.target&&rows.length<target)host.append(addRound(ex,e,s,onchange));
   if(edit==null&&rows.length){const finish=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},"Finish circuit now");
     finish.onclick=()=>openCircuitFinish(ex,e,s,idx,onchange);host.append(finish);}
 }
@@ -6016,16 +6093,13 @@ function buildFinalCircuit(host,ex,e,s,idx,onchange){
 
 function buildCircuitEditor(host,ex,e,s,idx,onchange){
   const c=circuitState(e,ex);host.append(circuitPlan(ex,circuitOf(ex)),circuitModeLine(ex,e,s,onchange));
-  if(e.done){const body=el("div",{className:"setblock"});
+  if(e.done&&!isReopened(ex)){const body=el("div",{className:"setblock"});
     body.append(el("div",{className:"setrecap"},[el("span",{className:"rl"},"Completed"),
       el("span",{className:"rv tnum"},summaryText(e)||"No result logged")]));
     const actions=el("div",{className:"setactions mainrow"});
     const edit=el("button",{className:c.mode==="final"?"primary":"ghost"},c.mode==="final"?"Edit result":"Reopen circuit");
-    edit.onclick=()=>{e.done=false;saveSession(s);onchange("");};actions.append(edit);
-    if(c.mode!=="final"){
-      const add=el("button",{className:"primary"},"Add another round");
-      add.onclick=()=>{e.done=false;saveSession(s);onchange("");};actions.append(add);
-    }
+    edit.onclick=()=>{reopenExercise(ex,e);onchange("");};actions.append(edit);
+    if(c.mode!=="final")actions.append(addSetButton(ex,e,s,onchange,"primary"));
     body.append(actions);host.append(body);return;}
   const body=el("div",{className:"setblock"});host.append(body);
   if(c.mode==="quick")buildQuickCircuit(body,ex,e,s,idx,onchange);
@@ -6068,7 +6142,7 @@ function logCard(ex,s,idx){
   /* Editor redraws are passive by default: moving between sets must not summon the
      keyboard. Only the explicit + note action asks the rebuilt note input for focus. */
   const redraw=focusOn=>{
-    editorHost.innerHTML="";
+    editorHost.innerHTML="";c.classList.toggle("done",!!e.done);
     const changed=f=>{redraw(f===undefined?"":f);refreshSummary();};
     if(circuitOf(ex))buildCircuitEditor(editorHost,ex,e,s,idx,changed);
     else buildSetEditor(editorHost,ex,e,s,idx,changed,focusOn);
