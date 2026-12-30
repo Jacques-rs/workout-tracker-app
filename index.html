@@ -2673,8 +2673,8 @@ function recoverBlocks(){
 
      noprogram  nothing imported
      rest       nothing scheduled and nothing stored — notes only
-     start      scheduled and not started (worded "Log it late" once it has passed); text
-                typed so far is kept, but is not a session
+     start      scheduled and not started (worded "Log it late" once it has passed). Text
+                typed so far is not a session, but the date opens on its week and day
      resume     an open session exists on this date
      review     a sealed session exists — viewable, and editable
 
@@ -2700,6 +2700,8 @@ function dateStateOf(iso){
     return {kind:pick.status==="sealed"?"review":"resume",
       date,week:pick.week,day:pick.day,block:pick.block,claims};
   }
+  const typed=typedEarly(date);
+  if(typed)return {kind:"start",date,...typed,claims:[]};
   const ordered=orderBlockOn(date),ctx=ordered||contextBlock(date);
   if(ordered){
     const next=nextInOrder(ordered);
@@ -3454,7 +3456,31 @@ function sessionKey(){
    exercise ids repeat across blocks, and a new block can put its own day on the same date. */
 function earlyKey(){
   if(!txt(STATE.day))return "";
-  return (APP.source==="sample"?LS.demoEarly:LS.early)+STATE.date+"::"+STATE.day+"::"+txt(STATE.block);
+  return earlyPrefix(STATE.date)+STATE.day+"::"+txt(STATE.block);
+}
+function earlyPrefix(date){return (APP.source==="sample"?LS.demoEarly:LS.early)+date+"::";}
+/* The week and day a date must open on so that what was typed there before starting is on
+   screen: the schedule may name another one, and would hide it. The last touched wins. */
+function typedEarly(date){
+  const keys=new Set(Object.keys(UNSAVED)),here=blockForDate(date);let best=null;
+  for(let i=0;i<localStorage.length;i++)keys.add(localStorage.key(i));
+  keys.forEach(key=>{
+    if(!key||key.indexOf(earlyPrefix(date))!==0)return;
+    try{
+      const v=JSON.parse(sessionRaw(key)),block=txt(v.programKey),owner=block?blockByKey(block):{program:PROGRAM};
+      if(!owner||(here&&block&&block!==here.key)||!dayLabels(owner.program).includes(v.day)||!earlyHasWork(v))return;
+      if(!best||txt(v.editedAt)>best.at)best={at:txt(v.editedAt),
+        week:Math.max(1,Math.floor(Number(v.week)||1)),day:v.day,block};
+    }catch(e){}
+  });
+  return best&&{week:best.week,day:best.day,block:best.block};
+}
+/* Clearing a field leaves a record behind, and that alone must not hold the date. */
+function earlyHasWork(v){
+  return Object.values(v.session||{}).some(txt)||Object.values(v.entries||{}).some(stored=>{
+    const e={...blankEntry(),...stored};
+    return entryState(e)!=="todo"||!!txt(e.notes)||e.setTarget!=null;
+  });
 }
 /* The week that text was typed against, or 0 with none. */
 function earlyWeek(){

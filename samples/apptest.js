@@ -1160,6 +1160,36 @@ console.log("\na typed set is never lost, and never logged without a tap");
   assert(!("dirty" in exported.sets[0]), "the dirty flag never reaches an exported set row");
 }
 
+console.log("\nwhat was typed before starting is still on screen after leaving the date");
+{
+  const today = app.todayISO(), away = app.addDays(today, 1);
+  const at = () => [app.STATE.week, app.STATE.day];
+  const back = () => { app.openDate(away); app.openDate(today); app.STATE.focus = 0; };
+  const box = () => setInputs(logCardNode())[0];
+  loadFixture("program.v2.sample.json"); app.sheetClose(); app.openDate(today);
+  const planned = at(), [d1, d2] = app.PROGRAM.meta.days;
+
+  app.applyClaim(2, d1); app.STATE.focus = 0; type(box(), "77");
+  const id = app.dayExercises()[0].id;
+  back();
+  is([at(), app.dayExercises()[0].id, box().value], [[2, d1], id, "77"], "a week picked by hand comes back with what was typed in it");
+  is([app.sessionStored(), app.openState(), app.dateStateOf(today).week], [false, "start", 2], "…still not started, and Home names the same week");
+  app.startSession(); back();
+  is([at(), app.getSession().entries[id].draft.load], [[2, d1], "77"], "and Start keeps the week and the text together");
+  app.removeSession();
+  is(at(), planned, "with the session removed, the date is back on its own plan");
+
+  app.applyClaim(1, d1); app.STATE.focus = 0; type(box(), "50");
+  app.applyClaim(1, d2); app.STATE.focus = 0; type(box(), "60"); back();
+  is([at(), box().value], [[1, d2], "60"], "typed under two days, the one touched last opens");
+  PHONE_FULL = true; type(box(), "61"); back(); PHONE_FULL = false;
+  is(box().value, "61", "…also when the phone could not save it");
+  type(box(), "62"); type(box(), ""); back();
+  is([at(), box().value], [[1, d1], "50"], "a cleared field no longer holds the date");
+  type(box(), ""); back();
+  is(at(), planned, "and with nothing typed, the plan decides again");
+}
+
 console.log("\na phone that cannot save says so, and never claims a set was logged");
 {
   const warning = () => stubFor("#saveWarn").hidden === false;
@@ -4891,6 +4921,14 @@ console.log("\na new block: earlier blocks keep their dates and their own progra
   is(app.blockForDate(thisMonday).program.meta.block, "Hypertrophy B", "which then owns this week");
   is(app.blockForDate(startA).program.meta.block, "Strength A", "while the old block keeps its earlier weeks");
   is(app.setAnchorMonday(startA), "", "two blocks can never start on the same Monday");
+
+  /* Typed under the old block, on a date the new one has since taken over. */
+  const early = date => store.set(`tp_early_v1::${date}::${day}::${app.programKeyOf(A)}`, JSON.stringify({ programKey: app.programKeyOf(A),
+    week: 2, day, date, session: {}, entries: { w2d1e1: { draft: { load: "90", dirty: true } } } }));
+  early(thisMonday); early(app.addDays(startA, 1));
+  is(app.dateStateOf(thisMonday).block, app.programKeyOf(B), "text typed under an old block does not take a date from the new one");
+  is([app.dateStateOf(app.addDays(startA, 1)).block, app.dateStateOf(app.addDays(startA, 1)).week], [app.programKeyOf(A), 2],
+    "…but still opens a date that is the old block's own");
 
   /* A revision keeps its key: no archive entry, no moved anchor. */
   app.loadProgram(block("Hypertrophy B", 2, "Leg press", 2));
