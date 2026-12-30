@@ -416,8 +416,8 @@ round rows are complementary.
 **How the app fills these fields** (no schema change is involved — this is behaviour, not shape):
 
 - `sets` is normally non-empty for any ordinary exercise actually trained, because the app logs
-  one set at a time. For a circuit prescription, `[]` can instead mean the athlete chose
-  **Final result** and logged the outcome directly in the flat fields.
+  one set at a time. `[]` beside filled flat fields means the athlete typed only the headline: in
+  **Summary & notes**, or for a circuit prescription by choosing **Final result**.
 - The flat `load`/`reps`/`rpe`/`painDuring` are **auto-filled from `sets` as each one is confirmed
   and stay editable.** They remain the athlete's own headline number and a reader must not
   recompute them, but a disagreement with `sets` most often means a *deliberate override* —
@@ -425,7 +425,8 @@ round rows are complementary.
 - **`sets.length` is the number of sets actually performed.** The export contains only committed
   sets: a draft the app seeded from the previous set is not a set that happened, and a set the
   athlete typed is in the file only once they confirmed it — by logging it, ending the exercise,
-  or answering the prompt Finish and Export raise for a typed-but-unlogged set.
+  or answering the prompt Finish and Export raise for a typed-but-unlogged set. A change to a
+  logged set is in the file only once it was saved; until then the file has the logged values.
 - RPE may carry a half point (`"7.5"`); the picker offers 1–10 in 0.5 increments. Stored as a
   string, and legacy prose values remain readable — parse as a float if at all, never an integer.
 - `tracking.perSetLogging` is unconditionally `true`: it is not a switch, it is how every exercise

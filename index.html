@@ -2914,11 +2914,33 @@ function draftDirty(e){return !!(e&&e.draft&&e.draft.dirty&&!draftEmpty(e.draft)
 function entryState(e){
   if(!e)return "todo";
   if(e.done)return "done";
-  return ((e.sets&&e.sets.length)||draftDirty(e)||circuitHasData(e))?"part":"todo";
+  return ((e.sets&&e.sets.length)||draftDirty(e)||circuitHasData(e)||summaryTyped(e))?"part":"todo";
 }
+/* A headline typed in Summary with no set behind it: real data, but never a set. */
+function summaryTyped(e){return e.summaryAuto===false&&["load","reps","rpe","painDuring"].some(k=>txt(e[k]));}
 function blankEntry(){return {done:false,name:"",load:"",reps:"",rpe:"",painDuring:"",notes:"",
   sets:[],draft:blankDraft(),summaryAuto:true,setTarget:null,circuit:null};}
 function renumber(e){(e.sets||[]).forEach((r,i)=>{r.set=i+1;});return e.sets;}
+/* Editing a logged row works on a copy kept on the row as `edit`: autosaved like a draft,
+   never exported (exportSets names its keys), and only a Save tap writes it back. */
+const ROW_KEYS=["load","reps","rpe","painDuring","note"];
+function openRowEdit(r){
+  if(!r.edit){r.edit={};ROW_KEYS.forEach(k=>{r.edit[k]=txt(r[k]);});}
+  return r.edit;
+}
+function editedKeys(r){return r&&r.edit?ROW_KEYS.filter(k=>txt(r.edit[k])!==txt(r[k])):[];}
+function editPending(r){return editedKeys(r).length>0;}
+function saveRowEdit(r){editedKeys(r).forEach(k=>{r[k]=txt(r.edit[k]);});delete r.edit;}
+/* Saves only when there was a change to drop: a session merely looked at was not edited. */
+function cancelRowEdit(r,s){const had=editPending(r);delete r.edit;if(had)saveSession(s);}
+/* The row being edited, or null for the draft. An unsaved edit reopens by itself, so
+   leaving mid-edit or reloading comes back to Save / Cancel rather than hiding it. */
+function editIndex(rows){
+  if(STATE.setEdit!=null&&STATE.setEdit>=0&&STATE.setEdit<rows.length)return STATE.setEdit;
+  const i=rows.findIndex(editPending);
+  STATE.setEdit=i<0?null:i;
+  return STATE.setEdit;
+}
 /* The entry for an exercise on the open session, created on demand. The exercise's own
    name is stamped on it because "last time" has to match across blocks, where ids are
    regenerated — the id alone stops working exactly when the comparison is most wanted.
@@ -2988,8 +3010,9 @@ function applyDerivedSummary(e,unit){
 /* ---------- migrating a stored entry ----------
    Runs inside getSession(), so every reader — renderMain, updateProgress, export — sees
    the current shape regardless of which build wrote the file on disk. Idempotent: run it
-   twice and the second pass changes nothing, which matters because it runs on every read. */
-function normalizeEntry(e){
+   twice and the second pass changes nothing, which matters because it runs on every read.
+   `stored` is the entry as read from disk, before blankEntry() filled in missing keys. */
+function normalizeEntry(e,stored){
   let changed=false;
   if(!Array.isArray(e.sets)){e.sets=[];changed=true;}
   /* The old "Log each set" table seeded rows the athlete hadn't actually typed into yet
@@ -3007,8 +3030,10 @@ function normalizeEntry(e){
   }
   /* Per-set logging used to be opt-in, so most existing logs are flat-only. Promote that
      into one committed set rather than let derivation below silently blank it out — but
-     not for a box ticked with nothing logged at all (a warm-up needs no invented set). */
-  if(!e.sets.length&&!(e.circuit&&e.circuit.mode==="final")&&
+     not for a box ticked with nothing logged at all (a warm-up needs no invented set).
+     Only an entry stored without a `draft` is that old: every build that logs set by set
+     writes one, and there flat values with no sets mean a typed summary or a deleted set. */
+  if(stored&&!stored.draft&&!e.sets.length&&
      (txt(e.load)||txt(e.reps)||txt(e.rpe)||txt(e.painDuring))){
     e.sets=[{set:1,load:txt(e.load),reps:txt(e.reps),rpe:txt(e.rpe),painDuring:txt(e.painDuring),note:""}];
     changed=true;
@@ -3105,8 +3130,8 @@ function getSession(){
     session:{...BLANK_SESSION},entries:{}};
   let changed=normalizeSessionState(s);
   Object.keys(s.entries).forEach(id=>{
-    const e={...blankEntry(),...s.entries[id]};
-    if(normalizeEntry(e))changed=true;
+    const stored=s.entries[id]||{},e={...blankEntry(),...stored};
+    if(normalizeEntry(e,stored))changed=true;
     s.entries[id]=e;
   });
   if(changed&&sessionKey()){try{localStorage.setItem(sessionKey(),JSON.stringify(s));}catch(e){}}
@@ -3272,7 +3297,22 @@ function commitSet(e,unit,s){
 }
 function deleteSet(e,idx,unit){
   e.sets.splice(idx,1);renumber(e);
+  /* An untouched draft is a copy of the last set, which may be the one just deleted. */
+  if(!e.draft.dirty&&!e.draft.holdStart)
+    e.draft=e.sets.length?seedDraft(e.sets[e.sets.length-1]):blankDraft();
   applyDerivedSummary(e,unit);
+}
+/* syncCircuitSummary() keeps any flat value it cannot re-derive, so what came from the
+   rounds is cleared first — or a deleted round lives on in the exported headline. */
+function deleteRound(e,idx){
+  const was=deriveSummary(e.sets),c=e.circuit;
+  e.sets.splice(idx,1);renumber(e);c.rounds=e.sets.length;
+  ["load","rpe","painDuring"].forEach(k=>{if(txt(e[k])===was[k])e[k]="";});
+  if(!e.sets.length){
+    if(e.reps==="1 round")e.reps="";
+    c.touched=!!(txt(e.rpe)||txt(e.painDuring));
+  }
+  syncCircuitSummary(e);
 }
 /* For the End exercise sheet, whose confirmation already counts the typed set. Only
    *dirty* — a draft still showing the previous set's values is not a set that happened. */
@@ -3287,14 +3327,19 @@ function commitCircuitRound(e,s){
   const c=e.circuit;c.rounds=e.sets.length;c.touched=true;e.draft=blankDraft();
   syncCircuitSummary(e);stampLastSet(s);return true;
 }
-/* Every typed-but-unlogged set or round on the open session, one per exercise. A done
-   exercise has no open editor, and only Round details mode keeps a circuit draft. */
+/* Every typed-but-unlogged set or round on the open session, plus every unsaved edit of a
+   logged one (`row`). A done exercise has no open editor, and only Round details mode
+   keeps a circuit draft. */
 function typedDrafts(s){
-  return dayExercises().map(ex=>{
+  const list=[];
+  dayExercises().forEach(ex=>{
     const e=s.entries[ex.id],spec=circuitOf(ex);
-    if(!e||e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode!=="details"))return null;
-    return {ex,e,spec};
-  }).filter(Boolean);
+    if(!e)return;
+    e.sets.forEach(row=>{if(editPending(row))list.push({ex,e,spec,row});});
+    if(e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode!=="details"))return;
+    list.push({ex,e,spec});
+  });
+  return list;
 }
 /* Finish and export are where a typed set would otherwise go missing, so they ask rather
    than decide: nothing is logged without a tap, and nothing is discarded without one.
@@ -3302,23 +3347,34 @@ function typedDrafts(s){
 function confirmTypedDrafts(then,after){
   const s=getSession(),list=typedDrafts(s);
   if(!list.length){then();return;}
-  const n=list.length,body=el("div");
-  list.forEach(({ex,e,spec})=>body.append(el("div",{className:"sheet-copy"},
-    `${ex.name} · ${spec?"round":"set"} ${e.sets.length+1} · ${setRecap(e.draft,spec?"":metricOf(ex).unit)}`)));
+  const n=list.length,edits=list.filter(x=>x.row).length,body=el("div");
+  list.forEach(({ex,e,spec,row})=>{
+    const names={load:"Load",reps:spec?"Result":metricOf(ex).label,rpe:"RPE",painDuring:painLbl(),note:"Note"};
+    body.append(el("div",{className:"sheet-copy"},
+      `${ex.name} · ${spec?"round":"set"} ${row?row.set:e.sets.length+1} · `+
+      (row?editedKeys(row).map(k=>`${names[k]} ${txt(row[k])||"–"} → ${txt(row.edit[k])||"–"}`).join(", ")
+          :setRecap(e.draft,spec?"":metricOf(ex).unit))));
+  });
   const resolve=log=>{
-    list.forEach(({ex,e,spec})=>{
-      if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
+    list.forEach(({ex,e,spec,row})=>{
+      if(row){
+        if(!log){delete row.edit;return;}
+        saveRowEdit(row);
+        if(spec)syncCircuitSummary(e);else applyDerivedSummary(e,metricOf(ex).unit);
+      }else if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
       else e.draft=spec||!e.sets.length?blankDraft():seedDraft(e.sets[e.sets.length-1]);
     });
-    saveSession(s);renderMain();then();
+    STATE.setEdit=null;saveSession(s);renderMain();then();
   };
+  const verb=edits===n?"Save":"Log";
   const row=el("div",{className:"sheet-actions"});
   const discard=el("button",{className:"ghost"},n>1?"Discard all":"Discard");
   discard.onclick=()=>{sheetClose();resolve(false);};
-  const log=el("button",{className:"primary"},n>1?"Log all":"Log it");
+  const log=el("button",{className:"primary"},n>1?verb+" all":verb+" it");
   log.onclick=()=>{sheetClose();resolve(true);};
   row.append(discard,log);body.append(row);
-  sheetOpen(`${n} set${n>1?"s":""} typed but not logged`,after,body);
+  sheetOpen(edits===n?`${n} change${n>1?"s":""} typed but not saved`:
+    `${n} ${edits?"entries":"set"+(n>1?"s":"")} typed but not logged`,after,body);
 }
 
 /* ---------- rendering ---------- */
@@ -4707,18 +4763,20 @@ function statusLine(ex,e){
      spent on what was actually logged. */
   if(st==="done")return summaryText(e)||"Skipped — no sets logged";
   if(st==="todo")return "Not started";
-  const spec=circuitOf(ex);
+  const spec=circuitOf(ex),edited=(e.sets||[]).find(editPending);
+  const unsaved=edited?` · ${spec?"round":"set"} ${edited.set} changed, not saved`:"";
   if(spec){
     const c=circuitState(e,ex),rounds=Math.max(Number(c.rounds)||0,n);
     if(c.mode==="final")return summaryText(e)||"Result in progress";
     const typed=draftDirty(e)?` · round ${n+1} typed, not logged`:"";
     if(rounds)return (spec.target?`${rounds} of ${spec.target} rounds completed`:
-      `${rounds} round${rounds===1?"":"s"} completed`)+typed;
-    return typed?`Round 1 typed, not logged`:"Round in progress — not logged yet";
+      `${rounds} round${rounds===1?"":"s"} completed`)+typed+unsaved;
+    return typed?`Round 1 typed, not logged`:!circuitHasData(e)?"Summary filled in, no rounds logged"
+      :"Round in progress — not logged yet";
   }
-  if(!n)return `Set 1 typed, not logged`;
+  if(!n)return draftDirty(e)?`Set 1 typed, not logged`:"Summary filled in, no sets logged";
   return `${n} of ${targetSets(ex,e)} sets logged`
-    +(draftDirty(e)?` · set ${n+1} typed, not logged`:"");
+    +(draftDirty(e)?` · set ${n+1} typed, not logged`:"")+unsaved;
 }
 const STATE_BADGE={done:"✓",part:"◐",todo:"○"};
 
@@ -5186,13 +5244,18 @@ function holdStopwatchNode(data,metric,repsInp,s,onCommit){
   return btn;
 }
 
+function unsavedTag(row){
+  const tag=el("span",{className:"copiedtag"},"changed, not saved");
+  tag.hidden=!editPending(row);return tag;
+}
+
 /* ---------- the set editor (Log view) ----------
    Always exactly one set's fields on screen: the draft (the next new set) or, while
-   STATE.setEdit names a committed row, that row instead. Every oninput here writes
-   straight into the row/draft and autosaves — nothing here may rebuild a container an
-   input lives in; only a button tap (commit / save / cancel / delete / finish / add-note)
-   may call `onchange`, which redraws and — since it follows a tap, not a keystroke — is
-   free to focus a field so the keyboard never has to be reopened by hand. */
+   STATE.setEdit names a committed row, that row's working copy (openRowEdit) instead.
+   Every oninput here writes into the copy/draft and autosaves — nothing here may rebuild
+   a container an input lives in; only a button tap (commit / save / cancel / delete /
+   finish / add-note) may call `onchange`, which redraws and — since it follows a tap, not
+   a keystroke — is free to focus a field so the keyboard never has to be reopened by hand. */
 function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const rows=e.sets;
   const target=targetSets(ex,e);
@@ -5210,7 +5273,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     add.onclick=()=>{e.done=false;e.setTarget=Math.min(12,Math.max(target+1,rows.length+1));saveSession(s);onchange("");};
     actions.append(reopen,add);host.append(actions);return;
   }
-  const editIdx=(STATE.setEdit!=null&&STATE.setEdit>=0&&STATE.setEdit<rows.length)?STATE.setEdit:null;
+  const editIdx=editIndex(rows);
   const draftMode=editIdx===null;
   /* Every planned set is logged and nothing is typed: offer Finish, never a set N+1 that
      nobody asked for. A typed draft past the plan is still shown — hiding it would lose it. */
@@ -5237,7 +5300,9 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       const chip=el("button",{className:"setchip"+(i+1===just?" just":""),
         attrs:{"data-state":i===editIdx?"current":"done",
           "aria-label":`Set ${i+1} — ${setRecap(rows[i],metric.unit)}. Tap to edit.`}},String(i+1));
-      chip.onclick=()=>{STATE.setEdit=(i===editIdx)?null:i;onchange();};
+      chip.onclick=()=>{
+        if(i===editIdx&&editPending(rows[i])){toast(`Save or cancel the change to set ${i+1} first`);return;}
+        STATE.setEdit=(i===editIdx)?null:i;onchange();};
       chips.append(chip);
     }else if(i===curPos){
       /* The slot being typed into. Inert — you are already here. */
@@ -5273,13 +5338,15 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     return;
   }
 
-  const data=draftMode?e.draft:rows[editIdx];
+  const data=draftMode?e.draft:openRowEdit(rows[editIdx]);
   const copied=k=>draftMode&&draftCopied(data,k);
   const labelRow=el("div",{className:"setlabelrow"});
   labelRow.append(el("div",{className:"setlabel"},`Set ${curNum} of ${total}`));
   const tag=draftMode&&rows.length&&!data.dirty&&["load","reps","rpe"].some(copied)?
     el("span",{className:"copiedtag"},`copied from set ${rows.length}`):null;
   if(tag)labelRow.append(tag);
+  const unsaved=draftMode?null:unsavedTag(rows[editIdx]);
+  if(unsaved)labelRow.append(unsaved);
   host.append(labelRow);
 
   const grid=el("div",{className:"setgrid"+(SETTINGS.painPerExercise?"":" nopain")});
@@ -5289,7 +5356,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const onFieldInput=(k,inp)=>{
     if(draftMode){e.draft.dirty=true;e.draft.edited[k]=true;
       if(inp)inp.classList.remove("copied");if(tag)tag.hidden=true;}
-    else applyDerivedSummary(e,metric.unit);
+    else unsaved.hidden=!editPending(rows[editIdx]);
     saveSession(s);
   };
   /* Set once the plate-calculator button below exists, so its one keystroke handler can
@@ -5371,9 +5438,10 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const subrow=el("div",{className:"setactions subrow"});
   if(!draftMode){
     const save=el("button",{className:"primary"},`Save set ${curNum}`);
-    save.onclick=()=>{STATE.setEdit=null;saveSession(s);onchange();};
+    save.onclick=()=>{saveRowEdit(rows[editIdx]);STATE.setEdit=null;
+      applyDerivedSummary(e,metric.unit);saveSession(s);onchange();};
     const cancel=el("button",{className:"ghost"},"Cancel");
-    cancel.onclick=()=>{STATE.setEdit=null;onchange();};
+    cancel.onclick=()=>{cancelRowEdit(rows[editIdx],s);STATE.setEdit=null;onchange();};
     const del=el("button",{className:"ghost danger"},"Delete set");
     let armed=false;
     del.onclick=()=>{
@@ -5635,8 +5703,8 @@ function circuitResultLabel(ex){const h=txt(ex.logHint);
 
 function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const c=circuitState(e,ex),spec=circuitOf(ex),rows=e.sets;
-  const edit=(STATE.setEdit!=null&&STATE.setEdit<rows.length)?STATE.setEdit:null;
-  const cur=edit==null?rows.length:edit,data=edit==null?e.draft:rows[edit];
+  const edit=editIndex(rows);
+  const cur=edit==null?rows.length:edit,data=edit==null?e.draft:openRowEdit(rows[edit]);
   const target=spec.target||Math.max(rows.length+1,1),chips=el("div",{className:"setchips"});
   for(let i=0;i<Math.max(target,rows.length+1);i++){
     if(i<rows.length){const b=el("button",{className:"setchip",attrs:{"data-state":i===edit?"current":"done","aria-label":`Round ${i+1}, tap to edit`}},String(i+1));
@@ -5648,9 +5716,12 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const roundLabel=edit!=null?`Edit round ${cur+1}${spec.target?` of ${target}`:""}`:
     spec.target&&rows.length>=target?`${rows.length} rounds completed · ${target} prescribed`:
     `Round ${cur+1}${spec.target?` of ${target}`:""}`;
-  host.append(el("div",{className:"setlabel"},roundLabel));
+  const labelRow=el("div",{className:"setlabelrow"},el("div",{className:"setlabel"},roundLabel));
+  const unsaved=edit==null?null:unsavedTag(rows[edit]);
+  if(unsaved)labelRow.append(unsaved);
+  host.append(labelRow);
   const grid=el("div",{className:"circuitresult"});
-  const changed=()=>{if(edit==null)e.draft.dirty=true;else syncCircuitSummary(e);saveSession(s);};
+  const changed=()=>{if(edit==null)e.draft.dirty=true;else unsaved.hidden=!editPending(rows[edit]);saveSession(s);};
   const result=el("input",{type:"text",value:data.reps,attrs:{placeholder:"e.g. 1:42 or as prescribed"}});
   result.oninput=()=>{data.reps=result.value;changed();};
   grid.append(field(circuitResultLabel(ex),result));
@@ -5665,13 +5736,16 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   const note=el("input",{type:"text",value:data.note,attrs:{placeholder:"Optional round note"}});
   note.oninput=()=>{data.note=note.value;changed();};grid.append(el("div",{className:"full"},field("Note",note)));
   host.append(grid);
-  const actions=el("div",{className:"setactions mainrow"});
-  if(edit!=null){const save=el("button",{className:"primary"},`Save round ${cur+1}`);save.onclick=()=>{STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
+  const actions=el("div",{className:"setactions mainrow"}),subrow=el("div",{className:"setactions subrow"});
+  if(edit!=null){const save=el("button",{className:"primary"},`Save round ${cur+1}`);
+    save.onclick=()=>{saveRowEdit(rows[edit]);STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
+    const cancel=el("button",{className:"ghost"},"Cancel");
+    cancel.onclick=()=>{cancelRowEdit(rows[edit],s);STATE.setEdit=null;onchange("");};
     const del=el("button",{className:"ghost danger"},"Delete round");let armed=false;
     del.onclick=()=>{if(!armed){armed=true;del.textContent="Tap again to delete";del.classList.add("armed");
         setTimeout(()=>{armed=false;},4000);return;}
-      e.sets.splice(edit,1);renumber(e);c.rounds=e.sets.length;STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
-    actions.append(save,del);
+      deleteRound(e,edit);STATE.setEdit=null;saveSession(s);onchange("");};
+    actions.append(save);subrow.append(cancel,del);
   }else{const final=!!spec.target&&rows.length===spec.target-1;
     const log=el("button",{className:"primary"},final?"Log final round":
       spec.target&&rows.length>=target?"Log another round":`Log round ${rows.length+1}`);
@@ -5682,7 +5756,7 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
       if(final){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
       else{toast(`Round ${rows.length} logged`);onchange("");}};
     actions.append(log);
-  }host.append(actions);
+  }host.append(actions,subrow);
   if(edit==null&&rows.length){const finish=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},"Finish circuit now");
     finish.onclick=()=>openCircuitFinish(ex,e,s,idx,onchange);host.append(finish);}
 }
@@ -5828,7 +5902,7 @@ function buildSessionPayload(stored,program){
   s.session={...BLANK_SESSION,...(s.session||{})};
   if(!s.entries||typeof s.entries!=="object")s.entries={};
   Object.keys(s.entries).forEach(id=>{
-    const e={...blankEntry(),...s.entries[id]};normalizeEntry(e);s.entries[id]=e;
+    const stored=s.entries[id]||{},e={...blankEntry(),...stored};normalizeEntry(e,stored);s.entries[id]=e;
   });
   const week=Math.max(1,Math.floor(Number(s.week)||1));
   const day=txt(s.day);
