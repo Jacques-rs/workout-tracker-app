@@ -216,8 +216,8 @@
             .map(normalizeSession).filter(Boolean);
           if (run !== generation || !athletes[id]) return;
           const older = entry.sessions.filter(row => row.date <= sinceISO);
-          entry.sessions = latestPerSession(older.concat(
-            entry.sessions.filter(row => row.date > sinceISO), rows));
+          /* The poll answers for every date after `since`, so a session missing from it is gone. */
+          entry.sessions = latestPerSession(older.concat(rows));
         }
         entry.status = "ready";
         entry.error = null;

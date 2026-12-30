@@ -247,13 +247,14 @@ setTimeout(() => {
   ok(/Private strength block/.test(programmeHost.textContent), "Programme renders the library alone");
   ok(!/one@example/.test(programmeHost.textContent), "…without the account controls");
   let blockStarts = 0;
-  ui.init({ blockStart() { blockStarts++; const row = new Element("div"); row.textContent = "Block start row"; return row; } });
+  ui.init({ blockStart() { blockStarts++; const row = new Element("div"); row.textContent = "Block start row"; return row; },
+    runOrder() { const row = new Element("div"); row.textContent = "Run in order row"; return row; } });
   const ordered = new Element("div");
   blockStarts = 0;
   ui.renderProgramme(ordered);
   same(blockStarts, 1, "the app's block-start row is asked for once");
-  ok(/Private strength block[\s\S]*Block start row[\s\S]*Import from a file/.test(ordered.textContent),
-    "and sits under the active programme, before the library");
+  ok(/Private strength block[\s\S]*Block start row[\s\S]*Run in order row[\s\S]*Import from a file/.test(ordered.textContent),
+    "and sits under the active programme with the run-in-order switch, before the library");
 
   /* The workout browser is gone: a session that IS on this device is a date on the
      calendar, which is a better index than a flat list ever was. Only what the calendar
@@ -286,6 +287,8 @@ setTimeout(() => {
   same(line({}), "All training saved to your account", "everything saved is said once");
   same(line({ pending: 2 }), "2 workouts still to save to your account",
     "a waiting workout is not hidden behind 'all saved'");
+  same(line({ removing: 1 }), "1 workout still to remove from your account",
+    "nor is one waiting to be removed");
   same(line({ localOnly: 1 }), "1 workout saved on this device only",
     "nor is one the account cannot hold");
   same(line({ conflicts: 2 }), "All training saved to your account · 2 extra versions kept in Your data",

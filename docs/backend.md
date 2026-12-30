@@ -40,7 +40,7 @@ relational metadata columns:
 |---|---|
 | `programs` | A `tp-program-*` payload plus owner, title, version, revision and soft-delete timestamps |
 | `session_logs` | A `tp-session-*` snapshot plus owner, programme/conflict references, session metadata, revision and soft-delete timestamps |
-| `user_settings` | One row per owner: which optional fields are tracked and what the pain field is called, plus a per-field timestamp map. Preferences only — no workout payload, no health readings, nothing that reaches a log file |
+| `user_settings` | One row per owner: which optional fields are tracked, what the pain field is called, and whether a programme runs in order, plus a per-field timestamp map. Preferences only — no workout payload, no health readings, nothing that reaches a log file |
 
 One append-only record, `health_consents`: each health-data consent decision (`given`,
 `declined` or `withdrawn`) with the consent version and when it was made. See **Health-data

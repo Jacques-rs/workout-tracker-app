@@ -230,6 +230,9 @@ The bundled samples deliberately declare none, because they are what exercises s
 
 The leading `Day <N>` is parsed for the day index (colour bands in the spreadsheet, ordering here), so keep that prefix intact.
 
+The weekday is what puts a day on the calendar. A programme that names one in **no** day has no fixed
+days: the app runs a new one in order. Naming one in any day keeps them all on fixed days.
+
 ### Where validation happens — generator strict, app lenient
 
 Two checks, deliberately unequal.
@@ -432,6 +435,10 @@ round rows are complementary.
   logged set is in the file only once it was saved; until then the file has the logged values.
 - RPE may carry a half point (`"7.5"`); the picker offers 1–10 in 0.5 increments. Stored as a
   string, and legacy prose values remain readable — parse as a float if at all, never an integer.
+- **A typed number may use a decimal comma** (`"62,5"`), exported as typed. A plain float parse
+  reads it as 62; `docs/architecture.md` has the rule the app uses.
+- The app saves a pain score only from 0 to 10, and `""` for anything else. Logs from older builds
+  can hold an impossible one (`"55"`), kept as stored: treat it as a typing mistake, not a reading.
 - `tracking.perSetLogging` is unconditionally `true`: it is not a switch, it is how every exercise
   is logged. `false` appears in older files and keeps its meaning there.
 

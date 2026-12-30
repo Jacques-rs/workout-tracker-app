@@ -26,8 +26,10 @@ furniture under the session.
 **Tracking is date-first.** Every calendar date carries a workout state, and opening a date
 resolves to exactly one thing. That is the whole navigation model.
 
-**Home always shows today, never "the next thing"** — a home that silently shows tomorrow gets you
-doing the wrong session. On a rest day the same line points at the next one. Earlier sessions are
+**Home always shows today. For a programme with weekdays it never shows "the next thing"** — a home
+that silently shows tomorrow gets you doing the wrong session. On a rest day the same line points at
+the next one. A programme that runs in order has no tomorrow to show by mistake, so there the next
+session is what today is for. Earlier sessions are
 reached through a **week strip**, not a list: you almost always want the last one, and seven cells
 with the calendar's marks give that and where you are in the week in one row. Sync state is one line inside Account, never a badge on the home, so it cannot compete
 with today's session for attention.
@@ -48,6 +50,13 @@ any navigation problem, because you would train off it.
 
 A scheduled date that passes with nothing logged stays **not done** — greyed and quiet, never red,
 never auto-rolled forward.
+
+**A programme that names no weekday runs in order.** Giving its days a Monday, Tuesday and Wednesday
+nobody chose means training one a day late skips the next. So Today offers the next session on any
+day, nothing is ever missed, and the calendar shows only what was done. Starting a later week moves
+on: the athlete has decided, and an app that keeps bringing back last week's gap is nagging. One
+named weekday anywhere keeps the whole programme on fixed days, and a programme already on a phone
+stays there until the athlete switches it, because an update must not move anyone's training.
 
 **A wrong week is a correction; a different day is a second session.** Changing the week keeps what
 was logged and moves it to the same exercises, because the athlete did those sets and only the
