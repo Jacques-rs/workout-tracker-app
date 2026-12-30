@@ -287,8 +287,9 @@
         ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1]}`;
     }
 
-    /* The active programme, then the block start (the app's, passed in as
-       `blockStart`), then the library. Starting a workout is the hub's job, not this one. */
+    /* The active programme, then the block start and the run-in-order switch (the app's,
+       passed in as `blockStart` and `runOrder`), then the library. Starting a workout is
+       the hub's job, not this one. */
     function programmeSection(host, state) {
       const library = programs && programs.getState ? programs.getState()
         : { status: "offline", items: [], activeId: "", pending: false, error: null };
@@ -331,6 +332,7 @@
             if (options.onActivateProgram) await options.onActivateProgram(activeItem.id);
           })) : null,
           options.blockStart ? options.blockStart() : null,
+          options.runOrder ? options.runOrder() : null,
           quiet.length ? node(document, "div", { className: "prog-quiet" }, quiet) : null
         ]));
       }
