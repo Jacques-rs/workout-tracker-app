@@ -2747,6 +2747,34 @@ function nextScheduled(from){
   }
   return null;
 }
+/* Has the last block on the phone ended, with nothing left to train? Fixed days end with the
+   block's last week; in order, when no session is left to offer. Asked about a date with no
+   session on it, and only from today on: an earlier date reads as it did. The sample has no
+   coach to send another. */
+function blockFinished(iso){
+  const today=todayISO();
+  if(iso<today||APP.source==="sample"||nextScheduled(today))return false;
+  const b=orderBlockOn(today);
+  if(b)return !nextInOrder(b)&&startedInBlock(b).size>0;
+  const last=contextBlock(today);
+  return !!last&&last.until<=today;
+}
+/* What follows a finished block, from the library as last read: this never asks the network.
+   An old programme stays in the library, so one counts as next only if it is dated after this
+   block, or, with no date, changed after the active one and was never trained. */
+function afterBlock(){
+  const st=window.TPPrograms&&TPPrograms.getState?TPPrograms.getState():null;
+  const items=st&&Array.isArray(st.items)?st.items:[];
+  const active=items.find(i=>i.id===st.activeId),last=contextBlock(todayISO());
+  const logged=window.TPSessions&&TPSessions.getState?TPSessions.getState().items||[]:[];
+  const trained=i=>blocks().some(b=>!b.active&&txt(b.program.meta.block)===i.title)||
+    logged.some(x=>txt(x.block)===i.title);
+  const next=items.some(i=>i!==active&&(i.startDate?mondayOf(i.startDate)>last.sched.anchorMonday
+    :!!active&&i.updatedAt>active.updatedAt&&!trained(i)));
+  if(next)return {waiting:true,text:"Your next programme is ready on the Programme tab."};
+  if(programmeUpdateWaiting())return {waiting:true,text:"An update to this programme is ready on the Programme tab."};
+  return {waiting:false,text:"Your coach will send the next one."};
+}
 /* Is there a stored session under the open date + day? This is what separates "start"
    from "resume": the claim is a record on disk, not a flag in memory. */
 function sessionStored(){
@@ -4403,7 +4431,7 @@ function openClaimPicker(){
   sheetOpen("Doing a different day?",
     ordered?`${fmtDate(STATE.date)} · this programme runs in order${suggestion?`, and next is Week ${suggestion.week} · ${dayTheme(suggestion.day)}`:""}. ${effect}`
     :suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
-              :`${fmtDate(STATE.date)} is a rest day on the schedule. ${effect}`,
+              :`${fmtDate(STATE.date)} is ${blockFinished(STATE.date)?"after the end of this block":"a rest day on the schedule"}. ${effect}`,
     wrap);
 }
 function finishSession(){const done=sealSession();renderMain();
@@ -4433,6 +4461,7 @@ function confirmReopen(){
 function dateHead(s){
   const st=openState(s);
   const box=el("div",{className:"datehead",attrs:{"data-state":st}});
+  const ended=st==="rest"&&blockFinished(STATE.date);
   const top=el("div",{className:"dh-top"});
   top.append(el("div",{className:"dh-date"},fmtDateLong(STATE.date)));
   const rel=relDay(STATE.date);
@@ -4440,7 +4469,7 @@ function dateHead(s){
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
     ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
-    :(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
+    :ended?"Block finished":(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
   const claim=el("button",{className:"quietaction"},"Doing a different day?");
@@ -4453,6 +4482,7 @@ function dateHead(s){
     if(next)box.append(el("div",{className:"dh-status"},
       next.date?`Next session · ${fmtDateLong(next.date)} · Week ${next.week} · ${dayParts(next.day).short}`
         :`Next session · Week ${next.week} · ${dayTheme(next.day)}`));
+    if(ended)box.append(el("div",{className:"dh-status"},afterBlock().text));
     quiet.append(claim);
   }else if(st==="start"){
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
@@ -4592,6 +4622,15 @@ function homeToday(today){
     box.append(el("div",{className:"ht-action"},imp));
     return box;
   }
+  if(d.kind==="rest"&&blockFinished(today)){
+    const after=afterBlock();
+    box.append(el("div",{className:"ht-what"},el("strong",{},"Block finished")));
+    box.append(el("p",{className:"ht-note"},after.text));
+    const open=el("button",{className:after.waiting?"primary":"ghost"},"Open Programme");
+    open.onclick=openProgrammePage;
+    box.append(el("div",{className:"ht-action"},open));
+    return box;
+  }
   if(d.kind==="rest"){
     /* The one state with no action. A hub with no answer at all reads as broken, so the
        same line points at the next session. */
@@ -4618,7 +4657,8 @@ function homeToday(today){
    and its title is the way into the whole calendar. */
 function weekStrip(today){
   const box=el("div",{className:"homesection"});
-  const b=orderBlockOn(today)||blockForDate(today);
+  const rest=dateStateOf(today).kind==="rest";
+  const b=rest&&blockFinished(today)?null:orderBlockOn(today)||blockForDate(today);
   const title=el("button",{className:"hs-link"},[
     el("span",{},b?`This week · Week ${suggestedWeek(today)} of ${b.sched.weeks}`:"This week"),
     el("span",{attrs:{"aria-hidden":"true"}},"›")]);
@@ -4628,7 +4668,7 @@ function weekStrip(today){
   CAL_DOW.forEach(d=>grid.append(el("div",{className:"cal-dow"},d)));
   /* Scheduled-and-passed, offered only on a rest day: a session missed yesterday is the one
      thing you are likely to want then. Outlined, never red, and the offer is a quiet link. */
-  const missed=dateStateOf(today).kind==="rest"?lastMissed(today):null;
+  const missed=rest?lastMissed(today):null;
   const monday=mondayOf(today);
   for(let i=0;i<7;i++){
     const iso=addDays(monday,i),mark=calendarMark(iso);
