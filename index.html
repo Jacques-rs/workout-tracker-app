@@ -321,6 +321,7 @@
   /* Amber, because it is the one thing on this screen that wants a tap now. */
   .prog-update{color:var(--accent-ink);font-weight:700}
   .prog-active .mrow{margin-top:var(--s3);border-top:1px solid var(--line-soft)}
+  .prog-active .mrow.next{margin-top:0;border-top:0}
   .prog-quiet{display:flex;gap:var(--s4);flex-wrap:wrap;margin-top:var(--s2)}
 
   /* ---------- the calendar ----------
@@ -1228,11 +1229,11 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
   sessPrefix:"tp_sess_v1::", demoSessPrefix:"tp_demo_sess_v1::",
   sess:(d,day)=>`tp_sess_v1::${d}::${day}`,
   demoSess:(d,day)=>`tp_demo_sess_v1::${d}::${day}` };
-/* `date` is the primary axis and always starts at TODAY — the app never opens "the next
-   thing", because a screen that silently shows another day gets you doing the wrong
-   session. `week`, `day` and `block` (the programKey of the block the date is read
-   against) are DERIVED from it: read off the claim when a session is
-   stored on that date, else the schedule's suggestion. Nothing about the position is
+/* `date` is the primary axis and always starts at TODAY — the app never opens another date,
+   because a screen that silently shows another day gets you doing the wrong session.
+   `week`, `day` and `block` (the programKey of the block the date is read against) are
+   DERIVED from it: read off the claim when a session is stored on that date, else the
+   schedule's suggestion. Nothing about the position is
    stored separately: a stored position can disagree with the claim, and when it does it
    shows the wrong week's prescriptions. `focus` is the index of the exercise
    shown in the Log view, derived on a cold start from what is already ticked off, which
@@ -1526,7 +1527,7 @@ const FIELD_DEFS=[
 /* The athlete's bar and the plates they own, for the plate calculator beside the Load
    field (see the set editor section). An Olympic default so the screen isn't empty on
    day one; equipment, not a tracked field, so it is not in FIELD_DEFS. */
-const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",view:"focus",sv:1,restCue:false,
+const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",view:"focus",sv:2,restCue:false,
   plateConfig:{barKg:20,plates:[25,20,15,10,5,2.5,1.25]}};
 FIELD_DEFS.forEach(f=>SET_DEFAULTS[f.key]=true);
 let SETTINGS={...SET_DEFAULTS};
@@ -1534,7 +1535,10 @@ let SETTINGS={...SET_DEFAULTS};
    up in the wrong scope by accident. */
 const ACCOUNT_KEYS=["painLabel","plateConfig"].concat(FIELD_DEFS.filter(f=>!f.fixed).map(f=>f.key));
 const DEVICE_KEYS=["palette","accent","mode","view","sv","restCue"];
-function accountScoped(key){return ACCOUNT_KEYS.indexOf(key)>=0;}
+/* Whether a programme runs in order: one account key per programme, so a choice made for
+   one never overwrites another's. See runsInOrder(). */
+const ORDER_PREFIX="runInOrder:";
+function accountScoped(key){return ACCOUNT_KEYS.indexOf(key)>=0||key.indexOf(ORDER_PREFIX)===0;}
 /* The account half, as {values, at}: the value plus one ISO stamp per field, which is
    what makes the conflict rule last-write-wins PER FIELD. */
 let ACCOUNT_SETTINGS={values:{},at:{}};
@@ -1550,7 +1554,10 @@ function loadSettings(){
      would open straight onto the read-only Overview and look like logging had vanished.
      One-shot fix-up. */
   const needsView=!stored||!stored.sv;
-  if(needsView){SETTINGS.view="focus";SETTINGS.sv=1;}
+  if(needsView)SETTINGS.view="focus";
+  /* `sv` 1 is an install from before programmes could run in order. */
+  const needsOrder=!stored||!(stored.sv>=2);
+  SETTINGS.sv=2;
   ACCOUNT_SETTINGS=readAccountSettings();
   /* An install that predates the account scope has its tracked fields in the DEVICE
      record. Move them across with the athlete's real values and stamp them now: a
@@ -1565,8 +1572,9 @@ function loadSettings(){
     migrated=true;
   });
   applyAccountSettings();
-  if(needsView)saveSettings();
+  if(needsView||needsOrder)saveSettings();
   if(migrated)writeAccountSettings(true);
+  if(needsOrder)keepFixedDays();
 }
 /* The device half only. The account keys are stripped so a stale copy of them cannot sit
    in the device record and confuse a later reader. */
@@ -1607,20 +1615,26 @@ function writeAccountSettings(){
   }
   try{localStorage.setItem(LS.acct,JSON.stringify(ACCOUNT_SETTINGS));}catch(e){}
 }
-/* The one way to change a setting. Nothing else may assign into SETTINGS. */
-function setSetting(key,value){
+/* The one way to change a setting. Nothing else may assign into SETTINGS. `at` is only for
+   a default the app picks itself: an old stamp, so the athlete's own choice always wins. */
+function setSetting(key,value,at){
   if(!accountScoped(key)){SETTINGS[key]=value;saveSettings();return;}
   ACCOUNT_SETTINGS.values[key]=value;
-  ACCOUNT_SETTINGS.at[key]=new Date().toISOString();
+  ACCOUNT_SETTINGS.at[key]=at||new Date().toISOString();
   applyAccountSettings();
   writeAccountSettings();
 }
 /* A merged record arriving from another device. Adopted into the read model and
    repainted — the athlete may be looking at the very switch that changed. */
 function adoptAccountSettings(record){
+  const orders=()=>blocks().map(b=>b.sched.inOrder).join(),before=orders();
   ACCOUNT_SETTINGS={values:(record&&record.values)||{},at:(record&&record.at)||{}};
   applyAccountSettings();
+  refreshSchedule();
   repaintTracked();
+  if(orders()===before)return;
+  if(APP.route==="home")renderHome();
+  else if(APP.route==="programme")renderProgrammePage();
 }
 function repaintTracked(){
   if(APP.route==="account")renderAccountPage();
@@ -2322,6 +2336,35 @@ function anchorFor(program){
   const declared=(program&&program.meta&&program.meta.startDate)||"";
   return mondayOf(parseISO(declared)?declared:todayISO());
 }
+/* ---- running in order ----
+   A programme with no weekday named in any day either runs in order (the next session is
+   offered on any day) or sits on fixed days from Monday. The choice is an account setting,
+   so it follows the athlete. An absent choice means fixed days. A default carries one of
+   two old stamps, which makes the merge between phones come out the same in any order: a
+   phone that already had the programme beats one that has just got it, and the athlete's
+   own tap beats both. See docs/architecture.md, "Running in order". */
+const ORDER_NEW="1970-01-01T00:00:00.000Z",ORDER_KEPT="1970-01-02T00:00:00.000Z";
+function orderKey(program){return ORDER_PREFIX+programKeyOf(program);}
+function namesNoWeekday(program){
+  const days=dayEntries(program);
+  return !!days.length&&!days.some(d=>d.weekday||parseWeekday(d.label));
+}
+function runsInOrder(program){
+  return namesNoWeekday(program)&&ACCOUNT_SETTINGS.values[orderKey(program)]===true;
+}
+/* The default, once per programme: only one that is new here starts in order. */
+function defaultOrder(program,isNew){
+  if(!namesNoWeekday(program)||typeof ACCOUNT_SETTINGS.values[orderKey(program)]==="boolean")return;
+  setSetting(orderKey(program),isNew,isNew?ORDER_NEW:ORDER_KEPT);
+}
+/* Once, when a phone first runs a build that has the choice: every programme already on it
+   stays on fixed days, whatever default another phone may have picked. */
+function keepFixedDays(){
+  [cachedProgram()].concat(readArchive().map(b=>b.program)).forEach(p=>{
+    if(!p||!namesNoWeekday(p)||(ACCOUNT_SETTINGS.at[orderKey(p)]||"")>ORDER_KEPT)return;
+    setSetting(orderKey(p),false,ORDER_KEPT);
+  });
+}
 function scheduleFor(program,anchor){
   if(!program||!program.meta)return null;
   const weeks=Math.max(1,Math.floor(Number(program.meta.weeks)||1));
@@ -2339,7 +2382,7 @@ function scheduleFor(program,anchor){
     while(next<=7&&taken.has(next))next++;
     d.weekday=Math.min(next,7);taken.add(d.weekday);next++;
   });
-  return {anchorMonday:anchor||anchorFor(program),weeks,days};
+  return {anchorMonday:anchor||anchorFor(program),weeks,days,inOrder:runsInOrder(program)};
 }
 /* The live schedule for the loaded programme. null with no programme loaded, which every
    caller has to tolerate — "no programme" is one of the honest date states. */
@@ -2378,10 +2421,12 @@ function dateFor(week,dayLabel,sched){
   return addDays(s.anchorMonday,(w-1)*7+(day.weekday-1));
 }
 /* …and the other direction. null means the schedule has nothing on that date: before the
-   block, past its last week, or a weekday the programme does not train — a rest day. */
+   block, past its last week, or a weekday the programme does not train — a rest day. A
+   programme that runs in order has no dates at all; see nextInOrder(). */
 function scheduleForDate(date,sched){
   if(!sched){const b=blockForDate(date);return b?scheduleForDate(date,b.sched):null;}
   const s=sched;
+  if(s.inOrder)return null;
   const diff=daysBetween(s.anchorMonday,date);
   if(diff==null||diff<0)return null;
   const week=Math.floor(diff/7)+1;
@@ -2410,7 +2455,10 @@ function writeArchive(list){
   BLOCKS=null;invalidateSessionIndex();
 }
 /* Derived cache, oldest first: {key, program, sched, until, active}. `until` is the
-   Monday after the block's last owned week. Dropped by refreshSchedule and writeArchive. */
+   Monday after the block's last owned week. A block that runs in order takes as long as it
+   takes, so it owns every date until the next block starts. Dropped by refreshSchedule and
+   writeArchive. */
+const NO_END="9999-12-31";
 let BLOCKS=null;
 function blocks(){
   if(BLOCKS)return BLOCKS;
@@ -2424,7 +2472,8 @@ function blocks(){
   if(PROGRAM&&SCHEDULE)list.push({key:activeKey,program:PROGRAM,sched:SCHEDULE,active:true});
   list.sort((a,b)=>a.sched.anchorMonday<b.sched.anchorMonday?-1:a.sched.anchorMonday>b.sched.anchorMonday?1:0);
   list.forEach((b,i)=>{
-    const natural=addDays(b.sched.anchorMonday,b.sched.weeks*7),next=list[i+1];
+    const next=list[i+1];
+    const natural=b.sched.inOrder&&(next||b.active)?NO_END:addDays(b.sched.anchorMonday,b.sched.weeks*7);
     b.until=next&&next.sched.anchorMonday<natural?next.sched.anchorMonday:natural;
   });
   BLOCKS=list;
@@ -2458,6 +2507,41 @@ function blockOfSession(v,date){
   if(named.length===1)return named[0];
   if(named.length)return named.find(b=>b===blockForDate(date))||named[named.length-1];
   return contextBlock(date);
+}
+/* Every "week|day" of a block with a session, wherever its date fell. The account's list
+   fills in what was logged on another phone; this phone's own copy is the newer one. */
+function startedInBlock(b){
+  const out=new Set(),add=(week,day)=>out.add(week+"|"+day);
+  sessionIndex().byDate.forEach((_,date)=>sessionsOn(date).forEach(r=>{
+    if(r.block===b.key)add(r.week,r.day);}));
+  if(APP.source!=="sample"&&window.TPSessions&&TPSessions.getState)
+    (TPSessions.getState().items||[]).forEach(i=>{
+      if(sessionOfProgram(i,b.program)&&!sessionsOn(i.date).some(r=>r.day===i.day))add(i.week,i.day);
+    });
+  return out;
+}
+/* The next session of a block that runs in order: the first not started in the latest week
+   with a session in it, then on into the weeks after. Earlier gaps are left alone, and a
+   day with no exercises that week is not a session. null once nothing is left. */
+function nextInOrder(b){
+  const started=startedInBlock(b);
+  let week=1;
+  started.forEach(k=>{week=Math.max(week,parseInt(k,10));});
+  for(;week<=b.sched.weeks;week++){
+    const day=b.sched.days.find(d=>!started.has(week+"|"+d.label)&&
+      sessionExercises(b.program,week,d.label).length);
+    if(day)return {week,day:day.label};
+  }
+  return null;
+}
+/* The block that offers its next session on this date, or null. Only today: other dates
+   are not guessed. The active programme comes first, even one started before another. */
+function orderBlockOn(iso){
+  if(iso!==todayISO())return null;
+  const active=blocks().find(b=>b.active);
+  if(active&&active.sched.inOrder&&active.sched.anchorMonday<=iso)return active;
+  const b=blockForDate(iso);
+  return b&&b.sched.inOrder?b:null;
 }
 /* The programme and schedule of the open date. Everything that draws or exports a
    session asks these rather than PROGRAM, which is only the block being imported into. */
@@ -2498,8 +2582,14 @@ function suggestedStart(program){
   const declared=(program&&program.meta&&program.meta.startDate)||"";
   const thisMonday=mondayOf(todayISO());
   const prev=readArchive().slice().sort((a,b)=>a.anchorMonday<b.anchorMonday?-1:1).pop();
-  const prevEnd=prev?addDays(mondayOf(prev.anchorMonday),
+  let prevEnd=prev?addDays(mondayOf(prev.anchorMonday),
     Math.max(1,Math.floor(Number(prev.program.meta.weeks)||1))*7):"";
+  /* Its week count says nothing about when it ended; its last session does. */
+  if(prev&&runsInOrder(prev.program)){
+    const last=readPersonalSessions().filter(r=>sessionOfProgram(r.session,prev.program))
+      .map(r=>r.key.slice(LS.sessPrefix.length).split("::")[0]).sort().pop();
+    prevEnd=last?addDays(mondayOf(last),7):"";
+  }
   if(parseISO(declared)&&(!prev||mondayOf(declared)>mondayOf(prev.anchorMonday)))
     return {monday:mondayOf(declared),why:"declared",prev,prevEnd};
   if(prevEnd&&prevEnd>thisMonday)return {monday:prevEnd,why:"after",prev,prevEnd};
@@ -2571,30 +2661,46 @@ function dateStateOf(iso){
     return {kind:pick.status==="sealed"?"review":"resume",
       date,week:pick.week,day:pick.day,block:pick.block,claims};
   }
-  const suggestion=scheduleForDate(date);
-  const ctx=contextBlock(date);
+  const ordered=orderBlockOn(date),ctx=ordered||contextBlock(date);
+  if(ordered){
+    const next=nextInOrder(ordered);
+    if(next)return {kind:"start",date,week:next.week,day:next.day,block:ordered.key,claims:[]};
+  }
+  const suggestion=ordered?null:scheduleForDate(date);
   if(suggestion)return {kind:"start",date,week:suggestion.week,day:suggestion.day,
     block:blockForDate(date).key,claims:[]};
   return {kind:"rest",date,week:suggestedWeek(date),day:null,block:ctx?ctx.key:"",claims:[]};
 }
 /* A rest day has no (week, day) to show, but the claim picker still needs a sensible
-   week preselected — the week the block is in on that date, clamped to the block. */
+   week preselected — the week the block is in on that date, clamped to the block. In
+   order, that is the week trained on that date, else the week of the next session. */
 function suggestedWeek(iso){
-  const b=contextBlock(iso);
+  const b=orderBlockOn(iso)||contextBlock(iso);
   if(!b)return 1;
+  if(b.sched.inOrder){
+    const here=sortClaims(sessionsOn(iso)).find(r=>r.block===b.key),next=here||nextInOrder(b);
+    return next?next.week:b.sched.weeks;
+  }
   const diff=daysBetween(b.sched.anchorMonday,iso);
   if(diff==null)return 1;
   return Math.min(b.sched.weeks,Math.max(1,Math.floor(diff/7)+1));
 }
 /* The next date at or after `from` that the schedule has a session on, in whichever
    block. Bounded by the last block rather than searching forward forever, and used only
-   to point at the next session from a rest day — never to move anything. */
+   to point at the next session from a rest day — never to move anything. A block that runs
+   in order has no date to give, only the day it starts if that is still to come. */
 function nextScheduled(from){
   const list=blocks();
   if(!list.length)return null;
   const start=parseISO(from)?from:todayISO();
   const first=list[0].sched.anchorMonday,last=addDays(list[list.length-1].until,-1);
   for(let d=start<first?first:start;d&&d<=last;d=addDays(d,1)){
+    const b=blockForDate(d);
+    if(b&&b.sched.inOrder){
+      const next=b.until>todayISO()?nextInOrder(b):null,opens=b.sched.anchorMonday;
+      if(next)return {date:opens>todayISO()?opens:"",week:next.week,day:next.day};
+      d=addDays(b.until,-1);continue;
+    }
     const hit=scheduleForDate(d);
     if(hit)return {date:d,week:hit.week,day:hit.day};
   }
@@ -2791,6 +2897,7 @@ function loadProgram(obj){
   /* A different block retires the one it replaces; a revision keeps its key and passes
      straight through with its anchor. */
   APP.source="personal";
+  const was=cachedProgram();
   retireActiveBlock(key);
   PROGRAM=obj;localStorage.setItem(LS.prog,JSON.stringify(obj));
   const demo=$("#demoBanner");if(demo)demo.hidden=true;
@@ -2803,6 +2910,11 @@ function loadProgram(obj){
     if(back)saveAnchor(obj,back);
     else{fresh=suggestedStart(obj);saveAnchor(obj,fresh.monday);}
   }
+  /* A revision that changes how many weeks there are is a new block, but not a new
+     programme: it takes over the choice. */
+  const revised=was&&slug(was.meta.block)===slug(obj.meta.block)&&
+    slug(was.meta.athleteId||was.meta.athlete)===slug(obj.meta.athleteId||obj.meta.athlete);
+  defaultOrder(obj,!!fresh&&(!revised||runsInOrder(was)));
   refreshSchedule();
   /* A fresh import lands on TODAY, like every other entry point (see STATE). Today may
      well be a rest day, and the date view says so, offering the next session and the
@@ -2907,6 +3019,7 @@ async function boot(){
     dayLabel:dayLabelOn,
     onImport:requestProgramImport,
     blockStart:blockStartRow,
+    runOrder:runOrderRow,
     onActivateProgram:id=>{
       const result=window.TPPrograms&&TPPrograms.activate(id);
       if(!result||!result.ok)toast(result&&result.error&&result.error.message||"Programme unavailable");
@@ -3996,7 +4109,9 @@ function openClaimPicker(){
   if(!days.length){toast("This programme lists no training days.");return;}
   const sched=dateSchedule();
   const weeks=sched?sched.weeks:1;
-  const suggestion=scheduleForDate(STATE.date),stored=sessionsOn(STATE.date);
+  const ordered=!!(sched&&sched.inOrder),block=blockByKey(STATE.block);
+  const suggestion=ordered?block&&nextInOrder(block):scheduleForDate(STATE.date);
+  const stored=sessionsOn(STATE.date);
   let week=Math.min(weeks,Math.max(1,Number(STATE.week)||(suggestion?suggestion.week:1)));
   let day=txt(STATE.day)||(suggestion?suggestion.day:days[0]);
   const wrap=el("div");
@@ -4040,7 +4155,8 @@ function openClaimPicker(){
     ?"Change the week and what you logged moves with it. Change the day and it stays as its own session on this date."
     :"Nothing is moved — the session you create is what this date holds.";
   sheetOpen("Doing a different day?",
-    suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
+    ordered?`${fmtDate(STATE.date)} · this programme runs in order${suggestion?`, and next is Week ${suggestion.week} · ${dayTheme(suggestion.day)}`:""}. ${effect}`
+    :suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
               :`${fmtDate(STATE.date)} is a rest day on the schedule. ${effect}`,
     wrap);
 }
@@ -4077,7 +4193,7 @@ function dateHead(s){
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
     ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
-    :"Rest day — nothing scheduled"));
+    :(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
   const claim=el("button",{className:"quietaction"},"Doing a different day?");
@@ -4088,7 +4204,8 @@ function dateHead(s){
   if(st==="rest"){
     const next=nextScheduled(STATE.date);
     if(next)box.append(el("div",{className:"dh-status"},
-      `Next session · ${fmtDateLong(next.date)} · Week ${next.week} · ${dayParts(next.day).short}`));
+      next.date?`Next session · ${fmtDateLong(next.date)} · Week ${next.week} · ${dayParts(next.day).short}`
+        :`Next session · Week ${next.week} · ${dayTheme(next.day)}`));
     quiet.append(claim);
   }else if(st==="start"){
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
@@ -4184,13 +4301,16 @@ function progressWords(p){
 }
 /* The most recent scheduled date before `from` with nothing stored on it. Returns null
    as soon as the last scheduled day WAS trained, so this is an offer and never a list of
-   accusations — a missed date stays quiet and greyed, exactly as the calendar shows it. */
+   accusations — a missed date stays quiet and greyed, exactly as the calendar shows it.
+   A programme that runs in order has no dates to miss, so the search stops there. */
 function lastMissed(from){
   const list=blocks();
   if(!list.length)return null;
   for(let i=1;i<=14;i++){
     const d=addDays(from,-i);
     if(!d||d<list[0].sched.anchorMonday)break;
+    const b=blockForDate(d);
+    if(b&&b.sched.inOrder)return null;
     const hit=scheduleForDate(d);
     if(!hit)continue;
     if(sessionsOn(d).length)return null;
@@ -4217,7 +4337,7 @@ function homeToday(today){
        same line points at the next session. */
     const next=nextScheduled(today);
     box.append(el("div",{className:"ht-what"},
-      next?`Rest day · next is ${fmtDateLong(next.date)}`:"Rest day"));
+      next&&next.date?`Rest day · next is ${fmtDateLong(next.date)}`:"Rest day"));
     return box;
   }
   box.append(el("div",{className:"ht-what"},
@@ -4238,7 +4358,7 @@ function homeToday(today){
    and its title is the way into the whole calendar. */
 function weekStrip(today){
   const box=el("div",{className:"homesection"});
-  const b=blockForDate(today);
+  const b=orderBlockOn(today)||blockForDate(today);
   const title=el("button",{className:"hs-link"},[
     el("span",{},b?`This week · Week ${suggestedWeek(today)} of ${b.sched.weeks}`:"This week"),
     el("span",{attrs:{"aria-hidden":"true"}},"›")]);
@@ -4301,7 +4421,11 @@ function calendarRange(){
   const today=todayISO();
   const list=blocks();
   let first=list.length?addDays(list[0].sched.anchorMonday,-7):mondayOf(today);
-  let last=list.length?addDays(list[list.length-1].until,6):addDays(mondayOf(today),13);
+  const end=list.length?list[list.length-1]:null;
+  /* One with no end is drawn a week past today, or past its start if that is later. */
+  let last=!end?addDays(mondayOf(today),13)
+    :end.until!==NO_END?addDays(end.until,6)
+    :addDays(end.sched.anchorMonday>today?end.sched.anchorMonday:mondayOf(today),13);
   /* A session logged outside the block still has to be findable. */
   const reach=date=>{
     if(date<first)first=mondayOf(date);
@@ -4312,6 +4436,15 @@ function calendarRange(){
   if(mondayOf(today)<first)first=mondayOf(today);
   if(addDays(mondayOf(today),6)>last)last=addDays(mondayOf(today),6);
   return {first,last};
+}
+/* The week number beside a row of dates. In order, a row is named by the week trained in it,
+   because counting from the start would be a guess. 0 when there is none to give. */
+function calendarWeek(b,monday){
+  if(!b.sched.inOrder)return daysBetween(b.sched.anchorMonday,monday)/7+1;
+  let week=0;
+  for(let i=0;i<7;i++)sessionsOn(addDays(monday,i)).forEach(r=>{
+    if(r.block===b.key)week=Math.max(week,r.week);});
+  return week;
 }
 /* One mark per cell. "claimed" is a session that exists with nothing logged in it yet;
    "scheduled" is a date the plan wants and nothing has happened on — greyed and quiet,
@@ -4377,9 +4510,9 @@ function renderCalendar(){
   const many=blocks().length>1;
   for(let monday=range.first;monday&&monday<=range.last;monday=addDays(monday,7)){
     const b=blockForDate(monday);
-    const week=b?daysBetween(b.sched.anchorMonday,monday)/7+1:0;
+    const week=b?calendarWeek(b,monday):0;
     /* Only worth a row once there is a second block to tell it from. */
-    if(many&&week===1)grid.append(el("div",{className:"cal-block"},
+    if(many&&b&&monday===b.sched.anchorMonday)grid.append(el("div",{className:"cal-block"},
       txt(b.program.meta.block)||"Training block"));
     grid.append(el("div",{className:"cal-week"+(week?"":" out")},week?"W"+week:"·"));
     for(let i=0;i<7;i++){
@@ -4421,7 +4554,8 @@ function blockStartRow(){
   value.onclick=()=>{anchorEditing=!anchorEditing;renderProgrammePage();};
   box.append(el("div",{className:"mrow"},[
     el("span",{className:"mrow-l"},["Block start",infoBtn("Block start",
-      "Week 1 starts on this Monday, and every date the app suggests is counted from it. Sessions you have already logged keep their own dates — moving this moves the suggestion, never the record.")]),
+      SCHEDULE.inOrder?"From this Monday, Today offers this programme's next session. Sessions you have already logged keep their own dates."
+      :"Week 1 starts on this Monday, and every date the app suggests is counted from it. Sessions you have already logged keep their own dates — moving this moves the suggestion, never the record.")]),
     value]));
   if(!anchorEditing)return box;
   /* The block this one follows, and where it now stops — moving this Monday is what
@@ -4431,12 +4565,12 @@ function blockStartRow(){
   if(before)box.append(el("p",{className:"page-copy"},
     `Follows “${txt(before.program.meta.block)||"the last block"}”, which ends ${fmtDate(addDays(before.until,-1))}.`));
   const days=el("div",{className:"panel-days"});
-  SCHEDULE.days.forEach(d=>{
+  if(!SCHEDULE.inOrder)SCHEDULE.days.forEach(d=>{
     const p=dayParts(d.label);
     days.append(el("span",{className:"pd-item"},
       `${p.num||"·"} ${weekdayShort(d.weekday)||p.short}`));
   });
-  box.append(days);
+  if(days.children.length)box.append(days);
   const inp=el("input",{type:"date",value:SCHEDULE.anchorMonday,
     attrs:{"aria-label":"Block start date"}});
   inp.onchange=()=>{
@@ -4448,6 +4582,22 @@ function blockStartRow(){
   };
   box.append(el("div",{className:"panel-edit"},inp));
   return box;
+}
+/* In order or fixed days, for the active programme. Only one with no weekday named has the
+   choice. It changes what is suggested; a logged session is never read or written here. */
+function runOrderRow(){
+  if(!PROGRAM||!SCHEDULE||!namesNoWeekday(PROGRAM))return null;
+  const sw=el("button",{className:"sw",attrs:{role:"switch","aria-checked":String(SCHEDULE.inOrder),
+    "aria-label":"Run in order"}});
+  sw.onclick=()=>{
+    setSetting(orderKey(PROGRAM),!SCHEDULE.inOrder);
+    refreshSchedule();renderProgrammePage();
+    toast(SCHEDULE.inOrder?"Today offers your next session, on any day":"Sessions are on fixed days again");
+  };
+  return el("div",{className:"mrow next"},[
+    el("span",{className:"mrow-l"},["Run in order",infoBtn("Run in order",
+      "On: Today offers the next session you have not started, whatever day it is, and nothing counts as missed. Off: each session has a fixed day of the week, counted from Monday. Switching never changes a session you have logged.")]),
+    sw]);
 }
 /* The one question a new block asks: which Monday is week 1. The suggestion is already
    saved before this opens, so closing it keeps that — the import is never undone by a

@@ -131,7 +131,7 @@ const sandbox = {
     init(){}, open(){}, renderAccount(host){ host.append(textNode("Test account")); },
     handleKeydown(){ return false; }
   },
-  TPProfileUI: { init(){}, render(){} },
+  TPProfileUI: { init(options){ this.options = options; }, render(){} },
   /* Consent is given unless a test says otherwise, so the logging tests below see the
      health fields an athlete who consented sees. */
   TPConsent: {
@@ -1773,7 +1773,7 @@ console.log("\nsettings migration — an existing install lands on Log, not a bl
   app.loadSettings();
   is(app.SETTINGS.view, "focus", "a pre-existing install with no `sv` marker is moved to Log");
   is(app.SETTINGS.palette, "b", "…without disturbing an unrelated preference");
-  is(JSON.parse(store.get("tp_settings_v1")).sv, 1, "and the migration is persisted");
+  is(JSON.parse(store.get("tp_settings_v1")).sv, 2, "and the migration is persisted");
   app.SETTINGS = { ...app.SET_DEFAULTS };
 }
 
@@ -2280,6 +2280,231 @@ console.log("\nschedule fallbacks: unlabelled days, and no programme at all");
   is(app.dateFor(1, "Day 1 (Mon) - anything"), "", "and no date resolves");
   is(app.scheduleForDate(app.todayISO()), null, "and no date has anything on it");
   is(app.setAnchorMonday("2026-01-05"), "", "and the anchor cannot be set");
+}
+
+console.log("\nprogrammes that run in order: no weekday named in any day");
+{
+  /* A Wednesday, so "earlier this week" and "later this week" both exist. */
+  const realToday = app.todayISO;
+  const wed = "2026-07-15", on = iso => { app.todayISO = () => iso; };
+  const A = "Day 1 - Lower", B = "Day 2 - Upper", C = "Day 3 - Engine";
+  const program = (name, days, weeks, version) => ({ meta: { schema: "tp-program-2", block: name,
+    athlete: "Sample", athleteId: "sample", weeks, version: version || 1, days },
+    exercises: Array.from({ length: weeks }, (_, w) => days.map((day, i) => ({ id: `w${w + 1}d${i + 1}e1`,
+      week: w + 1, day, name: "Lift " + (i + 1), sets: "1", reps: "5", load: "100", rpe: "RPE 7",
+      tempo: "", rest: "", logHint: "", focus: "", progression: "" }))).flat() });
+  const inOrder = weeks => program("Any day", [A, B, C], weeks || 3);
+  const clean = () => { store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+    app.ACCOUNT_SETTINGS = { values: {}, at: {} }; app.anchorEditing = false;
+    app.PROGRAM = null; app.refreshSchedule(); on(wed); };
+  const boot = () => { app.PROGRAM = null; app.APP.source = null; app.loadSettings(); app.bootSurface(); };
+  const next = iso => { const d = app.dateStateOf(iso || app.todayISO()); return [d.kind, d.week, d.day]; };
+  const train = (iso, week, day) => { app.gotoDate(iso, "calendar"); app.applyClaim(week, day); app.startSession(); };
+  const home = () => { app.renderHome(); return stubFor("#homeBody"); };
+  const btn = (host, re) => host.findAll(n => n.tagName === "BUTTON").find(b => re.test(b.text));
+  const sessions = () => [...store.keys()].filter(k => k.startsWith("tp_sess_v1::")).map(k => k + store.get(k)).join();
+  const orderSwitch = () => { const row = app.runOrderRow(); return row && row.find(n => n.getAttribute("role") === "switch"); };
+  const stamps = () => Object.values(app.ACCOUNT_SETTINGS.values);
+
+  /* 1. Any day offers the next session, and nothing is missed. */
+  clean(); app.loadProgram(inOrder());
+  is(next(), ["start", 1, A], "a new one offers its first session on the day it is imported");
+  assert(!!btn(home(), /^Start session$/) && /Lower/.test(home().text), "…as Home's one action");
+  is(["2026-07-16", "2026-07-18", "2026-07-19", "2026-07-22"].map(iso => { on(iso); return next(iso); }),
+    Array(4).fill(["start", 1, A]), "and still offers it a day late, at the weekend or next week");
+  on(wed); train(wed, 1, A);
+  is(next(), ["resume", 1, A], "a started session is what its date holds");
+  on("2026-07-19");
+  is(next(), ["start", 1, B], "training late does not skip the session after it");
+  is(app.lastMissed("2026-07-19"), null, "no day behind it is missed");
+  assert(!btn(home(), /late$/) && !home().findAll(n => n.getAttribute("data-missed") === "true").length,
+    "so Home outlines nothing and offers nothing late");
+  on("2027-03-01");
+  is(next(), ["start", 1, B], "a long break does not run the block out");
+  is(app.STATE.date, wed, "asking never moves the open date");
+
+  /* 2. Next: the rest of the week being trained, then the week after. */
+  clean(); app.loadProgram(inOrder());
+  train("2026-07-13", 1, B);
+  is(next(), ["start", 1, A], "within the week, the first session not started comes first");
+  train("2026-07-14", 2, B);
+  is(next(), ["start", 2, A], "starting a later week moves on, and stops offering week 1's gaps");
+  on("2026-07-16"); train("2026-07-15", 2, A); train("2026-07-16", 2, C);
+  on("2026-07-17");
+  is(next(), ["start", 3, A], "a finished-off week leads to the first session of the week after");
+  train("2026-07-17", 1, A);
+  on("2026-07-18");
+  is(next(), ["start", 3, A], "filling an old gap does not go back to that week");
+  is(app.sessionsOn("2026-07-17").map(r => [r.week, r.day]), [[1, A]], "and an old gap can still be trained");
+  is(app.suggestedWeek("2026-07-18"), 3, "the claim picker opens on the week being trained");
+  [[A, "2026-07-20"], [B, "2026-07-21"], [C, "2026-07-22"]].forEach(([d, iso]) => train(iso, 3, d));
+  on("2026-07-23");
+  is(next()[0], "rest", "with the last week done there is nothing left to offer");
+  is(app.nextScheduled("2026-07-23"), null, "and no next session to point at");
+
+  /* A day with no rows in a week is not a session; offering it would block the queue. */
+  clean();
+  const deload = inOrder(); deload.exercises = deload.exercises.filter(e => e.id !== "w1d1e1");
+  app.loadProgram(deload);
+  is(next(), ["start", 1, B], "a day the week does not programme is passed over");
+
+  /* A v1 programme has no per-week rows. */
+  clean(); app.loadProgram({ meta: { block: "Old", athlete: "Sample", weeks: 2, days: [A, B] },
+    exercises: [A, B].map((day, i) => ({ id: "e" + i, day, name: "Lift", sets: "1", reps: "5" })) });
+  train("2026-07-13", 1, A); train("2026-07-14", 1, B);
+  is(next(), ["start", 2, A], "a tp-program-1 programme runs in order too");
+
+  /* A second phone has the account's sessions, not a copy on the device. */
+  clean(); app.loadProgram(inOrder());
+  let remote = [{ block: "Any day", athlete: "Sample", date: "2026-07-01", day: A, week: 2 },
+                { block: "Other", athlete: "Sample", date: "2026-07-02", day: A, week: 3 }];
+  sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ items: remote }), stage(){} };
+  is(next(), ["start", 2, B], "sessions in the account count as started, for their own programme only");
+  train("2026-07-13", 1, A);
+  remote = [{ block: "Any day", athlete: "Sample", date: "2026-07-13", day: A, week: 3 }];
+  is(next(), ["start", 1, B], "but this phone's own copy of a session wins over the account's");
+  delete sandbox.TPSessions; delete sandbox.window.TPSessions;
+
+  /* 3. The calendar shows what was done, and guesses nothing. */
+  clean(); app.loadProgram(inOrder());
+  train("2026-07-13", 2, A); app.sealSession();
+  is(app.calendarMark("2026-07-13"), "sealed", "a session done is marked on its date");
+  is(Array.from({ length: 60 }, (_, i) => app.addDays("2026-07-14", i)).filter(d => app.calendarMark(d) !== "none"), [],
+    "no other date, today or later, is marked");
+  app.showRoute("calendar");
+  const page = stubFor("#pageBody");
+  is(page.findAll(n => n.classList.contains("cal-week")).map(n => n.text).filter(t => t !== "·"), ["W2"],
+    "a row is named by the week trained in it, not by counting from the start");
+  is(app.calendarRange().last, "2026-07-26", "and the scroll ends a week past today");
+  is(next("2026-07-20")[0], "rest", "a later date offers no session");
+  app.gotoDate("2026-07-20", "calendar");
+  const later = app.dateHead(app.getSession()).text;
+  assert(/No session on this date/.test(later) && !/Rest day/.test(later), "and does not claim to be a rest day");
+  assert(/Next session · Week 2 · Upper/.test(later), "naming the next session with no date");
+  app.openClaimPicker();
+  assert(/runs in order/.test(stubFor("#sheetCopy").text) && !!sheetButton(/^Train Week 2 · D2$/),
+    "the claim picker opens on the next session");
+  app.sheetClose();
+
+  /* 4. Any weekday named: fixed days, as ever. */
+  clean(); app.loadProgram(program("Mixed days", ["Day 1 (Mon) - Lower", B, C], 2));
+  is([next("2026-07-13"), next("2026-07-14"), next("2026-07-15"), next("2026-07-16")[0]],
+    [["start", 1, "Day 1 (Mon) - Lower"], ["start", 1, B], ["start", 1, C], "rest"],
+    "one named weekday keeps the whole programme on fixed days");
+  is([app.calendarMark("2026-07-20"), app.lastMissed("2026-07-16").date], ["scheduled", wed],
+    "with future dates and missed days");
+  is([app.runOrderRow(), stamps()], [null, []], "and there is no switch, and nothing is stored about it");
+  app.setSetting(app.orderKey(app.PROGRAM), true); app.refreshSchedule();
+  is([app.SCHEDULE.inOrder, next("2026-07-14")], [false, ["start", 1, B]],
+    "even a stored choice cannot take it off its days");
+
+  /* 5. Already on the phone when the app is updated: the same dates as before. */
+  const installed = (settings) => { clean();
+    store.set("tp_settings_v1", JSON.stringify(settings || { view: "focus", sv: 1 }));
+    store.set("tp_program_v1", JSON.stringify(inOrder()));
+    store.set("tp_schedule_v1", JSON.stringify({ programKey: app.programKeyOf(inOrder()), anchorMonday: "2026-07-06" })); };
+  const fixedMarks = () => ["2026-07-06", "2026-07-08", "2026-07-09", "2026-07-20", "2026-07-23"].map(app.calendarMark);
+  const FIXED = ["scheduled", "scheduled", "none", "scheduled", "none"];
+  installed(); boot();
+  is([next(), fixedMarks()], [["start", 2, C], FIXED], "updating the app leaves it on fixed days");
+  on("2026-07-16"); assert(!!btn(home(), /late$/), "with its missed day still offered"); on(wed);
+  boot(); is(next(), ["start", 2, C], "on the next launch too");
+  app.loadProgram(program("Any day", [A, B, C], 3, 2));
+  is([next(), fixedMarks()], [["start", 2, C], FIXED], "a coach's revision keeps the choice");
+  const longer = program("Any day", [A, B, C], 5, 3);
+  app.loadProgram(longer);
+  is(app.SCHEDULE.inOrder, false, "and so does one that changes how many weeks it has");
+
+  clean(); app.loadProgram(inOrder());
+  const fresh1 = app.ACCOUNT_SETTINGS.at[app.orderKey(app.PROGRAM)];
+  clean(); app.loadProgram(program("Loses names", ["Day 1 (Mon) - L", "Day 2 (Tue) - U"], 2));
+  app.loadProgram(program("Loses names", ["Day 1 - L", "Day 2 - U"], 2, 2));
+  is(app.SCHEDULE.inOrder, false, "a revision that drops the weekday names stays on fixed days");
+  assert(app.ACCOUNT_SETTINGS.at[app.orderKey(app.PROGRAM)] > fresh1, "…and beats a phone that has just got it");
+
+  /* An earlier block, archived before the update. */
+  installed();
+  store.set("tp_blocks_v1", JSON.stringify([{ anchorMonday: "2026-06-15", program: program("Before", [A, B], 3) }]));
+  boot();
+  is([app.scheduleForDate("2026-06-16"), app.calendarMark("2026-06-16")], [{ week: 1, day: B }, "scheduled"],
+    "an archived block keeps its dates");
+  app.loadProgram(program("Before", [A, B], 3));
+  is(app.SCHEDULE.inOrder, false, "and its choice when it is used again");
+
+  /* The same programme on two phones, in either order of updating. */
+  const store2 = require(path.join(ROOT, "js", "settings-store.js"));
+  const key = app.orderKey(inOrder());
+  installed(); boot();
+  const kept = app.ACCOUNT_SETTINGS;
+  clean(); app.loadProgram(inOrder());
+  const fresh = app.ACCOUNT_SETTINGS;
+  is([kept.values[key], fresh.values[key]], [false, true], "(one phone had it, the other has just got it)");
+  is([store2.mergeRecords(kept, fresh).values[key], store2.mergeRecords(fresh, kept).values[key]], [false, false],
+    "the phone that already had it decides, whichever syncs first");
+  app.APP.route = "home"; app.renderHome();
+  app.adoptAccountSettings(store2.mergeRecords(fresh, kept));
+  is([app.SCHEDULE.inOrder, next()], [false, ["start", 1, C]], "and the other phone follows, on fixed days");
+  assert(/Engine/.test(stubFor("#homeBody").text), "with Home redrawn");
+  clean(); app.adoptAccountSettings(kept); app.loadProgram(inOrder());
+  is(app.SCHEDULE.inOrder, false, "a phone that already heard keeps the choice on import");
+  /* The old build keeps a record it does not understand; updating must not act on it. */
+  installed(); store.set("tp_account_settings_v1", JSON.stringify(fresh)); boot();
+  is(app.SCHEDULE.inOrder, false, "a default picked on another phone does not move this one on update");
+
+  /* 6. The switch. */
+  assert(sandbox.TPProfileUI.options.runOrder === app.runOrderRow, "the Programme tab is given the switch");
+  installed(); store.set(`tp_sess_v1::2026-07-06::${A}`, JSON.stringify({ block: "Any day", athlete: "Sample",
+    week: 1, day: A, date: "2026-07-06", status: "sealed", session: {}, entries: {} }));
+  boot();
+  const before = sessions();
+  is(orderSwitch().getAttribute("aria-checked"), "false", "the active programme has a switch, showing its choice");
+  app.showRoute("programme"); orderSwitch().onclick();
+  is([orderSwitch().getAttribute("aria-checked"), next()], ["true", ["start", 1, B]], "switching it on runs it in order");
+  assert(app.ACCOUNT_SETTINGS.at[key] > "2000", "stamped as the athlete's own choice, which beats any default");
+  is(store2.mergeRecords(kept, app.ACCOUNT_SETTINGS).values[key], true, "so it reaches the other phone");
+  boot(); is(app.SCHEDULE.inOrder, true, "and survives a restart");
+  orderSwitch().onclick();
+  is([next(), fixedMarks().slice(1)], [["start", 2, C], FIXED.slice(1)], "switching back puts the same dates back");
+  is(sessions(), before, "and neither way touches a logged session");
+
+  /* Blocks before and after one that runs in order. */
+  clean(); app.loadProgram(inOrder(2)); train("2026-07-13", 1, A);
+  on("2026-08-12");
+  app.loadProgram(program("Next one", ["Day 1 (Wed) - Lower"], 2));
+  is(app.SCHEDULE.anchorMonday, "2026-08-10", "the block after it starts this week, not by its week count");
+  is([next(), app.lastMissed("2026-08-13")], [["start", 1, "Day 1 (Wed) - Lower"],
+    { date: "2026-08-12", week: 1, day: "Day 1 (Wed) - Lower" }], "and keeps its own weekdays and missed days");
+  app.setAnchorMonday("2026-08-17");
+  is(next(), ["start", 1, B], "until it starts, the earlier one still offers its next session");
+  is([next("2026-08-13")[0], app.nextScheduled("2026-07-15")], ["rest", { date: "", week: 1, day: B }],
+    "with no date of its own");
+  is(app.lastMissed("2026-08-16"), null, "and nothing missed behind it");
+  clean(); app.loadProgram(inOrder()); app.setAnchorMonday("2026-07-20");
+  is([next()[0], app.nextScheduled(wed)], ["rest", { date: "2026-07-20", week: 1, day: A }],
+    "a start the athlete put off is waited for, and named");
+  assert(/Rest day · next is/.test(home().text), "on Home too");
+
+  /* Done early: the next block need not wait out the weeks it was written for. */
+  clean(); app.loadProgram(inOrder(6)); train("2026-07-13", 1, A); app.loadProgram(program("Then", [A, B], 2));
+  is(app.SCHEDULE.anchorMonday, "2026-07-20", "a block after one trained this week starts next Monday");
+  on("2026-07-22"); train("2026-07-22", 1, B);
+  is(app.nextScheduled("2026-07-15"), { date: "", week: 1, day: A },
+    "an earlier block that has been replaced has no next session");
+  app.showRoute("programme"); app.anchorEditing = true;
+  assert(!app.blockStartRow().find(n => n.classList.contains("panel-days")), "Block start lists no weekdays for it");
+  app.anchorEditing = false;
+  /* Using the earlier block again, while the later one is still on the phone. */
+  app.loadProgram(inOrder(6)); on("2026-07-23");
+  is(next(), ["start", 1, B], "a block used again is the one Today offers");
+  assert(/Week 1 of 6/.test(home().text), "and the one the week strip counts in");
+
+  /* Fixed days first, with one missed, then a block in order that is finished. */
+  clean(); app.loadProgram(program("Fixed", ["Day 1 (Mon) - L", "Day 2 (Fri) - U"], 1)); app.setAnchorMonday("2026-07-06");
+  train("2026-07-06", 1, "Day 1 (Mon) - L");
+  app.loadProgram(program("Short", [A], 1)); train("2026-07-14", 1, A);
+  is([next()[0], app.lastMissed(wed)], ["rest", null], "training in order since then clears an older missed day");
+
+  clean(); app.todayISO = realToday;
 }
 
 console.log("\na session names the day it was done, not the day it was planned");

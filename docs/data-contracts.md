@@ -230,6 +230,9 @@ The bundled samples deliberately declare none, because they are what exercises s
 
 The leading `Day <N>` is parsed for the day index (colour bands in the spreadsheet, ordering here), so keep that prefix intact.
 
+The weekday is what puts a day on the calendar. A programme that names one in **no** day has no fixed
+days: the app runs a new one in order. Naming one in any day keeps them all on fixed days.
+
 ### Where validation happens — generator strict, app lenient
 
 Two checks, deliberately unequal.
