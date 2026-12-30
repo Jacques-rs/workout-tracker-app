@@ -1421,6 +1421,9 @@ function openWorkout(source){
 }
 /* Open a date's own view from the hub or the calendar. */
 function gotoDate(iso,from){
+  /* Past midnight with no resume event, the day drawn as today is yesterday: show the new
+     today instead of opening it. Any other cell was picked by its own date. */
+  if(iso===DRAWN_ON&&refreshToday())return;
   APP.from=from||"home";
   adoptDate(iso);
   showRoute("date");
@@ -4024,10 +4027,21 @@ function weekStrip(today){
   }
   return box;
 }
+/* The date the hub or the calendar on screen was drawn for. */
+let DRAWN_ON="";
+/* Redraws whichever of the two is showing once the date has moved on, and says whether it
+   did. Never the date view: a session that runs past midnight keeps its own date. */
+function refreshToday(){
+  if(DRAWN_ON===todayISO())return false;
+  if(APP.route==="home")renderHome();
+  else if(APP.route==="calendar")renderCalendar();
+  else return false;
+  return true;
+}
 function renderHome(){
   const host=$("#homeBody");if(!host)return;
   host.innerHTML="";
-  const today=todayISO();
+  const today=DRAWN_ON=todayISO();
   host.append(el("div",{className:"home-kicker"},
     (PROGRAM&&txt(PROGRAM.meta.block))||"Training Tracker"));
   host.append(homeToday(today));
@@ -4104,12 +4118,12 @@ function calendarLegend(){
 function renderCalendar(){
   const host=$("#pageBody");if(!host)return;
   host.innerHTML="";
+  const today=DRAWN_ON=todayISO();
   if(!PROGRAM){
     host.append(el("p",{className:"page-copy"},
       "Import a programme and the block appears here as dates."));
     return;
   }
-  const today=todayISO();
   const range=calendarRange();
   const grid=el("div",{className:"cal"});
   /* The key to the marks: learned once, so it waits behind the corner's info button. */
@@ -5919,6 +5933,9 @@ $("#tabAccount").onclick=openAccountPage;
 $("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();else openAccountPage();};
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
+/* All three, because an installed iPhone app can resume without a visibility change. */
+if(document.addEventListener)document.addEventListener("visibilitychange",refreshToday);
+if(window.addEventListener)["pageshow","focus"].forEach(type=>window.addEventListener(type,refreshToday));
 $("#ctxBtn").onclick=openClaimPicker;
 $("#sheetClose").onclick=sheetClose;
 $("#sheetBg").onclick=sheetClose;
