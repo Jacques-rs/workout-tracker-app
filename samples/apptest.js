@@ -3111,6 +3111,9 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     is(entry().sets[0].reps, "33", "…while Save keeps it");
     editStart(); actionBtn(exCards()[0], /^Save set 1/).onclick();
     assert(!entry().sets[0].edit && !entry().sets[0].holdStart, "saving mid-hold leaves no stopwatch running on the set");
+    editStart(); actionBtn(exCards()[0], /^Cancel/).onclick();
+    assert(!JSON.parse(app.localStorage.getItem(app.sessionKey())).entries.w1d1e1.sets[0].edit,
+      "cancelling mid-hold drops the running stopwatch from the saved copy too");
 
     clock.now = realNow; app.setInterval = realSet; app.clearInterval = realClear;
   }

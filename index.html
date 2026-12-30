@@ -3037,8 +3037,9 @@ function openRowEdit(r){
 function editedKeys(r){return r&&r.edit?ROW_KEYS.filter(k=>txt(r.edit[k])!==txt(r[k])):[];}
 function editPending(r){return editedKeys(r).length>0;}
 function saveRowEdit(r){editedKeys(r).forEach(k=>{r[k]=txt(r.edit[k]);});delete r.edit;}
-/* Saves only when there was a change to drop: a session merely looked at was not edited. */
-function cancelRowEdit(r,s){const had=editPending(r);delete r.edit;if(had)saveSession(s);}
+/* Saves only when there was something to drop, a running stopwatch included: a session
+   merely looked at was not edited. */
+function cancelRowEdit(r,s){const had=editPending(r)||!!txt(r.edit&&r.edit.holdStart);delete r.edit;if(had)saveSession(s);}
 /* The row being edited, or null for the draft. An unsaved edit reopens by itself, so
    leaving mid-edit or reloading comes back to Save / Cancel rather than hiding it. */
 function editIndex(rows){
