@@ -726,11 +726,14 @@ console.log("\nediting and deleting a committed set");
   is(app.STATE.setEdit, 0, "tapping a committed chip opens it for editing");
   chooseRpe(C, "8.5");
   C = logCardNode();
-  is(app.getSession().entries[ex.id].sets[0].rpe, "8.5", "the edit writes into the committed row, not the draft");
+  is(app.getSession().entries[ex.id].sets[0].rpe, "9", "an unsaved edit leaves the committed row alone");
   is(app.getSession().entries[ex.id].draft.rpe, "7", "…and the draft is untouched while editing");
 
   actionBtn(C, /Save set 1/).onclick();
   is(app.STATE.setEdit, null, "saving returns to the draft");
+  is(app.getSession().entries[ex.id].sets[0],
+     { set: 1, load: "100", reps: "4", rpe: "8.5", painDuring: "", note: "too heavy" },
+     "…and Save writes the edit into the row, with no bookkeeping left on it");
   is(app.getSession().entries[ex.id].load, "80", "the flat summary follows the edit (80 is now the mode of 80,80,80)");
 
   /* Re-open, then Cancel must leave the edit exactly where it was. */
@@ -753,6 +756,164 @@ console.log("\nediting and deleting a committed set");
   is(app.getSession().entries[ex.id].sets.length, 2, "the second tap deletes");
   is(app.getSession().entries[ex.id].sets.map(r => r.set), [1, 2], "the remaining sets renumber from 1");
   is(app.STATE.setEdit, null, "deleting returns to the draft rather than an edit for a row that moved");
+}
+
+console.log("\nCancel restores a logged set, and an unsaved edit is neither lost nor exported");
+{
+  const setup = () => {
+    loadFixture("program.v2.sample.json");
+    app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
+    const ex = app.dayExercises()[1];
+    type(setInputs(logCardNode())[0], "80"); type(setInputs(logCardNode())[1], "8");
+    actionBtn(logCardNode(), /Log set 1/).onclick();
+    actionBtn(logCardNode(), /Log set 2/).onclick();
+    chipsOf(logCardNode())[0].onclick();
+    return ex;
+  };
+  const entry = ex => app.getSession().entries[ex.id];
+  const exported = ex => app.buildSessionExport().entries.find(x => x.exercise === ex.name);
+  /* What a killed PWA comes back to: storage, and none of the runtime state. */
+  const reload = () => { app.STATE.setEdit = null; app.invalidateSessionIndex(); };
+
+  let ex = setup();
+  const before = JSON.stringify(entry(ex).sets.map(r => r.load)), flat = entry(ex).load;
+  let C = logCardNode();
+  type(setInputs(C)[0], "999");
+  is(JSON.stringify(entry(ex).sets.map(r => r.load)), before, "typing in an edit does not touch the logged set");
+  is(entry(ex).load, flat, "…or the flat summary");
+  is([exported(ex).load, exported(ex).sets.map(r => r.load)], [flat, ["80", "80"]], "…or the export");
+  assert(!JSON.stringify(exported(ex)).includes("999"), "…anywhere in it");
+  actionBtn(C, /Cancel/).onclick();
+  is(entry(ex).sets[0], { set: 1, load: "80", reps: "8", rpe: "", painDuring: "", note: "" },
+     "Cancel puts back exactly what was logged");
+  is(app.STATE.setEdit, null, "…and returns to the draft");
+
+  ex = setup();
+  type(setInputs(logCardNode())[0], "999");
+  reload();
+  C = logCardNode();
+  is(setInputs(C)[0].value, "999", "after a reload the half-typed edit is still on screen");
+  assert(!!actionBtn(C, /Save set 1/), "…as an edit of that set, not as a new one");
+  assert(C.findAll(n => n.classList.contains("copiedtag") && !n.hidden).some(n => /not saved/.test(n.text)),
+    "…and says it is not saved");
+  is(app.statusLine(ex, entry(ex)).includes("set 1 changed, not saved"), true, "Overview says so too");
+  actionBtn(C, /Cancel/).onclick();
+  is(entry(ex).sets[0].load, "80", "Cancel after a reload still restores the logged value");
+  reload();
+  assert(!actionBtn(logCardNode(), /Save set/), "…and the discarded edit does not come back");
+
+  ex = setup();
+  type(setInputs(logCardNode())[0], "85");
+  app.stepFocus(1); app.stepFocus(-1);
+  C = logCardNode();
+  is(setInputs(C)[0].value, "85", "leaving the exercise mid-edit keeps the edit");
+  chipsOf(C)[0].onclick();
+  is(setInputs(logCardNode())[0].value, "85", "tapping its own chip does not drop it either");
+  actionBtn(logCardNode(), /Save set 1/).onclick();
+  is(entry(ex).sets.map(r => r.load), ["85", "80"], "Save commits it");
+
+  /* Opening a set and typing nothing leaves nothing behind. */
+  ex = setup();
+  C = logCardNode();
+  type(setInputs(C)[0], "81"); type(setInputs(C)[0], "80");
+  reload();
+  assert(!actionBtn(logCardNode(), /Save set/), "an edit typed back to the logged value is not an unsaved edit");
+
+  /* Looking at a set is not editing the session. */
+  const stamp = app.getSession().editedAt;
+  chipsOf(logCardNode())[0].onclick();
+  actionBtn(logCardNode(), /Cancel/).onclick();
+  is(app.getSession().editedAt, stamp, "opening a set and cancelling does not mark the session edited");
+
+  /* Finish and export ask about it, exactly as they do for a typed set. */
+  ex = setup();
+  type(setInputs(logCardNode())[0], "85");
+  app.exportSession();
+  is(stubFor("#sheetTitle").text, "1 change typed but not saved", "Export with an unsaved edit asks first");
+  assert(stubFor("#sheetBody").text.includes(`${ex.name} · set 1 · Load 80 → 85`), "…naming the set and what changed");
+  sheetButton(/^Discard$/).onclick();
+  is(entry(ex).sets.map(r => r.load), ["80", "80"], "Discard keeps the logged values");
+  is(app.typedDrafts(app.getSession()).length, 0, "…and drops the edit");
+  ex = setup();
+  type(setInputs(logCardNode())[0], "85");
+  app.startSession();
+  app.confirmFinish();
+  sheetButton(/^Save it$/).onclick();
+  is([entry(ex).sets.map(r => r.load), app.getSession().status], [["85", "80"], "sealed"],
+     "Finish asks too, and Save it saves it first");
+}
+
+console.log("\ndeleted sets stay deleted, including the last one");
+{
+  const reread = ex => { app.STATE.setEdit = null; return app.getSession().entries[ex.id]; };
+  const del = (n, re) => { chipsOf(logCardNode())[n].onclick();
+    const b = actionBtn(logCardNode(), re || /Delete set/); b.onclick(); b.onclick(); };
+  const summaryLoad = () => logCardNode().findAll(n => n.tagName === "DETAILS")
+    .find(d => /Summary/.test(d.text)).findAll(n => n.tagName === "INPUT")[0];
+
+  loadFixture("program.v2.sample.json");
+  app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
+  const ex = app.dayExercises()[1];
+  type(setInputs(logCardNode())[0], "80");
+  actionBtn(logCardNode(), /Log set 1/).onclick();
+  type(setInputs(logCardNode())[0], "90");
+  actionBtn(logCardNode(), /Log set 2/).onclick();
+  type(summaryLoad(), "85");
+  del(1);
+  is(reread(ex).sets.map(r => r.load), ["80"], "a deleted set stays deleted after a reload");
+  is(reread(ex).draft.load, "80", "…and the next set is copied from the one that is left, as its tag says");
+  del(0);
+  is(reread(ex).sets, [], "deleting the last set leaves none, even with a typed summary");
+  is(reread(ex).sets, [], "…on every later read");
+  is(reread(ex).load, "85", "…and the typed summary is still the athlete's");
+  is(reread(ex).draft.load, "", "…with nothing copied from a set that is gone");
+
+  /* Typing only in Summary, on an exercise with no sets. */
+  loadFixture("program.v2.sample.json");
+  app.STATE.week = 1; app.STATE.focus = 1; app.STATE.setEdit = null;
+  const ex2 = app.dayExercises()[1];
+  type(summaryLoad(), "70");
+  is(reread(ex2).sets, [], "typing only in Summary never creates a set");
+  is(reread(ex2).load, "70", "…and keeps what was typed");
+  const out = app.buildSessionExport().entries.find(x => x.exercise === ex2.name);
+  is([out.load, out.sets], ["70", []], "…in the export as well");
+  is(app.statusLine(ex2, reread(ex2)), "Summary filled in, no sets logged", "Overview does not call it untouched");
+
+  /* Rounds. */
+  const rows = loadSynthetic([{ name: "Detailed", sets: "4 rounds", reps: "10 swings", logHint: "Round splits" }]);
+  app.STATE.focus = 0; app.STATE.setEdit = null;
+  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Round details/).onclick();
+  const roundInputs = () => logCardNode().findAll(n => n.classList.contains("circuitresult"))[0]
+    .findAll(n => n.tagName === "INPUT");
+  type(summaryLoad(), "16");
+  is([reread(rows[0]).sets, app.statusLine(rows[0], reread(rows[0]))], [[], "Summary filled in, no rounds logged"],
+     "typing only in Summary never creates a round");
+  type(summaryLoad(), "");
+  type(roundInputs()[0], "1:40"); type(roundInputs()[1], "16");
+  buttonOf(logCardNode(), /Log round 1/).onclick();
+  type(roundInputs()[0], "1:50"); chooseRpe(logCardNode(), "9");
+  buttonOf(logCardNode(), /Log round 2/).onclick();
+
+  chipsOf(logCardNode())[0].onclick();
+  type(roundInputs()[0], "9:99");
+  is(reread(rows[0]).sets[0].reps, "1:40", "typing in a round edit does not touch the logged round");
+  assert(!JSON.stringify(app.buildSessionExport()).includes("9:99"), "…or the export");
+  is(roundInputs()[0].value, "9:99", "…and survives a reload, unsaved");
+  actionBtn(logCardNode(), /Cancel/).onclick();
+  is(reread(rows[0]).sets[0].reps, "1:40", "Cancel puts the round back");
+  chipsOf(logCardNode())[0].onclick();
+  type(roundInputs()[0], "1:42");
+  actionBtn(logCardNode(), /Save round 1/).onclick();
+  is(reread(rows[0]).sets[0], { set: 1, load: "16", reps: "1:42", rpe: "", painDuring: "", note: "" }, "Save commits it");
+
+  del(1, /Delete round/);
+  is([reread(rows[0]).sets.length, reread(rows[0]).reps, reread(rows[0]).rpe], [1, "1 round", ""],
+     "a deleted round takes its own RPE out of the summary");
+  del(0, /Delete round/);
+  const left = reread(rows[0]);
+  is([left.sets, left.load, left.reps, left.rpe], [[], "", "", ""], "deleting the last round leaves no round and no headline");
+  is(app.statusLine(rows[0], left), "Not started", "…and the circuit reads as untouched");
+  is(app.buildSessionExport().entries[0].sets, [], "…in the export too");
 }
 
 console.log("\nset transitions do not summon the keyboard");
