@@ -367,6 +367,8 @@
     text-align:left;padding:var(--s3);background:transparent;border:1px solid var(--line);
     border-radius:var(--r-sm);color:var(--muted);font-size:var(--t-sm);min-height:var(--h-tap)}
   .actrow strong{color:var(--ink-dim);font-weight:700}
+  /* The session already on screen is not something to tap. */
+  .datelist div.actrow{border-color:transparent}
   .act-note{font-size:var(--t-xs);color:var(--muted);font-weight:400;max-width:100%;
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .actlbl{display:block;margin-top:var(--s4)}
@@ -775,6 +777,7 @@
   .sheet-title{font-size:var(--t-md);font-weight:800;line-height:1.25}
   .sheet-copy{font-size:var(--t-sm);color:var(--muted);line-height:1.45;margin-top:2px}
   .sheet-close{flex:0 0 auto;width:38px;height:38px;padding:0;border-radius:50%}
+  .sheet-stuck{margin-top:var(--s3);overflow-wrap:anywhere}
   .sheet-actions{display:flex;gap:var(--s2);margin-top:var(--s4)}
   .sheet-actions>button{flex:1 1 0;min-height:var(--h-tap)}
   .rpe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2)}
@@ -2552,11 +2555,11 @@ function recoverBlocks(){
    auto-rolled forward. See docs/design-rationale.md. */
 function sortClaims(list){
   const order=dayLabels();
-  /* An open session first: if a date holds two, the one still being logged is the one
-     you meant to open. Two sessions on one date are allowed and listed — not designed
-     for, but never silently dropped. */
+  /* An open session first, then the one touched last: if a date holds two, the one still
+     being logged is the one you meant to open. sessionList() offers the other. */
   return list.slice().sort((a,b)=>
     (a.status==="sealed"?1:0)-(b.status==="sealed"?1:0)||
+    (a.editedAt===b.editedAt?0:a.editedAt>b.editedAt?-1:1)||
     order.indexOf(a.day)-order.indexOf(b.day));
 }
 function dateStateOf(iso){
@@ -2626,16 +2629,114 @@ function openDate(iso){
   renderHeader();
   renderMain();resetViewScroll();
 }
-/* Claiming is a WRITE, not navigation: it says "this date is week W, day D". A session
-   already stored under the resulting key has its week rewritten, because the claim is
-   the athlete's own correction. Nothing is created otherwise, so browsing weeks never
-   litters the calendar with empty sessions. */
-function applyClaim(week,day){
-  STATE.week=Math.max(1,Math.floor(Number(week)||1));
+/* ---------- moving a session to another week ----------
+   Entries are keyed by exercise id and an id belongs to one week, so changing the week
+   means re-filing every entry under the new week's row for the same exercise. A wrong
+   match puts a set under the wrong lift, so anything short of certain is `stuck` and the
+   athlete decides. See docs/architecture.md, "Changing the week or day". */
+function entryLogged(e){
+  return entryState(e)!=="todo"||["load","reps","rpe","painDuring","notes"].some(k=>txt(e[k]));
+}
+/* ASCII punctuation and dashes only: normName() drops every non-Latin letter, which would
+   make two different exercises equal. */
+function exerciseName(ex){
+  return txt(ex.name).toLowerCase().replace(/[\s!-\/:-@\[-`{-~\u2010-\u2015]+/g," ").trim();
+}
+/* The one row in `next` that is `ex`, or null. A name used twice in a day is told apart by
+   its sets and reps, never by position. */
+function sameExercise(ex,old,next){
+  const name=exerciseName(ex),rx=x=>txt(x.sets)+"|"+txt(x.reps);
+  let from=old.filter(x=>exerciseName(x)===name),to=next.filter(x=>exerciseName(x)===name);
+  const row=to.find(x=>x.id===ex.id);
+  if(row)return row;                                   /* v1: every week is the same rows */
+  if(from.length>1||to.length>1){
+    from=from.filter(x=>rx(x)===rx(ex));to=to.filter(x=>rx(x)===rx(ex));
+  }
+  return from.length===1&&to.length===1?to[0]:null;
+}
+/* Would what was logged still mean the same under the other row? 45 seconds must not
+   become 45 reps, nor rounds an AMRAP score. */
+function measuredAlike(e,a,b){
+  const ca=circuitOf(a),cb=circuitOf(b);
+  if(ca||cb)return !!ca&&!!cb&&ca.kind===cb.kind;
+  return metricOf(a).unit===metricOf(b).unit||
+    !(txt(e.reps)||txtCol(e.sets,"reps").length||(draftDirty(e)&&txt(e.draft.reps)));
+}
+/* What changing `s` from one week to another would do. Changes nothing itself. */
+function planWeekMove(s,program,day,from,to){
+  const old=sessionExercises(program,from,day),next=sessionExercises(program,to,day);
+  const moves=[],stuck=[];
+  old.forEach(ex=>{
+    const e=s.entries[ex.id];
+    if(!e)return;
+    const hit=sameExercise(ex,old,next);
+    if(hit&&hit.id===ex.id)return;
+    const there=hit&&!old.some(x=>x.id===hit.id)?s.entries[hit.id]:null;
+    let why="";
+    if(!hit)why=next.some(x=>exerciseName(x)===exerciseName(ex))
+      ?`Can't tell which one in Week ${to} it matches`:`Not in Week ${to}`;
+    else if(entryLogged(e)&&!measuredAlike(e,ex,hit))why=`Measured differently in Week ${to}`;
+    else if(there&&entryLogged(there))why=`Already has sets under Week ${to}`;
+    if(why&&entryLogged(e))stuck.push({ex,e,why});
+    moves.push({ex,e,to:why?null:hit});
+  });
+  return {moves,stuck};
+}
+/* Vacate every old id before filling any new one, so no entry can land on another. */
+function moveEntries(s,moves){
+  moves.forEach(m=>{delete s.entries[m.ex.id];});
+  moves.forEach(m=>{
+    if(!m.to)return;
+    /* Only an unlogged entry gets here unalike: its circuit mode means nothing there. */
+    if(!measuredAlike(m.e,m.ex,m.to))m.e.circuit=null;
+    m.e.name=m.to.name;s.entries[m.to.id]=m.e;
+  });
+}
+function confirmWeekMove(stuck,week,remove){
+  const body=el("div"),n=stuck.length;
+  stuck.forEach(({ex,e,why})=>{
+    const what=[summaryText(e),draftDirty(e)?"a set typed, not logged":"",txt(e.notes)?"a note":""]
+      .filter(Boolean).join(" · ")||(e.done?"marked done":"started");
+    body.append(el("div",{className:"sheet-stuck"},[el("strong",{},ex.name),
+      el("div",{className:"sheet-copy"},why+" · "+what)]));
+  });
+  const row=el("div",{className:"sheet-actions"});
+  const cancel=el("button",{className:"primary"},"Cancel");cancel.onclick=sheetClose;
+  const del=el("button",{className:"ghost danger"},"Remove and change");let armed=false;
+  del.onclick=()=>{
+    if(!armed){armed=true;del.textContent="Tap again to remove";del.classList.add("armed");return;}
+    sheetClose();remove();
+  };
+  row.append(del,cancel);body.append(row);
+  sheetOpen(`${n} exercise${n>1?"s":""} can't move to Week ${week}`,
+    `Nothing has changed. Cancel to keep everything as it is, or remove what you logged for ${n>1?"them":"it"} and change to Week ${week}.`,
+    body);
+}
+/* Claiming says "this date is week W, day D". A session already stored for that day is
+   adopted with its own block and, if the week differs, moved to the new one — the claim is
+   the athlete's own correction. Any other session on the date is left alone. Nothing is
+   created, so browsing weeks never litters the calendar with empty sessions, and nothing
+   is written unless the week really changes. */
+function applyClaim(week,day,removeStuck){
+  const before={...STATE};
+  const to=Math.max(1,Math.floor(Number(week)||1));
   STATE.day=txt(day)||null;
+  const stored=sessionsOn(STATE.date).find(r=>r.day===STATE.day);
+  if(stored&&stored.block)STATE.block=stored.block;
+  if(stored&&stored.week!==to){
+    const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,stored.week,to);
+    if(plan.stuck.length&&!removeStuck){
+      Object.assign(STATE,before);
+      confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true));
+      return;
+    }
+    moveEntries(s,plan.moves);
+    STATE.week=to;
+    /* saveSession() stamps week/day/date from STATE, which is exactly the claim. */
+    saveSession(s);
+  }
+  STATE.week=to;
   STATE.setEdit=null;
-  /* saveSession() stamps week/day/date from STATE, which is exactly the claim. */
-  if(sessionStored())saveSession(getSession());
   resetFocus();
   renderHeader();
   renderMain();resetViewScroll();
@@ -3243,8 +3344,8 @@ function sessionIndex(){
   if(!SESSION_INDEX)SESSION_INDEX=buildSessionIndex();
   return SESSION_INDEX;
 }
-/* Every stored session filed on this date. More than one is allowed and listed —
-   two sessions on one date is a real thing that happens, just not designed for. */
+/* Every stored session filed on this date. More than one is normal: changing the day
+   mid-session leaves the first as its own record. */
 function sessionsOn(date){
   const list=sessionIndex().byDate.get(txt(date));
   return list?list.slice():[];
@@ -3534,6 +3635,8 @@ function renderMain(){
   /* The date, what is on it, and one action — first, before anything that qualifies it. */
   if(list){
     m.append(dateHead(s));
+    const both=sessionList();
+    if(both)m.append(both);
     const acts=activityList(STATE.date);
     if(acts)m.append(acts);
   }
@@ -3824,6 +3927,29 @@ function sessionProgressLine(s){
   const touched=states.filter(x=>x!=="todo").length;
   return `${done} of ${exs.length} done`+(touched>done?` · ${touched-done} in progress`:"");
 }
+/* Every session on the open date, once there is one besides the session on screen: changing
+   the day leaves the first behind as its own record. The open one is a line, not a button;
+   tapping another only opens it. */
+function sessionList(){
+  const rows=sessionsOn(STATE.date);
+  if(!rows.some(r=>r.day!==STATE.day))return null;
+  if(!rows.some(r=>r.day===STATE.day))
+    rows.push({day:STATE.day,week:STATE.week,block:STATE.block,unsaved:true});
+  const order=dayLabels(),box=el("div",{className:"actlist datelist"});
+  box.append(el("div",{className:"lbl"},"Sessions on this date"));
+  rows.sort((a,b)=>order.indexOf(a.day)-order.indexOf(b.day)).forEach(r=>{
+    const here=r.day===STATE.day,p=r.unsaved?null:recordProgress(r);
+    const state=r.unsaved?"Not started":(r.status==="sealed"?"✓ Finished · ":"")+
+      (p.touched?progressWords(p):"nothing logged yet");
+    const b=el(here?"div":"button",{className:"actrow",attrs:here?{"aria-current":"true"}:{}},[
+      el("span",{className:"act-main"},[el("strong",{},"Week "+r.week),
+        ` · ${dayParts(r.day).short} · ${dayTheme(r.day)}`]),
+      el("span",{className:"act-note"},state+(here?" · on screen":" · Open ›"))]);
+    if(!here)b.onclick=()=>applyClaim(r.week,r.day);
+    box.append(b);
+  });
+  return box;
+}
 /* What a sealed day says about itself. Nothing about files: sync carries the session, and
    exportedAt stays in the record for the coaching side without being a thing to nag about. */
 function sealLine(s){
@@ -3839,7 +3965,7 @@ function openClaimPicker(){
   if(!days.length){toast("This programme lists no training days.");return;}
   const sched=dateSchedule();
   const weeks=sched?sched.weeks:1;
-  const suggestion=scheduleForDate(STATE.date);
+  const suggestion=scheduleForDate(STATE.date),stored=sessionsOn(STATE.date);
   let week=Math.min(weeks,Math.max(1,Number(STATE.week)||(suggestion?suggestion.week:1)));
   let day=txt(STATE.day)||(suggestion?suggestion.day:days[0]);
   const wrap=el("div");
@@ -3860,7 +3986,12 @@ function openClaimPicker(){
         el("span",{className:"dnum"},p.num||"·"),
         el("span",{className:"dwrap"},[el("span",{className:"dday"},p.short),
           el("span",{className:"dtheme"},dayTheme(d))])]);
-      b.onclick=()=>{day=d;paint();};
+      /* A day already logged on this date brings its own week, so picking it opens it. */
+      b.onclick=()=>{
+        const own=d===day?null:stored.find(r=>r.day===d);
+        if(own)week=own.week;
+        day=d;paint();
+      };
       list.append(b);
     });
     confirm.textContent=`Train Week ${week} · ${dayParts(day).num||dayParts(day).short}`;
@@ -3874,9 +4005,12 @@ function openClaimPicker(){
   const cancel=el("button",{className:"ghost"},"Cancel");cancel.onclick=sheetClose;
   row.append(cancel,confirm);
   wrap.append(stepper,list,row);
+  const effect=stored.length
+    ?"Change the week and what you logged moves with it. Change the day and it stays as its own session on this date."
+    :"Nothing is moved — the session you create is what this date holds.";
   sheetOpen("Doing a different day?",
-    suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. Nothing is moved — the session you create is what this date holds.`
-              :`${fmtDate(STATE.date)} is a rest day on the schedule. Nothing is moved — the session you create is what this date holds.`,
+    suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
+              :`${fmtDate(STATE.date)} is a rest day on the schedule. ${effect}`,
     wrap);
 }
 function finishSession(){sealSession();renderMain();toast("Session finished");}

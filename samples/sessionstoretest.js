@@ -162,9 +162,11 @@ function fakePrograms(programId) {
   assert.equal(saved.items[key].payload, null, "a clean mapping drops its duplicate queue payload");
 
   console.log("\nrevision update and recoverable conflict");
-  store.stage(key, programId, payload("second edit"));
+  store.stage(key, programId, { ...payload("second edit"), week: 2 });
   await store.refresh();
   assert.equal(client.rows[0].revision, 2, "a current revision updates in place");
+  assert.equal(client.rows.length, 1, "a changed week does not make a second row");
+  assert.equal(client.rows[0].week, 2, "it corrects the week on the same one");
   const finished = { ...payload("second edit"), finishedAt: "2026-08-16T10:30:00.000Z" };
   assert.equal(samePayload(finished, payload("second edit")), false, "a finish alone is a change worth sending");
   store.stage(key, programId, finished);
