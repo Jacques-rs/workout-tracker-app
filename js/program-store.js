@@ -219,7 +219,7 @@
       } catch (error) {
         if (!isNetworkError(error)) writeActive(null);
         emit({ status: isNetworkError(error) ? "offline" : "error",
-          error: { message: messageFor(error, "Cloud backup failed.") } });
+          error: { message: messageFor(error, "Could not save the programme to your account.") } });
         return null;
       }
     }
@@ -309,7 +309,7 @@
       const row = rows.find(item => item.id === id);
       if (!row) return { ok: false, error: { message: "That programme is no longer in the library." } };
       if (authState().status !== "authenticated" || !client())
-        return { ok: false, error: { message: "Reconnect before removing a cloud programme." } };
+        return { ok: false, error: { message: "Go online before removing a programme." } };
       try {
         const result = await client().from("programs")
           .update({ deleted_at: new Date().toISOString() })

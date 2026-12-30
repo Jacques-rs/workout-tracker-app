@@ -234,6 +234,13 @@ function fakePrograms(programId) {
   auth.setStatus("offline-owner");
   assert.ok(store.getState().items.every(item => !item.id.startsWith("remote-only")),
     "offline history is rebuilt from this installation only");
+  auth.setStatus("authenticated"); client.setOffline(true);
+  await store.refresh();
+  assert.equal(store.getState().error.message,
+    "Offline. Workouts from your account will show when you are back online.",
+    "losing the connection is explained without sync wording");
+  client.setOffline(false);
+  auth.setStatus("offline-owner");
   assert.ok(store.getPayload(conflict.id), "readable detail remains available for the local conflict");
 
   console.log("\nprogramme identity changes cannot overwrite an older cloud session");

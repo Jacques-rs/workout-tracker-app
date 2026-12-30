@@ -195,7 +195,7 @@
         pending = true;
         emit({
           status: isNetworkError(error) ? "offline" : "error",
-          error: { message: messageFor(error, "Could not sync your tracked fields.") }
+          error: { message: messageFor(error, "Could not save your tracked fields to your account.") }
         });
       }
       return publicState();

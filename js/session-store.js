@@ -178,7 +178,7 @@
         return true;
       } catch (_) {
         state = { ...state, status: "error", error: {
-          message: "Workout saved on this device, but the cloud queue could not be updated. Free device storage and retry."
+          message: "Workout saved on this device, but not to your account. Free up space on this device, then try again."
         }};
         return false;
       }
@@ -482,8 +482,8 @@
           const current = queue[localKey];
           const transient = isNetworkError(error);
           if (current) current.lastError = {
-            message: transient ? "Connection interrupted; the workout remains queued."
-              : text(error && error.message) || "This workout could not be synchronized.",
+            message: transient ? "Connection lost. This workout is saved on this device and will save to your account when you are back online."
+              : text(error && error.message) || "This workout is saved on this device but could not be saved to your account.",
             permanent: !transient
           };
           persistQueue();
@@ -539,7 +539,7 @@
         const offline = isNetworkError(error);
         if (offline) remoteRows = [];
         emit({ status: offline ? "offline" : "error", syncing: false,
-          error: { message: offline ? "Offline · cloud history will return when connected."
+          error: { message: offline ? "Offline. Workouts from your account will show when you are back online."
             : text(error && error.message) || "Could not load workout history." } });
         if (offline) scheduleRetry();
         return publicState();
