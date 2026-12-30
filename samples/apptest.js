@@ -95,6 +95,8 @@ const LISTENERS = [];
 function listen(type, fn){ LISTENERS.push([type, fn]); }
 
 const store = new Map();
+/* A phone with no room left: every write throws until a test turns it off. */
+let PHONE_FULL = false;
 const sandbox = {
   console,
   document: {
@@ -114,7 +116,10 @@ const sandbox = {
      reason. */
   localStorage: {
     getItem: k => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(k, String(v)),
+    setItem: (k, v) => {
+      if(PHONE_FULL) throw new Error("QuotaExceededError");
+      store.set(k, String(v));
+    },
     removeItem: k => store.delete(k),
     clear: () => store.clear(),
     get length(){ return store.size; },
@@ -1117,6 +1122,177 @@ console.log("\na typed set is never lost, and never logged without a tap");
   actionBtn(C, /Log set 1/).onclick();
   const exported = app.buildSessionExport().entries.find(x => x.exercise === ex.name);
   assert(!("dirty" in exported.sets[0]), "the dirty flag never reaches an exported set row");
+}
+
+console.log("\na phone that cannot save says so, and never claims a set was logged");
+{
+  const warning = () => stubFor("#saveWarn").hidden === false;
+  const said = () => stubFor("#toast").text;
+  const full = on => { PHONE_FULL = on; stubFor("#toast").textContent = ""; };
+  const entry = ex => app.getSession().entries[ex.id] || app.blankEntry();
+  const onDisk = ex => ((JSON.parse(store.get(app.sessionKey()) || "{}").entries || {})[ex.id] || { sets: [] });
+  const open = () => { loadFixture("program.v2.sample.json"); app.sheetClose(); app.STATE.focus = 1; return app.dayExercises()[1]; };
+  assert(/<div[^>]*id="saveWarn"[^>]*role="alert"[^>]*hidden/.test(html), "the page carries a warning that starts hidden");
+
+  /* A working save, for the baseline. */
+  let ex = open(), C = logCardNode();
+  type(setInputs(C)[0], "60"); type(setInputs(C)[1], "5");
+  actionBtn(C, /^Log set 1/).onclick();
+  assert(/^Set 1 logged/.test(said()), "a saved set is announced");
+  assert(!warning(), "…with no warning up");
+
+  /* Typing: quiet, no rebuild, but the warning shows. */
+  C = logCardNode();
+  full(true);
+  const load = setInputs(C)[0], reps = setInputs(C)[1];
+  type(load, "72.5"); type(reps, "4");
+  assert(warning(), "typing on a full phone puts the warning up");
+  is(said(), "", "…without a pop-up per keystroke");
+  assert(setInputs(C)[0] === load, "…and without replacing the field being typed in");
+
+  /* Log. */
+  actionBtn(C, /^Log set 2/).onclick();
+  is(said(), "Set 2 not logged", "a Log tap that could not save says so");
+  assert(warning(), "…and the warning stays");
+  is([setInputs(C)[0].value, setInputs(C)[1].value], ["72.5", "4"], "the typed values are still in the boxes");
+  assert(/^Set 2 of/.test(setLabel(C)) && !/72\.5/.test(C.findAll(n => n.classList.contains("setrecap"))[0].text),
+    "and the set is not shown as logged");
+  is([entry(ex).sets.length, onDisk(ex).sets.length], [1, 1], "nor is it logged anywhere");
+  type(setInputs(C)[1], "3");
+  app.stepFocus(1); app.stepFocus(-1);
+  is(setInputs(logCardNode()).slice(0, 2).map(i => i.value), ["72.5", "3"], "paging away and back keeps what was typed");
+  app.setView("list");
+  assert(/set 2 typed, not logged/.test(exCards()[1].text), "Overview calls it typed, not logged");
+  app.openDate(app.addDays(app.todayISO(), 1)); app.openDate(app.todayISO());
+  app.applyClaim(1, ex.day); app.STATE.focus = 1;
+  is(entry(ex).draft.reps, "3", "and so does opening another date and coming back");
+  C = logCardNode();
+  actionBtn(C, /^Log set 2/).onclick(); actionBtn(C, /^Log set 2/).onclick();
+  full(false);
+  assert(warning(), "space alone does not clear the warning: a save has to work");
+  actionBtn(C, /^Log set 2/).onclick();
+  assert(/^Set 2 logged/.test(said()) && !warning(), "once there is space, Log works and the warning goes");
+  is(onDisk(ex).sets.map(r => [r.load, r.reps]), [["60", "5"], ["72.5", "3"]], "the set is stored exactly once");
+
+  /* The final planned set would also finish the exercise and move on. */
+  ex = open();
+  const target = app.targetSets(ex, entry(ex));
+  for(let i = 1; i < target; i++){ type(setInputs(logCardNode())[0], "60"); actionBtn(logCardNode(), /^Log set/).onclick(); }
+  C = logCardNode(); type(setInputs(C)[0], "65");
+  full(true);
+  actionBtn(C, /^Log final set/).onclick();
+  is([entry(ex).done, entry(ex).sets.length, app.STATE.focus, said()], [false, target - 1, 1, `Set ${target} not logged`],
+    "a final set that did not save does not finish the exercise or move on");
+  full(false);
+  actionBtn(C, /^Log final set/).onclick();
+  is([onDisk(ex).done, onDisk(ex).sets.length, app.STATE.focus], [true, target, 2], "…and does both once it saves");
+
+  /* Saving an edit, ending early, finishing a reopened exercise. */
+  ex = open(); C = logCardNode();
+  type(setInputs(C)[0], "60"); actionBtn(C, /^Log set 1/).onclick();
+  chipsOf(C)[0].onclick(); type(setInputs(C)[0], "61");
+  full(true);
+  actionBtn(C, /^Save set 1/).onclick();
+  is([entry(ex).sets[0].load, setInputs(C)[0].value, said()], ["60", "61", "Change to set 1 not saved"],
+    "an edit that did not save leaves the set as it was and the change in the box");
+  full(false);
+  actionBtn(C, /^Save set 1/).onclick();
+  is([onDisk(ex).sets.length, onDisk(ex).sets[0].load], [1, "61"], "…and saves on the next tap");
+  type(setInputs(C)[0], "62"); full(true);
+  endExercise(C);
+  is([entry(ex).done, entry(ex).sets.length, setInputs(C)[0].value, said()], [false, 1, "62", "Exercise not ended"],
+    "End that did not save neither ends the exercise nor logs the typed set");
+  full(false);
+  const s = app.getSession(); s.entries[ex.id].draft = app.seedDraft(s.entries[ex.id].sets[0]); s.entries[ex.id].setTarget = 1;
+  app.saveSession(s);
+  C = logCardNode(); full(true);
+  actionBtn(C, /^Finish exercise/).onclick();
+  is([entry(ex).done, said()], [false, "Exercise not finished"], "Finish exercise says so too");
+  full(false);
+
+  /* Finish session: the typed-set prompt, then the seal. */
+  ex = open(); type(setInputs(logCardNode())[0], "80");
+  full(true);
+  app.confirmFinish(); sheetButton(/^Log it$/).onclick();
+  is([entry(ex).sets.length, entry(ex).draft.load, app.getSession().status, said()], [0, "80", "open", "Not logged"],
+    "Log it that did not save keeps the set typed and does not finish the session");
+  app.exportSession(); sheetButton(/^Discard$/).onclick();
+  is([entry(ex).draft.load, said()], ["", "Saved a copy"], "Discard still lets a full phone save a copy");
+  type(setInputs(logCardNode())[0], "80");
+  full(false); app.confirmFinish(); sheetButton(/^Log it$/).onclick();
+  is([onDisk(ex).sets.length, app.getSession().status], [1, "sealed"], "…and both happen on the next try");
+  full(true); app.confirmReopen(); sheetButton(/^Reopen day/).onclick();
+  is([app.getSession().status, said()], ["sealed", "Day not reopened"], "a reopen that did not save leaves the day finished");
+  full(false); app.unsealSession();
+  full(true); app.finishSession();
+  is([app.getSession().status, app.getSession().sealedAt, said()], ["open", "", "Session not finished"],
+    "a finish that did not save is not shown as finished");
+  full(false);
+
+  /* Conditioning: a quick round, a detailed round, a finish sheet and a final result. */
+  const rows = loadSynthetic([{ sets: "3 rounds", reps: "10 burpees" }, { sets: "3 rounds", reps: "10 burpees" },
+    { sets: "AMRAP 12", reps: "10 burpees" }, { sets: "3", reps: "5" }]);
+  app.sheetClose(); app.STATE.focus = 0;
+  C = logCardNode(); buttonOf(C, /Complete round 1/).onclick();
+  full(true); buttonOf(C, /Complete round 2/).onclick();
+  is([entry(rows[0]).sets.length, entry(rows[0]).circuit.rounds, said()], [1, 1, "Round 2 not logged"],
+    "a quick round that did not save is not counted");
+  full(false); buttonOf(C, /Complete round 2/).onclick();
+  is([onDisk(rows[0]).sets.length, onDisk(rows[0]).circuit.rounds], [2, 2], "…and counts once when it does");
+  buttonOf(C, /Finish circuit now/).onclick();
+  full(true); type(stubFor("#sheetBody").querySelector("input"), "9:58");
+  sheetButton(/^Save & next/).onclick();
+  is([entry(rows[0]).done, app.STATE.focus, stubFor("#sheetTitle").text, stubFor("#sheetBody").querySelector("input").value],
+    [false, 0, "Finish circuit", "9:58"], "a circuit finish that did not save stays open with the time still in it");
+  full(false); sheetButton(/^Save & next/).onclick();
+  is([onDisk(rows[0]).done, onDisk(rows[0]).reps, app.STATE.focus], [true, "2 rounds · 9:58", 1], "…and finishes on the next tap");
+
+  C = logCardNode(); buttonOf(C, /Change/).onclick(); sheetButton(/^Round details/).onclick();
+  C = logCardNode(); const box = () => C.findAll(n => n.classList.contains("circuitresult"))[0].querySelector("input");
+  type(box(), "1:42"); full(true); buttonOf(C, /^Log round 1/).onclick();
+  is([entry(rows[1]).sets.length, box().value, said()], [0, "1:42", "Round 1 not logged"],
+    "a detailed round that did not save stays typed");
+  full(false); buttonOf(C, /^Log round 1/).onclick();
+  is(onDisk(rows[1]).sets.map(r => r.reps), ["1:42"], "…and is stored once on the next tap");
+  chipsOf(C)[0].onclick(); type(box(), "1:40"); full(true); buttonOf(C, /^Save round 1/).onclick();
+  is([entry(rows[1]).sets[0].reps, box().value, said()], ["1:42", "1:40", "Change to round 1 not saved"],
+    "an edited round behaves like an edited set");
+  full(false); buttonOf(C, /^Save round 1/).onclick();
+
+  app.goFocus(2); C = logCardNode(); type(box(), "4"); full(true);
+  buttonOf(C, /Save result & next/).onclick();
+  is([entry(rows[2]).done, app.STATE.focus, box().value, said()], [false, 2, "4", "Result not saved"],
+    "a result that did not save stays in its boxes");
+  full(false); buttonOf(C, /Save result & next/).onclick();
+  is([onDisk(rows[2]).done, onDisk(rows[2]).reps, app.STATE.focus], [true, "4 rounds", 3], "…and is saved on the next tap");
+
+  /* Changing the week. */
+  ex = open(); C = logCardNode(); type(setInputs(C)[0], "60"); actionBtn(C, /^Log set 1/).onclick();
+  const key = app.sessionKey(), before = store.get(key), week1 = Object.keys(app.getSession().entries);
+  full(true); app.applyClaim(2, ex.day);
+  is([app.STATE.week, app.getSession().week, said()], [1, 1, "Week not changed. Still Week 1"],
+    "a week change that did not save stays on the old week and says so");
+  assert(warning(), "…with the warning up");
+  is([store.get(key) === before, Object.keys(app.getSession().entries)], [true, week1], "and nothing logged has moved");
+  full(false); app.applyClaim(2, ex.day);
+  is([app.STATE.week, JSON.parse(store.get(key)).week, warning()], [2, 2, false], "once there is space it goes through");
+
+  /* A session the phone never managed to store still belongs to its week. */
+  ex = open(); full(true);
+  type(setInputs(logCardNode())[0], "80");
+  app.applyClaim(2, ex.day);
+  is([app.STATE.week, entry(ex).draft.load], [1, "80"], "typed work with no stored copy does not lose its exercise to a week change");
+  /* Two dates unsaved: the first save that works writes both. */
+  const first = app.sessionKey();
+  app.openDate(app.addDays(app.todayISO(), 7)); app.applyClaim(1, ex.day); app.STATE.focus = 0;
+  type(setInputs(logCardNode())[0], "70");
+  full(false); type(setInputs(logCardNode())[0], "70.5");
+  is([JSON.parse(store.get(first) || "{}").entries?.[ex.id].draft.load, warning()], ["80", false],
+    "a save that works also writes what an earlier date could not");
+  /* A copy changed or removed on the phone since then is not brought back. */
+  full(true); type(setInputs(logCardNode())[0], "71"); store.delete(app.sessionKey());
+  is(Object.keys(app.getSession().entries).length, 0, "a session removed since the failed save stays removed");
+  full(false); app.saveSession(app.getSession());
 }
 
 console.log("\ncopied values look copied, and pain is never copied");

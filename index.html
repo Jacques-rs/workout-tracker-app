@@ -270,7 +270,7 @@
      Three screens sharing a title and a body — none gets its own. The tab bar is the way
      back. */
   .page-view{min-height:100vh;padding:0 0 var(--s5)}
-  .pagebar{position:sticky;top:0;z-index:20;background:var(--bg);display:flex;
+  .pagebar{position:sticky;top:var(--unsaved-h,0px);z-index:20;background:var(--bg);display:flex;
     align-items:center;gap:var(--s3);
     padding:calc(var(--s3) + env(safe-area-inset-top)) 0 var(--s3)}
   /* 38px holds the bar at the height it had with a back arrow beside the title. */
@@ -416,7 +416,7 @@
      Overview/Log toggle and the done count on row 2. Nothing is decided here — week and
      day are a claim made in one picker, the date is the calendar, the check-in is at the
      top of the date view, and settings live on the Account screen. */
-  header{position:sticky;top:0;z-index:20;background:var(--bg);padding:var(--s4) 0 var(--s2)}
+  header{position:sticky;top:var(--unsaved-h,0px);z-index:20;background:var(--bg);padding:var(--s4) 0 var(--s2)}
   header:not(.pagebar)::after{content:"";position:absolute;left:0;right:0;bottom:-16px;height:16px;
     background:linear-gradient(var(--bg),var(--bg-fade));pointer-events:none}
   .row{display:flex;gap:var(--s2);align-items:center}
@@ -1063,6 +1063,15 @@
     transition:opacity .2s,transform .2s;z-index:70;pointer-events:none;max-width:92%}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .muted{color:var(--muted)}
+  /* Above the sheets, so it is seen while typing in one. It has a set height so the sticky
+     headers below can sit under it rather than behind it. */
+  .unsaved{position:sticky;top:0;z-index:95;display:flex;align-items:center;
+    --unsaved-h:calc(52px + env(safe-area-inset-top));height:var(--unsaved-h);
+    margin:0 calc(var(--s3) * -1);padding:env(safe-area-inset-top) var(--s3) 0;
+    background:var(--panel-hi);color:var(--ink);border-bottom:2px solid var(--warn);
+    font-size:var(--t-sm);font-weight:700;line-height:1.35}
+  .unsaved[hidden]{display:none}
+  .unsaved:not([hidden])~*{--unsaved-h:calc(52px + env(safe-area-inset-top))}
   .banner{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);
     border-radius:var(--r-sm);padding:var(--s3);font-size:var(--t-sm);color:var(--ink-dim);
     margin:var(--s3) 0;line-height:1.5}
@@ -1086,6 +1095,7 @@
 </script>
 </head>
 <body class="profile-active">
+<div class="unsaved" id="saveWarn" role="alert" hidden>Not saved: this phone may be full. Keep the app open, free up space, then try again.</div>
 <div class="profile-view" id="profileView">
   <div class="profile-hero">
     <div class="profile-kicker">Training Tracker</div>
@@ -2604,7 +2614,7 @@ function nextScheduled(from){
    from "resume": the claim is a record on disk, not a flag in memory. */
 function sessionStored(){
   if(!txt(STATE.day))return false;
-  try{return localStorage.getItem(sessionKey())!=null;}catch(e){return false;}
+  try{return sessionRaw(sessionKey())!=null;}catch(e){return false;}
 }
 /* The state of the date currently open, read from STATE and storage rather than
    re-resolved — so it can never disagree with the claim the athlete just made. */
@@ -2731,10 +2741,15 @@ function applyClaim(week,day,removeStuck){
       confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true));
       return;
     }
+    const undo=undoPoint(s);
     moveEntries(s,plan.moves);
     STATE.week=to;
     /* saveSession() stamps week/day/date from STATE, which is exactly the claim. */
-    saveSession(s);
+    if(!saveSession(s)){
+      undo();Object.assign(STATE,before);updateProgress();
+      toast(`Week not changed. Still Week ${stored.week}`);
+      return;
+    }
   }
   STATE.week=to;
   STATE.setEdit=null;
@@ -2758,9 +2773,9 @@ function startSession(){
    dropped connection look like an unfinished workout. */
 function sealSession(){
   if(!PROGRAM||!txt(STATE.day))return null;
-  const s=getSession();
+  const s=getSession(),undo=undoPoint(s);
   s.status="sealed";s.sealedAt=new Date().toISOString();
-  saveSession(s);
+  if(!saveSession(s)){undo();return null;}
   return s;
 }
 /* Editing a sealed session deliberately does NOT come through here — un-sealing because
@@ -2769,9 +2784,9 @@ function sealSession(){
    permanent. */
 function unsealSession(){
   if(!PROGRAM||!txt(STATE.day))return null;
-  const s=getSession();
+  const s=getSession(),undo=undoPoint(s);
   s.status="open";s.sealedAt="";
-  saveSession(s);
+  if(!saveSession(s)){undo();return null;}
   return s;
 }
 /* Export stays manual and per-session — the export is a file that has to be put
@@ -3218,8 +3233,50 @@ function sessionKey(){
   if(!txt(STATE.day))return "";
   return APP.source==="sample"?LS.demoSess(STATE.date,STATE.day):LS.sess(STATE.date,STATE.day);
 }
+/* ---------- when the phone cannot save ----------
+   What a failed write could not store is held here, by session key, and read in place of
+   the phone's copy, so paging or changing date never loses what was typed. `base` is the
+   stored copy it was meant to replace: once that differs, the session was changed or
+   removed elsewhere and the held one is dropped. */
+const UNSAVED={};
+function sessionRaw(key){
+  const stored=localStorage.getItem(key),held=UNSAVED[key];
+  if(!held)return stored;
+  if(held.base===stored)return held.raw;
+  delete UNSAVED[key];return stored;
+}
+/* True when the phone stored it. Runs on every keystroke, so the warning is one attribute.
+   A write that works means there is room again, so it also stores what is still held. */
+function storeSession(key,raw){
+  const write=(k,v)=>{try{localStorage.setItem(k,v);delete UNSAVED[k];return true;}catch(e){return false;}};
+  const saved=write(key,raw);
+  if(!saved)UNSAVED[key]={base:localStorage.getItem(key),raw};
+  else Object.keys(UNSAVED).forEach(k=>{const held=sessionRaw(k);if(UNSAVED[k])write(k,held);});
+  /* The index is a cache over the sibling session keys. Anything that writes a session
+     must drop it, or the calendar and "last time" would go stale mid-block. */
+  invalidateSessionIndex();
+  $("#saveWarn").hidden=!Object.keys(UNSAVED).length;
+  return saved;
+}
+/* Take one before changing a session in a way that says "logged", "finished" or "moved";
+   call it if saveSession() then returns false. Entries keep their identity because the open
+   editor holds them, but their contents are new, so the caller must redraw. */
+function undoPoint(s){
+  const key=sessionKey(),raw=JSON.stringify(s);
+  return ()=>{
+    const was=JSON.parse(raw);
+    Object.keys(was.entries).forEach(id=>{
+      const e=s.entries[id];if(!e)return;
+      Object.keys(e).forEach(k=>delete e[k]);
+      was.entries[id]=Object.assign(e,was.entries[id]);
+    });
+    Object.keys(s).forEach(k=>delete s[k]);Object.assign(s,was);
+    if(UNSAVED[key])UNSAVED[key].raw=raw;
+    invalidateSessionIndex();updateProgress(s);
+  };
+}
 function getSession(){
-  const raw=localStorage.getItem(sessionKey());
+  const raw=sessionRaw(sessionKey());
   let s=null;
   if(raw){
     try{
@@ -3245,11 +3302,12 @@ function getSession(){
   if(changed&&sessionKey()){try{localStorage.setItem(sessionKey(),JSON.stringify(s));}catch(e){}}
   return s;
 }
+/* Returns whether the phone stored it. Anything that announces a result must check. */
 function saveSession(s,opts){
   /* No day claimed means there is no session on this date — a rest day holds notes, not
      a workout. Guarding here rather than at every caller stops a stray autosave filing a
      `::null` record that the calendar would then have to explain. */
-  if(!txt(STATE.day)){updateProgress(s);return;}
+  if(!txt(STATE.day)){updateProgress(s);return false;}
   s.week=STATE.week;s.day=STATE.day;s.date=STATE.date;
   /* Local only — buildSessionPayload names every exported key. */
   if(STATE.block)s.programKey=STATE.block;
@@ -3259,11 +3317,7 @@ function saveSession(s,opts){
   if(opts&&opts.exported)s.exportedAt=s.editedAt;
   /* localStorage can throw (quota, private mode) — never let a keystroke's autosave
      take the rest of the app down with it. */
-  let saved=false;
-  try{localStorage.setItem(sessionKey(),JSON.stringify(s));saved=true;}catch(e){}
-  /* The index is a cache over the sibling session keys. Anything that writes a session
-     must drop it, or the calendar and "last time" would go stale mid-block. */
-  if(saved)invalidateSessionIndex();
+  const saved=storeSession(sessionKey(),JSON.stringify(s));
   /* The remote path begins only after the device write succeeds. stage() is synchronous:
      it snapshots the contract into a durable queue and schedules network work elsewhere,
      so a keystroke never waits for Supabase. Demo sessions never cross this boundary. */
@@ -3281,6 +3335,7 @@ function saveSession(s,opts){
     }
   }
   updateProgress(s);
+  return saved;
 }
 
 /* ---------- the session index ----------
@@ -3305,11 +3360,12 @@ function buildSessionIndex(){
   const byId=new Map();        /* exercise id     -> [logged]   oldest first          */
   const byName=new Map();      /* normalised name -> [logged]   oldest first          */
   const logged=[];
-  for(let i=0;i<localStorage.length;i++){
-    const key=localStorage.key(i);
+  const keys=new Set(Object.keys(UNSAVED));
+  for(let i=0;i<localStorage.length;i++)keys.add(localStorage.key(i));
+  for(const key of keys){
     if(!key||key.indexOf(prefix)!==0)continue;
     let v=null;
-    try{v=JSON.parse(localStorage.getItem(key)||"null");}catch(e){}
+    try{v=JSON.parse(sessionRaw(key)||"null");}catch(e){}
     if(!v||typeof v!=="object")continue;
     /* The date in the KEY is authoritative. It is what the session is filed under, so a
        record whose body disagrees — hand-edited storage, or a build that predates the
@@ -3464,6 +3520,7 @@ function confirmTypedDrafts(then,after){
           :setRecap(e.draft,spec?"":metricOf(ex).unit))));
   });
   const resolve=log=>{
+    const undo=undoPoint(s);
     list.forEach(({ex,e,spec,row})=>{
       if(row){
         if(!log){delete row.edit;return;}
@@ -3472,7 +3529,10 @@ function confirmTypedDrafts(then,after){
       }else if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
       else e.draft=spec||!e.sets.length?blankDraft():seedDraft(e.sets[e.sets.length-1]);
     });
-    STATE.setEdit=null;saveSession(s);renderMain();then();
+    STATE.setEdit=null;
+    /* Discard goes on regardless: Save a copy is the way out of a phone that is full. */
+    if(!saveSession(s)&&log){undo();renderMain();toast(edits===n?"Changes not saved":"Not logged");return;}
+    renderMain();then();
   };
   const verb=edits===n?"Save":"Log";
   const row=el("div",{className:"sheet-actions"});
@@ -4044,7 +4104,8 @@ function openClaimPicker(){
               :`${fmtDate(STATE.date)} is a rest day on the schedule. ${effect}`,
     wrap);
 }
-function finishSession(){sealSession();renderMain();toast("Session finished");}
+function finishSession(){const done=sealSession();renderMain();
+  toast(done?"Session finished":"Session not finished");}
 function confirmFinish(){
   if(typedDrafts(getSession()).length){
     confirmTypedDrafts(finishSession,"Choose, then the session finishes.");return;}
@@ -4061,7 +4122,7 @@ function confirmFinish(){
 function confirmReopen(){
   const body=el("div");
   body.append(sheetActions("Reopen day",()=>{
-    unsealSession();renderMain();toast("Day reopened");
+    const open=unsealSession();renderMain();toast(open?"Day reopened":"Day not reopened");
   },"Leave it sealed"));
   sheetOpen("Reopen this day?",
     "Only if you finished by mistake. Editing doesn't need it.",
@@ -5070,9 +5131,12 @@ function confirmEndExercise(ex,e,s,idx,onchange,metric){
     `${before} of ${target} planned sets will be recorded. Your original prescription is not changed.`;
   const primary=none?"Skip exercise":spec?"End circuit":`End after ${before} set${before===1?"":"s"}`;
   const body=el("div");body.append(sheetActions(primary,()=>{
+    const undo=undoPoint(s);
     if(spec&&circuitState(e,ex).mode==="details")commitCircuitRound(e,s);
     else if(!spec)commitDraftIfDirty(e,metric.unit,s);
-    e.done=true;if(spec){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}saveSession(s);
+    e.done=true;if(spec){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}
+    if(!saveSession(s)){undo();onchange("");
+      toast(none?"Exercise not skipped":spec?"Circuit not ended":"Exercise not ended");return;}
     if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
       STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
     }else onchange("");
@@ -5545,7 +5609,8 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       el("div",{className:"setlabel"},`All ${rows.length} planned sets logged`)));
     const mainrow=el("div",{className:"setactions mainrow"});
     const finish=el("button",{className:"primary"},"Finish exercise");
-    finish.onclick=()=>{e.done=true;saveSession(s);
+    finish.onclick=()=>{const undo=undoPoint(s);e.done=true;
+      if(!saveSession(s)){undo();onchange("");toast("Exercise not finished");return;}
       advanceFrom(ex,e,s,idx,onchange,`Exercise complete · ${rows.length} sets logged`);};
     mainrow.append(finish);
     const subrow=el("div",{className:"setactions subrow"});
@@ -5656,8 +5721,10 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const subrow=el("div",{className:"setactions subrow"});
   if(!draftMode){
     const save=el("button",{className:"primary"},`Save set ${curNum}`);
-    save.onclick=()=>{saveRowEdit(rows[editIdx]);STATE.setEdit=null;
-      applyDerivedSummary(e,metric.unit);saveSession(s);onchange();};
+    save.onclick=()=>{const undo=undoPoint(s);
+      saveRowEdit(rows[editIdx]);applyDerivedSummary(e,metric.unit);
+      if(!saveSession(s)){undo();onchange();toast(`Change to set ${curNum} not saved`);return;}
+      STATE.setEdit=null;onchange();};
     const cancel=el("button",{className:"ghost"},"Cancel");
     cancel.onclick=()=>{cancelRowEdit(rows[editIdx],s);STATE.setEdit=null;onchange();};
     const del=el("button",{className:"ghost danger"},"Delete set");
@@ -5674,14 +5741,16 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     const commit=el("button",{className:"primary"},finalPlanned?"Log final set":
       (rows.length<target?`Log set ${curNum} of ${target}`:"Log another set"));
     commit.onclick=()=>{
+      const undo=undoPoint(s);
       /* Say why nothing happened — silence here cannot be told apart from a dead app. */
       if(!commitSet(e,metric.unit,s)){toast("Nothing to log yet — add a load, "+
         metric.label.toLowerCase()+" or RPE");return;}
       const n=e.sets.length;
-      saveSession(s);
+      if(finalPlanned)e.done=true;
+      if(!saveSession(s)){undo();onchange();toast(`Set ${n} not logged`);return;}
       JUST={id:ex.id,n};
       if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}
-      if(finalPlanned){e.done=true;saveSession(s);
+      if(finalPlanned){
         advanceFrom(ex,e,s,idx,onchange,`Exercise complete · ${n} sets logged`);}
       else{toast(`Set ${n} logged · ${setRecap(e.sets[n-1],metric.unit)}`);onchange();}
     };
@@ -5849,14 +5918,16 @@ function syncCircuitSummary(e){
 }
 
 function finishCircuit(ex,e,s,idx,onchange,message){
+  const undo=undoPoint(s);
   e.done=true;
   if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);
   else syncCircuitSummary(e);
-  saveSession(s);
+  if(!saveSession(s)){undo();onchange("");toast("Result not saved");return false;}
   if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
     STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
   }else onchange("");
   toast(message||"Circuit complete");
+  return true;
 }
 
 function openCircuitFinish(ex,e,s,idx,onchange){
@@ -5875,12 +5946,14 @@ function openCircuitFinish(ex,e,s,idx,onchange){
   const note=el("input",{type:"text",value:c.note,attrs:{placeholder:"Optional finish note"}});
   note.oninput=()=>{c.note=note.value;e.notes=txt(note.value);c.touched=true;saveSession(s);};
   grid.append(el("div",{className:"full"},field("Note",note)));
-  const actions=sheetActions("Save & next",()=>finishCircuit(ex,e,s,idx,onchange,
+  /* Not saved: the sheet comes back holding what was typed in it. */
+  const finish=message=>{if(!finishCircuit(ex,e,s,idx,onchange,message))openCircuitFinish(ex,e,s,idx,onchange);};
+  const actions=sheetActions("Save & next",()=>finish(
     `${spec.kind==="rounds"?c.rounds+" rounds":"Circuit"} logged`),"Skip details");
   wrap.append(grid,actions);
   /* Skip details still means finish; it is a valid quick-count path, not Cancel. */
   const skip=actions.children[0];
-  if(skip)skip.onclick=()=>{sheetClose();finishCircuit(ex,e,s,idx,onchange,"Circuit complete");};
+  if(skip)skip.onclick=()=>{sheetClose();finish("Circuit complete");};
   sheetOpen("Finish circuit",`${c.rounds||e.sets.length} round${(c.rounds||e.sets.length)===1?"":"s"} completed. Add only what is useful.`,wrap);
 }
 
@@ -5906,8 +5979,9 @@ function buildQuickCircuit(host,ex,e,s,idx,onchange){
     spec.target?`${n} rounds completed · ${target} prescribed`:`${n} round${n===1?"":"s"} completed`));
   const done=el("button",{className:"primary circuit-primary"},spec.target&&n<target?
     (n===target-1?"Complete final round":`Complete round ${n+1} of ${target}`):"Complete another round");
-  done.onclick=()=>{const row={set:e.sets.length+1,load:"",reps:"As prescribed",rpe:"",painDuring:"",note:""};
-    e.sets.push(row);c.rounds=e.sets.length;c.touched=true;syncCircuitSummary(e);stampLastSet(s);saveSession(s);
+  done.onclick=()=>{const undo=undoPoint(s),row={set:e.sets.length+1,load:"",reps:"As prescribed",rpe:"",painDuring:"",note:""};
+    e.sets.push(row);c.rounds=e.sets.length;c.touched=true;syncCircuitSummary(e);stampLastSet(s);
+    if(!saveSession(s)){undo();onchange("");toast(`Round ${n+1} not logged`);return;}
     if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}
     if(spec.target&&c.rounds>=spec.target){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
     else{toast(`Round ${c.rounds} logged`);onchange("");}};
@@ -5956,7 +6030,10 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   host.append(grid);
   const actions=el("div",{className:"setactions mainrow"}),subrow=el("div",{className:"setactions subrow"});
   if(edit!=null){const save=el("button",{className:"primary"},`Save round ${cur+1}`);
-    save.onclick=()=>{saveRowEdit(rows[edit]);STATE.setEdit=null;syncCircuitSummary(e);saveSession(s);onchange("");};
+    save.onclick=()=>{const undo=undoPoint(s);
+      saveRowEdit(rows[edit]);syncCircuitSummary(e);
+      if(!saveSession(s)){undo();onchange("");toast(`Change to round ${cur+1} not saved`);return;}
+      STATE.setEdit=null;onchange("");};
     const cancel=el("button",{className:"ghost"},"Cancel");
     cancel.onclick=()=>{cancelRowEdit(rows[edit],s);STATE.setEdit=null;onchange("");};
     const del=el("button",{className:"ghost danger"},"Delete round");let armed=false;
@@ -5967,10 +6044,10 @@ function buildDetailedCircuit(host,ex,e,s,idx,onchange){
   }else{const final=!!spec.target&&rows.length===spec.target-1;
     const log=el("button",{className:"primary"},final?"Log final round":
       spec.target&&rows.length>=target?"Log another round":`Log round ${rows.length+1}`);
-    log.onclick=()=>{e.draft.dirty=!draftEmpty(e.draft);
+    log.onclick=()=>{const undo=undoPoint(s);e.draft.dirty=!draftEmpty(e.draft);
       if(!commitCircuitRound(e,s)){/* A round tap itself confirms prescribed work. */
         e.draft.reps="As prescribed";e.draft.dirty=true;commitCircuitRound(e,s);}
-      saveSession(s);
+      if(!saveSession(s)){undo();onchange("");toast(`Round ${cur+1} not logged`);return;}
       if(final){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
       else{toast(`Round ${rows.length} logged`);onchange("");}};
     actions.append(log);
