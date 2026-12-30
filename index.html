@@ -2660,7 +2660,8 @@ function measuredAlike(e,a,b){
   const ca=circuitOf(a),cb=circuitOf(b);
   if(ca||cb)return !!ca&&!!cb&&ca.kind===cb.kind;
   return metricOf(a).unit===metricOf(b).unit||
-    !(txt(e.reps)||txtCol(e.sets,"reps").length||(draftDirty(e)&&txt(e.draft.reps)));
+    !(txt(e.reps)||txtCol(e.sets,"reps").length||e.sets.some(r=>r.edit&&txt(r.edit.reps))||
+      (draftDirty(e)&&txt(e.draft.reps)));
 }
 /* What changing `s` from one week to another would do. Changes nothing itself. */
 function planWeekMove(s,program,day,from,to){
@@ -3962,13 +3963,16 @@ function sessionList(){
     rows.push({day:STATE.day,week:STATE.week,block:STATE.block,unsaved:true});
   const order=dayLabels(),box=el("div",{className:"actlist datelist"});
   box.append(el("div",{className:"lbl"},"Sessions on this date"));
+  /* By the day it was done, unless that would give two of them the same name. */
+  const name=(d,on)=>`${dayParts(d,on).short} · ${dayTheme(d,on)}`;
+  const on=new Set(rows.map(r=>name(r.day,STATE.date))).size===rows.length?STATE.date:"";
   rows.sort((a,b)=>order.indexOf(a.day)-order.indexOf(b.day)).forEach(r=>{
     const here=r.day===STATE.day,p=r.unsaved?null:recordProgress(r);
     const state=r.unsaved?"Not started":(r.status==="sealed"?"✓ Finished · ":"")+
       (p.touched?progressWords(p):"nothing logged yet");
     const b=el(here?"div":"button",{className:"actrow",attrs:here?{"aria-current":"true"}:{}},[
       el("span",{className:"act-main"},[el("strong",{},"Week "+r.week),
-        ` · ${dayParts(r.day).short} · ${dayTheme(r.day)}`]),
+        " · "+name(r.day,on)]),
       el("span",{className:"act-note"},state+(here?" · on screen":" · Open ›"))]);
     if(!here)b.onclick=()=>applyClaim(r.week,r.day);
     box.append(b);

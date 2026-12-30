@@ -2002,6 +2002,11 @@ console.log("\nchanging the week or day never loses what was logged");
   app.applyClaim(2, d1);
   assert(sheetOpenNow() && app.STATE.week === 1, "a value is never moved to where its unit changes");
   app.sheetClose();
+  open([[S("Wall sit", "3", "45 sec")], [S("Wall sit", "3", "10")]]);
+  log("Wall sit", { sets: [{ ...set("20", ""), edit: { load: "20", reps: "45", rpe: "8", painDuring: "", note: "" } }] });
+  app.applyClaim(2, d1);
+  assert(sheetOpenNow() && app.STATE.week === 1, "nor is one typed into a logged set but not saved yet");
+  app.sheetClose();
 
   /* Sets a phone already hides under another week's ids are not written over. */
   open([[S("Back squat")], [S("Back squat")]]);
@@ -2036,6 +2041,21 @@ console.log("\nchanging the week or day never loses what was logged");
   buttonOf(list() || new El("div"), /Press day/)?.click();
   is([app.STATE.day, entryOn("Strict press").sets[0]?.load], [d2, "50"], "and the second");
   is([store.get(key), store.get(`tp_sess_v1::${today}::${d2}`)], [dayOne, dayTwo], "opening either changes nothing");
+  const doneOn = app.weekdayShort(wd), planned = app.weekdayShort(wd % 7 + 1);
+  assert(list().text.includes(`${doneOn} · Press day`) && !list().text.includes(planned),
+    "each is named by the day it was done, not the day it was planned for");
+
+  /* Labels that are only a weekday would both read as today. */
+  const bare = programme("Bare days", [[S("Back squat")]]), names = ["Monday", "Tuesday"];
+  bare.exercises.forEach(x => { x.day = names[bare.meta.days.indexOf(x.day)]; });
+  bare.meta.days = names;
+  store.clear(); app.loadProgram(bare); app.sheetClose();
+  app.applyClaim(1, "Monday"); app.startSession(); app.applyClaim(1, "Tuesday");
+  assert(/Monday/.test(list().text) && /Tuesday/.test(list().text),
+    "two sessions that would share a name keep the coach's, so they can be told apart");
+  open([[S("Back squat")], [S("Back squat")]]);
+  log("Back squat", { sets: [set("100")] });
+  app.applyClaim(1, d2); app.startSession();
 
   /* The picker carries the week the other session was logged in. */
   app.applyClaim(2, d1);
@@ -3037,6 +3057,19 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     is(watch().text, "Time it", "…so the next set's stopwatch has not started");
     at(11);
     is(live.size, idle, "…and nothing is ticking");
+
+    /* Timing a hold while editing a logged set works on the copy, like typing does. */
+    const chip = () => exCards()[0].findAll(n => n.classList.contains("setchip"))[0];
+    const editStart = () => { chip().onclick(); watch().onclick(); t0 = Date.parse(entry().sets[0].edit.holdStart); };
+    editStart(); at(52); watch().onclick();
+    is([entry().sets[0].reps, entry().sets[0].edit.reps], ["40", "52"], "a hold timed in an edit waits for Save");
+    actionBtn(exCards()[0], /^Cancel/).onclick();
+    is(entry().sets[0].reps, "40", "…and Cancel drops it");
+    editStart(); at(33); watch().onclick();
+    actionBtn(exCards()[0], /^Save set 1/).onclick();
+    is(entry().sets[0].reps, "33", "…while Save keeps it");
+    editStart(); actionBtn(exCards()[0], /^Save set 1/).onclick();
+    assert(!entry().sets[0].edit && !entry().sets[0].holdStart, "saving mid-hold leaves no stopwatch running on the set");
 
     clock.now = realNow; app.setInterval = realSet; app.clearInterval = realClear;
   }
