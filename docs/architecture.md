@@ -48,7 +48,7 @@ attributes only, because the profile module's refresh calls it on every tick.
 Inside the date view:
 
 - **Header** (sticky, two rows) — a back arrow and a tappable context line on row 1; a worded Overview/Log toggle and `n/m done` on row 2, with either the progress bar (Overview) or the pip strip (Log) beneath. Nothing here is an input. **The context line reads differently per view**: the block name and `Week n of m` in Overview, where the date view states the date itself directly below, and `Week 3 · Thu 3 Sep` over the day's theme in Log, where there is no date head. Saying the date twice on one screen is duplication. Tapping it opens the claim picker. The progress bar has **two fill layers** (`#pbarDone`, and the dimmer `#pbarPart` behind it) so a session with four exercises half-logged doesn't read as 0% through, and the pips carry **three** states, not two (`data-done`, `data-part`).
-- **`<main>` in Overview — the date view.** In order: `dateHead()` (the date, what is on it, its state, one primary action, and the quiet claim action), `sessionList()` when the date holds another session, any banners, the check-in (one row until tapped), the exercise cards, then `dateFoot()` (Finish session, or the seal line and a quiet **Save a copy** link). **The check-in never gates Start**, which is why the primary action sits above it.
+- **`<main>` in Overview — the date view.** In order: `dateHead()` (the date, what is on it, its state, one primary action, and the quiet claim action), `sessionList()` when the date holds another session, any banners, the check-in (one row until tapped), the exercise cards, then `dateFoot()` (Finish session, or the seal line and a quiet **Save a copy** link, and last a quiet **Remove session** — the only place that offers it). **The check-in never gates Start**, which is why the primary action sits above it.
   - **Overview always renders a status line** (see `statusLine()`), plus a right-aligned `○ / ◐ / ✓` badge. There must always be one: an absent line cannot be told apart from a status that failed to render, and it would leave a typed-but-uncommitted set invisible everywhere outside the editor.
 - **`<main>` in Log — the focus logger.** Exactly one exercise. Order is load-bearing: name → prescription → the `Capture` chips → **the instrument rail** (the rest clock — or, for an EMOM or work/rest interval, the interval timer in its place — and "last time", which opens a read-only popup of that session's sets) → **the set editor** → coach notes / progression rule / Summary & notes. The reference material must stay *below* the editor: three collapsibles above the fields push the primary action off a 320×568 screen.
 
@@ -88,8 +88,8 @@ order in the file** — keep additions in the matching section, and if you add o
 13. **the derived schedule** — `WEEKDAYS`/`parseWeekday()`, `dayEntries()`, `programKeyOf()`, `anchorFor()`/`saveAnchor()`/`setAnchorMonday()`, `scheduleFor(program)`, `refreshSchedule()` and the live `SCHEDULE`, then the two directions: `dateFor(week, dayLabel)` and `scheduleForDate(date)`.
 14. **the block timeline** — `blocks()` (the derived, date-ordered list), `blockForDate()`/`contextBlock()`, `blockOfSession()`, `dateProgram()`/`dateSchedule()`, `retireActiveBlock()`/`unarchiveBlock()`, `suggestedStart()`, `recoverBlocks()`.
 15. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)`, `startSession()`.
-16. **sealing** — `sealSession()`, `unsealSession()`, `markExported()`. Local, works with the radio off, and an edit never un-seals. Also `prescribedSets(ex)`/`targetSets(ex, e)`.
-17. **session persistence** — `sessionKey()` (empty when no day is claimed, so a stray autosave cannot file a `::null` record), `getSession()`, `saveSession()`. Device storage always completes before `TPSessions.stage()` snapshots personal work for asynchronous sync.
+16. **sealing** — `sealSession()`, `unsealSession()`, `markExported()`. Local, works with the radio off, and an edit never un-seals. Then **removing a session** — `confirmRemoveSession()`, `removeSession()`, `droppedElsewhere(key)`; see "Removing a session". Also `prescribedSets(ex)`/`targetSets(ex, e)`.
+17. **session persistence** — `sessionKey()` (empty when no day is claimed, so a stray autosave cannot file a `::null` record), `earlyKey()`, `sessionBegun()`, `getSession()`, `saveSession()`. Device storage always completes before `TPSessions.stage()` snapshots personal work for asynchronous sync.
 18. **deriving the flat summary from `sets[]`** — `deriveSummary()`/`deriveReps()`/`withUnit()`/`pickMode()`/`pickMax()`/`applyDerivedSummary()`. Must fail safe on empty or partial data; see the quirk below.
 19. **migrating a stored entry** — `normalizeEntry()`. Runs on every read, so it is idempotent by construction; see below.
 20. **session lifecycle state** — `normalizeSessionState()`/`sealed()`/`editedSinceExport()`/`nextStamp()`, and the per-key contract for `status`/`sealedAt`/`exportedAt`/`editedAt`/`lastSetAt`.
@@ -155,8 +155,9 @@ lives in `localStorage`:
 | `tp_active_program_v1` | Stable cloud UUID, last known row revision and a `pending` retry marker for the active personal programme. It never contains the programme payload; that remains in `tp_program_v1`. |
 | `tp_schedule_v1` | `{ programKey, anchorMonday }` — the block anchor. One date per programme; `programKey` is derived from the programme's own identity (deliberately excluding `meta.version`, so a mid-block revision cannot move every date). The **only** stored state the schedule needs, because claims live in the sessions. |
 | `tp_sess_v1::<date>::<day>` | One session's logged data, plus its lifecycle: `status` (`open`\|`sealed`, **absent means open**), `sealedAt`, `exportedAt`, `editedAt`, `lastSetAt`, and `programKey` — the block it was trained in (absent on older records, which are placed by their `block`/`athlete` names). The **date is in the key**, which is why every session already on a phone lands on its correct calendar date with no migration. Of the lifecycle fields only the finish reaches an export, as `finishedAt` — `buildSessionPayload()` names every exported key. |
+| `tp_early_v1::<date>::<day>::<programKey>` | What is typed on a date **before its session starts**, in the session's own shape. Not a session: no reader of `tp_sess_v1` sees it, and it is never synced or exported. Starting the session moves it into the session key. Sample mode uses `tp_demo_early_v1::`. |
 | `tp_act_v1::<date>` | `[{ id, type, mins, effort, note, at }]` — other activity on that date (golf, a hike). All strings. A list per date, independent of sessions: a date can hold several, with or without a session. Emptying the list removes the key. Sample mode uses `tp_demo_act_v1::`. Device-only: not synced, not in the account copy, not in any export. |
-| `tp_session_sync_v1` | Per-local-session cloud identity, last seen revision, dirty generation and—only while dirty—the complete `tp-session-3` retry snapshot. Clean mappings drop the duplicate payload. Never used for sample sessions. |
+| `tp_session_sync_v1` | Per-local-session cloud identity, last seen revision, dirty generation and—only while dirty—the complete `tp-session-3` retry snapshot. Clean mappings drop the duplicate payload. A removal waiting to be sent is filed as `removed::<row id>`. Never used for sample sessions. |
 | `tp_blocks_v1` | `[{ anchorMonday, program }]` — earlier blocks that were trained, each with its own anchor and the full programme payload, so their sessions keep reading against it. Personal only. Kept when the active programme is removed, like the sessions it explains. |
 | `tp_demo_schedule_v1` | Sample-only block anchor, so opening the sample can never move a personal block's dates. |
 | `tp_demo_sess_v1::<date>::<day>` | Sample-only session data. Same local shape and export contract, separate namespace. |
@@ -242,6 +243,12 @@ claim. A scheduled date that passes with nothing logged simply stays not-done: g
 never red, never rolled forward. When a date holds two sessions it opens on the unfinished one
 touched last, and lists both.
 
+**What starts a session** is a tap on Start, a logged set, a finished or skipped exercise, or a
+check-in answer — `saveSession()` decides it, through `sessionBegun()`. Opening a date, or text
+still being typed (overall notes included), does not: that text is kept under `tp_early_v1`, where
+nothing that reads sessions can mistake it for one, and the date stays what the schedule says.
+Every record under `tp_sess_v1` is therefore a started session, whatever is in it.
+
 **The subtlest way to break this** is `saveSession()`, which writes `week`/`day` from `STATE` on
 every keystroke. `STATE.week`/`STATE.day` must therefore always be adopted from the claim
 (`adoptDate()`), never re-derived from the schedule while a session is open — otherwise the next
@@ -290,6 +297,20 @@ The prompt is one sheet, asked by `maybeAskConsent()` when an account has no dec
 `CONSENT_VERSION`. It never opens over the date view, and it waits until the store has tried the
 account (`ready` or `offline`), so a second phone does not ask someone who already answered. **Not
 now** is recorded as `declined` and does not come back; Account → Health data gives or withdraws.
+
+## Removing a session
+
+**Remove session** asks first, naming the date and what is logged. `TPSessions.remove()` stores the
+removal in the queue before the session leaves the phone; if it cannot be stored, nothing is removed.
+The account row is kept with `deleted_at` set, which takes it out of the history and every `coach_*`
+read and leaves it in the full account copy. A session the account never had is gone for good, and
+the question says so. Any other session on the date, and any other version of the same one, is left.
+
+**Removed stays removed.** The removal applies whatever revision the row has reached. A second phone
+lets go of its copy when its own update finds the row removed or, with nothing to send, on its next
+refresh. Its unsent edits are first queued as another row that is already marked as removed, so they
+are in the account copy and nowhere else. A session that phone logged separately on the same date is
+a different one (`editOf` in the queue is how the two are told apart) and stays.
 
 ## Session synchronization and history
 

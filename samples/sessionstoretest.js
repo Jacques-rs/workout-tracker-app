@@ -52,6 +52,7 @@ function fakeClient(seed = []) {
   const rows = seed.map(row => ({ ...row }));
   let offline = false;
   let holdUpdate = false;
+  let failInserts = false;
   let loseUpdateReply = false;
   let releaseUpdate = null;
   class Query {
@@ -61,12 +62,16 @@ function fakeClient(seed = []) {
     update(value) { this.operation = "update"; this.value = value; return this; }
     eq(key, value) { this.filters.push(row => row[key] === value); return this; }
     is(key, value) { this.filters.push(row => row[key] === value); return this; }
+    not(key, operator, value) {
+      assert.equal(operator, "is"); this.filters.push(row => row[key] !== value); return this;
+    }
     order() { return this; }
     range(from, to) { this.bounds = [from, to]; return this; }
     matching() { return rows.filter(row => this.filters.every(filter => filter(row))); }
     execute(one) {
       if (offline) return Promise.resolve({ data: null, error: { code: "network_error", message: "Failed to fetch" } });
       if (this.operation === "insert") {
+        if (failInserts) return Promise.resolve({ data: null, error: { code: "network_error", message: "Failed to fetch" } });
         if (rows.some(row => row.id === this.value.id))
           return Promise.resolve({ data: null, error: { code: "23505", message: "duplicate id" } });
         const canonical = !this.value.conflict_of && rows.some(row => !row.deleted_at && !row.conflict_of &&
@@ -105,6 +110,7 @@ function fakeClient(seed = []) {
   return {
     rows,
     setOffline(value) { offline = value; },
+    setFailInserts(value) { failInserts = value; },
     holdNextUpdate() { holdUpdate = true; },
     loseNextUpdateReply() { loseUpdateReply = true; },
     releaseUpdate() { if (releaseUpdate) releaseUpdate(); },
@@ -392,6 +398,274 @@ function fakePrograms(programId) {
   await gap.refresh();
   assert.equal(gapClient.rows[0].revision, 3);
   gap.destroy();
+
+  console.log("\nremoving a session: offline, across a reload, and against a second phone");
+  const removeKey = "tp_sess_v1::2026-08-20::Day 1 - Test";
+  let removeIds = 0;
+  /* One phone: its own storage and its own stored sessions, against a shared account. */
+  const phone = account => {
+    const shelf = new Map();
+    const made = { storage: memoryStorage(), dropped: [], timers: [], auth: fakeAuth(account, "authenticated"),
+      log(note) {
+        shelf.set(removeKey, { block: "Test block", athlete: "Test Athlete", week: 1, day: "Day 1 - Test",
+          date: "2026-08-20", editedAt: new Date().toISOString(), session: { overall: note }, entries: {} });
+        return made.store.stage(removeKey, programId, payload(note, "2026-08-20"));
+      },
+      remove() { const done = made.store.remove(removeKey); if (done) shelf.delete(removeKey); return done; },
+      holds: () => shelf.has(removeKey),
+      session: () => shelf.get(removeKey),
+      queue: () => JSON.parse(made.storage.getItem(QUEUE_KEY)).items,
+      shows: () => made.store.getState().items.filter(item => item.date === "2026-08-20").length,
+      programs: fakePrograms(programId),
+      open() {
+        if (made.store) made.store.destroy();
+        made.store = createSessionStore({ auth: made.auth, programs: made.programs, storage: made.storage,
+          randomUUID: () => `50000000-0000-4000-8000-${String(++removeIds).padStart(12, "0")}`,
+          setTimer(fn, ms) { made.timers.push(fn); return { fn, ms }; }, clearTimer() {} });
+        made.store.init({
+          readLocalSessions: () => Array.from(shelf, ([key, session]) => ({ key, session })),
+          buildPayload: session => payload(session.session.overall, session.date),
+          onRemoved: key => { made.dropped.push(key); shelf.delete(key); } });
+        return made.store.refresh();
+      } };
+    made.programs.setReady(true);
+    return made;
+  };
+  const live = account => account.rows.filter(row => !row.deleted_at);
+  const settle = async store => { for (let i = 0; i < 4; i++) await store.refresh(); };
+
+  {
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    one.log("first save"); await one.store.refresh();
+    assert.equal(one.store.isSaved(removeKey), true, "a session the account holds says so");
+    account.setOffline(true);
+    one.log("edited offline");
+    assert.equal(one.remove(), true);
+    assert.equal(one.shows(), 0, "a removed session leaves the history at once, offline");
+    assert.equal(one.store.getState().pending, 0, "a removal is not a workout still to save");
+    assert.equal(one.store.getState().removing, 1, "it is counted as a removal still to send");
+    await settle(one.store);
+    assert.equal(live(account).length, 1, "nothing reaches the account while offline");
+    await one.open();
+    assert.equal(one.store.getState().removing, 1, "the waiting removal survives a reload");
+    account.setOffline(false);
+    await one.store.retry(); await settle(one.store);
+    assert.equal(account.rows.length, 1, "the account keeps the row");
+    assert.ok(account.rows[0].deleted_at, "marked as removed");
+    assert.equal(account.rows[0].payload.session.overall, "edited offline", "with the last edit in it");
+    assert.equal(one.shows(), 0, "and the history does not show it");
+    assert.deepEqual(one.queue(), {}, "nothing is left waiting");
+    assert.equal(one.store.getState().removing, 0);
+  }
+  {
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    account.setOffline(true);
+    one.log("never sent");
+    assert.equal(one.store.isSaved(removeKey), false, "a session that never synced says so");
+    one.remove();
+    assert.ok(!one.storage.getItem(QUEUE_KEY).includes("never sent"), "nothing of it is kept on the phone");
+    account.setOffline(false);
+    await one.store.retry(); await settle(one.store);
+    assert.equal(account.rows.length, 0, "a session that never synced is gone for good");
+    assert.deepEqual(one.queue(), {});
+  }
+  {
+    /* The account stored it but the reply was lost: this phone believes it never synced. */
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    account.setOffline(true); one.log("stored, reply lost"); await one.store.refresh();
+    account.rows.push(serverRow({ id: one.queue()[removeKey].id, program_id: programId,
+      session_date: "2026-08-20", day: "Day 1 - Test", week: 1, schema_version: "tp-session-3",
+      program_version: 1, payload: payload("stored, reply lost", "2026-08-20") }));
+    one.remove(); account.setOffline(false);
+    await one.store.retry(); await settle(one.store);
+    assert.equal(live(account).length, 0, "a row the phone did not know about is still marked as removed");
+  }
+  {
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    one.log("wrong day"); await one.store.refresh();
+    account.setOffline(true);
+    one.remove(); one.log("the real one");
+    account.setOffline(false);
+    await one.store.retry(); await settle(one.store);
+    assert.equal(live(account).length, 1, "a new session on the same date and day is its own row");
+    assert.equal(live(account)[0].payload.session.overall, "the real one");
+    assert.equal(live(account)[0].conflict_of, null, "and not a conflict with the one removed before it");
+    assert.equal(account.rows.find(row => row.deleted_at).payload.session.overall, "wrong day");
+  }
+  {
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    one.log("first save"); await one.store.refresh();
+    account.holdNextUpdate();
+    one.log("edit on its way");
+    const sending = one.store.refresh();
+    await new Promise(resolve => setImmediate(resolve));
+    one.remove(); one.log("started again");
+    account.releaseUpdate();
+    await sending; await settle(one.store);
+    assert.deepEqual(live(account).map(row => row.payload.session.overall), ["started again"],
+      "removing mid-upload neither revives the old session nor ties the new one to its row");
+    assert.ok(account.rows.some(row => row.deleted_at), "the old row is marked as removed");
+  }
+  {
+    /* The same race, when the update in flight was going to be refused as stale. */
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    one.log("first save"); await one.store.refresh();
+    account.rows[0].revision++; account.rows[0].payload = payload("edited elsewhere", "2026-08-20");
+    account.holdNextUpdate();
+    one.log("stale edit");
+    const sending = one.store.refresh();
+    await new Promise(resolve => setImmediate(resolve));
+    one.remove(); one.log("started again");
+    account.releaseUpdate();
+    await sending; await settle(one.store);
+    assert.deepEqual(live(account).map(row => [row.payload.session.overall, row.conflict_of]),
+      [["started again", null]], "the new session waits for the removal and is not filed as a conflict");
+  }
+  {
+    const account = fakeClient(), one = phone(account), full = one.storage.setItem;
+    await one.open();
+    one.log("kept"); await one.store.refresh();
+    one.storage.setItem = () => { throw new Error("full"); };
+    assert.equal(one.remove(), false, "a removal that cannot be stored is refused");
+    one.storage.setItem = full;
+    await settle(one.store);
+    assert.equal(live(account).length, 1, "and removes nothing");
+    assert.equal(one.shows(), 1);
+  }
+
+  {
+    const account = fakeClient(), one = phone(account);
+    await one.open();
+    one.log("nothing left to send"); await one.store.refresh();
+    account.setOffline(true); one.remove(); await one.open();
+    account.setOffline(false); await one.store.retry(); await settle(one.store);
+    assert.equal(live(account).length, 0, "a removal with no edits to carry survives a reload too");
+    assert.equal(account.rows[0].payload.session.overall, "nothing left to send");
+  }
+
+  const twoPhones = async () => {
+    const account = fakeClient(), one = phone(account), two = phone(account);
+    await one.open(); await two.open();
+    one.log("same session"); await one.store.refresh();
+    two.log("same session"); await two.store.refresh();
+    assert.equal(account.rows.length, 1, "both phones hold the same account row");
+    return { account, one, two };
+  };
+  {
+    const { account, one, two } = await twoPhones();
+    one.remove(); await settle(one.store);
+    await settle(two.store); await two.open(); await settle(two.store);
+    assert.equal(live(account).length, 0, "an unchanged copy on a second phone does not bring it back");
+    assert.equal(account.rows.length, 1, "nor add a copy");
+    assert.deepEqual(two.dropped, [removeKey], "the second phone lets go of its copy");
+    assert.equal(two.shows(), 0);
+  }
+  {
+    const { account, one, two } = await twoPhones();
+    account.setOffline(true); two.log("edited on the second phone");
+    account.setOffline(false);
+    one.remove(); await settle(one.store);
+    await two.store.retry(); await settle(two.store); await two.open(); await settle(two.store);
+    assert.equal(live(account).length, 0, "an edited copy on a second phone does not bring it back either");
+    assert.ok(!two.holds(), "it leaves the second phone");
+    assert.ok(account.rows.some(row => row.deleted_at &&
+      row.payload.session.overall === "edited on the second phone"), "the unsent edits are in a hidden copy");
+    assert.ok(account.rows.some(row => row.deleted_at && row.payload.session.overall === "same session"),
+      "beside the one that was removed");
+    assert.deepEqual(two.queue(), {});
+  }
+  {
+    /* Still logging on the second phone: its next save is enough, with no refresh. */
+    const { account, one, two } = await twoPhones();
+    one.remove(); await settle(one.store);
+    two.timers.length = 0;
+    two.log("same session");
+    await two.timers.pop()();
+    await new Promise(done => setTimeout(done, 5));
+    assert.ok(!two.holds(), "the second phone's next save finds out");
+    assert.equal(live(account).length, 0);
+  }
+  {
+    /* The second phone had already found its edit stale, and lost signal before keeping it apart. */
+    const { account, one, two } = await twoPhones();
+    one.log("newer on the first phone"); await one.store.refresh();
+    account.setFailInserts(true);
+    two.log("stale on the second phone"); await two.store.refresh();
+    one.remove(); await settle(one.store);
+    account.setFailInserts(false);
+    await two.store.retry(); await settle(two.store);
+    assert.equal(live(account).length, 0, "an edit already set aside does not bring it back");
+    assert.ok(!two.holds());
+    assert.ok(account.rows.some(row => row.payload.session.overall === "stale on the second phone"),
+      "and is kept hidden");
+  }
+  {
+    /* The same, removed on the phone that made the stale edit. */
+    const { account, one, two } = await twoPhones();
+    one.log("newer on the first phone"); await one.store.refresh();
+    account.setFailInserts(true);
+    two.log("stale on the second phone"); await two.store.refresh();
+    assert.equal(two.store.isSaved(removeKey), true, "the account has a version of this session");
+    two.remove(); account.setFailInserts(false);
+    await two.store.retry(); await settle(two.store);
+    assert.deepEqual(live(account).map(row => row.payload.session.overall), ["newer on the first phone"],
+      "removing this phone's version leaves the other phone's, which was never on this screen");
+    assert.ok(account.rows.some(row => row.deleted_at &&
+      row.payload.session.overall === "stale on the second phone"), "and keeps this one hidden");
+  }
+  {
+    /* Not the same session: two phones logged that date separately, and one was removed. */
+    const account = fakeClient(), one = phone(account), two = phone(account);
+    await one.open(); await two.open();
+    one.log("logged on the first phone"); await one.store.refresh();
+    account.setFailInserts(true);
+    two.log("logged on the second phone"); await two.store.refresh();
+    one.remove(); await settle(one.store);
+    account.setFailInserts(false);
+    await two.store.retry(); await settle(two.store);
+    assert.ok(two.holds(), "a session logged separately on another phone is not removed with it");
+    assert.deepEqual(live(account).map(row => row.payload.session.overall), ["logged on the second phone"]);
+  }
+  {
+    /* One edit waiting to be sent, and a later one its programme was not loaded for. */
+    const { account, one, two } = await twoPhones();
+    const resolve = two.programs.resolveSessionProgram;
+    two.log("waiting edit");
+    two.programs.resolveSessionProgram = () => null;
+    await new Promise(done => setTimeout(done, 5));
+    two.session().session.overall = "later edit";
+    two.session().editedAt = new Date().toISOString();
+    one.remove(); await settle(one.store); await settle(two.store);
+    assert.ok(two.holds(), "the phone keeps its copy while part of it cannot be sent");
+    two.programs.resolveSessionProgram = resolve;
+    await settle(two.store);
+    assert.ok(!two.holds());
+    assert.ok(account.rows.some(row => row.deleted_at && row.payload.session.overall === "later edit"));
+    assert.equal(live(account).length, 0);
+  }
+  {
+    /* Edited while its programme was not loaded, so the queue does not know about the edit. */
+    const { account, one, two } = await twoPhones();
+    const resolve = two.programs.resolveSessionProgram;
+    two.programs.resolveSessionProgram = () => null;
+    await new Promise(done => setTimeout(done, 5));
+    two.session().session.overall = "edited with no programme";
+    two.session().editedAt = new Date().toISOString();
+    one.remove(); await settle(one.store);
+    await settle(two.store);
+    assert.ok(two.holds(), "an edit the account cannot take yet keeps the copy on the phone");
+    two.programs.resolveSessionProgram = resolve;
+    await settle(two.store);
+    assert.ok(!two.holds(), "until it can be sent");
+    assert.equal(live(account).length, 0);
+    assert.ok(account.rows.some(row => row.payload.session.overall === "edited with no programme"));
+  }
 
   console.log("\nall passed\n");
 })().catch(error => {

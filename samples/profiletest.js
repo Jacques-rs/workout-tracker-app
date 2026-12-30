@@ -286,6 +286,8 @@ setTimeout(() => {
   same(line({}), "All training saved to your account", "everything saved is said once");
   same(line({ pending: 2 }), "2 workouts still to save to your account",
     "a waiting workout is not hidden behind 'all saved'");
+  same(line({ removing: 1 }), "1 workout still to remove from your account",
+    "nor is one waiting to be removed");
   same(line({ localOnly: 1 }), "1 workout saved on this device only",
     "nor is one the account cannot hold");
   same(line({ conflicts: 2 }), "All training saved to your account · 2 extra versions kept in Your data",

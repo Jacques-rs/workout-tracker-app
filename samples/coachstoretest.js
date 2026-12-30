@@ -131,6 +131,17 @@ async function test(name, fn) {
     assert.ok(next.sessions.some(s => s.id === "s-old"), "older sessions survive a live poll");
   });
 
+  await test("a session the athlete removes leaves the coach's screen on the next poll", async () => {
+    const h = harness();
+    h.store.init();
+    await settle();
+    h.store.watch(ATHLETE);
+    await settle();
+    h.db.sessions = h.db.sessions.filter(r => r.id !== "s-today");
+    await h.fire();
+    assert.deepEqual(h.store.athlete(ATHLETE).sessions.map(s => s.id), ["s-old"]);
+  });
+
   await test("unwatching stops the poll; a stale timer never fires a read", async () => {
     const h = harness();
     h.store.init();
