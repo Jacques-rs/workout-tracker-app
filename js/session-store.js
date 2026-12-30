@@ -107,10 +107,19 @@
     };
   }
 
+  function sortKeys(value) {
+    if (Array.isArray(value)) return value.map(sortKeys);
+    if (!value || typeof value !== "object") return value;
+    const sorted = {};
+    Object.keys(value).sort().forEach(key => { sorted[key] = sortKeys(value[key]); });
+    return sorted;
+  }
+
+  // The payload column is jsonb, which hands object keys back in its own order.
   function comparablePayload(payload) {
     const value = clone(payload) || {};
     delete value.exportedAt;
-    return JSON.stringify(value);
+    return JSON.stringify(sortKeys(value));
   }
 
   function samePayload(a, b) {

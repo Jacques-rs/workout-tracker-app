@@ -35,10 +35,24 @@ function serverRow(record, revision = 1) {
   };
 }
 
+// Postgres returns jsonb object keys shortest first, then in byte order, at every depth.
+function jsonbOrder(value) {
+  if (Array.isArray(value)) return value.map(jsonbOrder);
+  if (!value || typeof value !== "object") return value;
+  const keys = Object.keys(value).sort((a, b) =>
+    Buffer.byteLength(a) - Buffer.byteLength(b) || Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  return Object.fromEntries(keys.map(key => [key, jsonbOrder(value[key])]));
+}
+
+function fromServer(row) {
+  return row && { ...row, payload: jsonbOrder(row.payload) };
+}
+
 function fakeClient(seed = []) {
   const rows = seed.map(row => ({ ...row }));
   let offline = false;
   let holdUpdate = false;
+  let loseUpdateReply = false;
   let releaseUpdate = null;
   class Query {
     constructor() { this.operation = "select"; this.value = null; this.filters = []; this.bounds = null; }
@@ -60,13 +74,17 @@ function fakeClient(seed = []) {
         if (canonical) return Promise.resolve({ data: null, error: { code: "23505", message: "duplicate canonical" } });
         const row = serverRow(this.value);
         rows.push(row);
-        return Promise.resolve({ data: row, error: null });
+        return Promise.resolve({ data: fromServer(row), error: null });
       }
       if (this.operation === "update") {
         const hit = this.matching()[0] || null;
         const finish = () => {
           if (hit) Object.assign(hit, this.value, serverRow({ ...hit, ...this.value }, hit.revision + 1));
-          return { data: hit, error: null };
+          if (loseUpdateReply) {
+            loseUpdateReply = false;
+            return { data: null, error: { code: "network_error", message: "Failed to fetch" } };
+          }
+          return { data: fromServer(hit), error: null };
         };
         if (holdUpdate) {
           holdUpdate = false;
@@ -76,7 +94,7 @@ function fakeClient(seed = []) {
       }
       let found = this.matching().slice().sort((a, b) =>
         String(b.session_date).localeCompare(String(a.session_date)) ||
-        String(b.updated_at).localeCompare(String(a.updated_at)));
+        String(b.updated_at).localeCompare(String(a.updated_at))).map(fromServer);
       if (this.bounds) found = found.slice(this.bounds[0], this.bounds[1] + 1);
       return Promise.resolve({ data: one ? found[0] || null : found, error: null });
     }
@@ -88,6 +106,7 @@ function fakeClient(seed = []) {
     rows,
     setOffline(value) { offline = value; },
     holdNextUpdate() { holdUpdate = true; },
+    loseNextUpdateReply() { loseUpdateReply = true; },
     releaseUpdate() { if (releaseUpdate) releaseUpdate(); },
     from(table) { assert.equal(table, "session_logs"); return new Query(); }
   };
@@ -237,6 +256,50 @@ function fakePrograms(programId) {
   const before = client.rows.length;
   await second.refresh();
   assert.equal(client.rows.length, before, "retries adopt the stable inserted conflict id");
+
+  console.log("\nserver key order is not a difference");
+  const original = payload("same session");
+  const returned = jsonbOrder(original);
+  assert.notEqual(JSON.stringify(returned), JSON.stringify(original), "the fixture really is reordered");
+  assert.ok(samePayload(original, returned), "key order is ignored at every depth");
+  assert.ok(samePayload(original, { ...returned, exportedAt: "2026-08-16T11:00:00.000Z" }),
+    "exportedAt is ignored");
+  assert.ok(!samePayload(original, { ...returned, finishedAt: "2026-08-16T11:00:00.000Z" }),
+    "finishedAt alone is a difference");
+  const nested = jsonbOrder(original);
+  nested.entries[0].prescribed.reps = "6";
+  assert.ok(!samePayload(original, nested), "a nested value is a difference");
+  const twoEntries = { ...original, entries: [original.entries[0], { ...original.entries[0], exercise: "Row" }] };
+  assert.ok(!samePayload(twoEntries, { ...twoEntries, entries: twoEntries.entries.slice().reverse() }),
+    "array order is a difference");
+
+  const replyClient = fakeClient();
+  const replyPrograms = fakePrograms(programId); replyPrograms.setReady(true);
+  const replyStore = nextId => {
+    const made = createSessionStore({ auth: fakeAuth(replyClient, "authenticated"), programs: replyPrograms,
+      storage: memoryStorage(), randomUUID: () => nextId.shift(),
+      setTimer(fn, ms) { return { fn, ms }; }, clearTimer() {} });
+    made.init({ readLocalSessions: () => [], buildPayload: () => null });
+    return made;
+  };
+  const lostReply = replyStore(["40000000-0000-4000-8000-000000000001", "40000000-0000-4000-8000-000000000002"]);
+  await lostReply.refresh();
+  lostReply.stage(key, programId, payload("first save"));
+  await lostReply.refresh();
+  replyClient.loseNextUpdateReply();
+  lostReply.stage(key, programId, payload("stored, reply lost"));
+  await lostReply.refresh();
+  assert.equal(replyClient.rows[0].revision, 2, "the update was stored");
+  assert.equal(lostReply.getState().pending, 1, "without a reply the edit stays queued");
+  await lostReply.refresh();
+  assert.equal(replyClient.rows.length, 1, "the retry adopts the stored update instead of forking a copy");
+  assert.equal(lostReply.getState().pending, 0);
+
+  const twin = replyStore(["40000000-0000-4000-8000-000000000003", "40000000-0000-4000-8000-000000000004"]);
+  await twin.refresh();
+  twin.stage(key, programId, payload("stored, reply lost"));
+  await twin.refresh();
+  assert.equal(replyClient.rows.length, 1, "an identical canonical session is adopted by a new installation");
 
   console.log("\nbackfill and offline history boundary");
   const items = store.getState().items;
