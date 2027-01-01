@@ -171,12 +171,16 @@
       if (result.error) throw result.error;
     }
 
+    /* Says whether something was staged too late for this pass to send. */
     async function performSync() {
-      if (authState().status !== "authenticated" || !client()) return publicState();
+      if (authState().status !== "authenticated" || !client()) return false;
       emit({ status: "loading", error: null });
-      const mine = readLocal();
       try {
         const theirs = await pull();
+        /* Read only once the account has answered: a change made while waiting is in it, and
+           the merge below would put back one that was not. */
+        const mine = readLocal();
+        pending = false;
         const merged = mergeRecords(mine, theirs);
         /* Adopt first, so a second device shows the athlete's real choices even if the
            push below fails. */
@@ -185,8 +189,8 @@
           if (options.onMerged) options.onMerged(merged);
         }
         if (hasNewer(merged, theirs)) await push(merged, !!theirs);
-        pending = false;
         emit({ status: "ready", error: null });
+        return pending;
       } catch (error) {
         /* Offline is not a failure: the local record is authoritative for rendering and
            the push is retried on the next auth change or explicit sync. */
@@ -195,13 +199,18 @@
           status: isNetworkError(error) ? "offline" : "error",
           error: { message: messageFor(error, "Could not save your tracked fields to your account.") }
         });
+        return false;
       }
+    }
+
+    async function syncAll() {
+      while (await performSync());
       return publicState();
     }
 
     function sync() {
       if (run) return run;
-      run = performSync().finally(() => { run = null; });
+      run = syncAll().finally(() => { run = null; });
       return run;
     }
 

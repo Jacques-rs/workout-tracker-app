@@ -403,7 +403,9 @@ retried on the next auth change or sync.
 `mergeRecords()` resolves **last write wins, per field**, using the `at` map beside the values. A
 missing stamp loses to any stamp; an equal stamp keeps the earlier side, so a refresh cannot flip a
 value back and forward. The merged record is adopted locally *before* the push, so a second device
-shows the athlete's real choices even if the write fails. `hasNewer()` is what decides whether there
+shows the athlete's real choices even if the write fails. The local record is read only after the
+account has answered, and a pass that ends with something newly staged runs again, so a change made
+mid-sync is neither put back nor left behind. `hasNewer()` is what decides whether there
 is anything to push at all, so an already-current record costs no write.
 
 An install that predates the split has its tracked fields in the **device** record. `loadSettings()`
@@ -446,6 +448,8 @@ settings scope, because the permission and the address do.
   the athlete's hand.
 - **Work is queued in order**, so switching off cannot overtake a save still in flight. Off is
   immediate on the phone with no signal; `drop` keeps the rows still to delete.
+- **A switch changed in another open tab is followed** through the `storage` event, or the next write
+  here would undo it.
 - **Permission is requested before anything else waits**, because a phone accepts it only as part
   of the tap. An iPhone or iPad outside a Home Screen app has no push at all, so that is checked
   before whether the browser supports it.

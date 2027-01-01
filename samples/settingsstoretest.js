@@ -10,6 +10,7 @@
  *   - the local record is authoritative for rendering and written synchronously
  *   - a merge from another device is adopted rather than ignored
  *   - offline is not a failure: the change is kept and the push is retried
+ *   - a change made while a sync is running is neither put back nor left behind
  *   - a signed-out or guest state never reaches the network
  *
  * Rendering and the device/account split inside the app are covered by apptest.js.
@@ -93,11 +94,14 @@ function harness(options) {
   };
   let remote = options.remote === undefined ? null : options.remote;
   const calls = { pull: 0, push: 0 };
+  /* An edit to make once, while the account is being read or written. */
+  const h = { during: { pull: null, push: null } };
   let nextError = options.error || null;
   const write = accept => ({
     select: () => ({
       single: async () => {
         calls.push++;
+        if (h.during.push) { const edit = h.during.push; h.during.push = null; edit(); }
         if (nextError) { const error = nextError; nextError = null; throw error; }
         const row = accept();
         remote = { settings: row.settings, field_updated_at: row.field_updated_at,
@@ -120,8 +124,10 @@ function harness(options) {
             return {
               maybeSingle: async () => {
                 calls.pull++;
+                const row = remote;
+                if (h.during.pull) { const edit = h.during.pull; h.during.pull = null; edit(); }
                 if (nextError) { const error = nextError; nextError = null; throw error; }
-                return { data: remote, error: null };
+                return { data: row, error: null };
               }
             };
           },
@@ -149,14 +155,14 @@ function harness(options) {
   };
   const merged = [];
   const created = store.createSettingsStore({ auth, storage });
-  return {
+  return Object.assign(h, {
     settings: created, calls, storage, merged, cells,
     remoteRow: () => remote,
     setRemote(value) { remote = value; },
     failNext(error) { nextError = error; },
     setAuth(next) { authValue = next; listeners.forEach(fn => fn(next)); },
     init() { created.init({ onMerged: record => merged.push(record) }); return created; }
-  };
+  });
 }
 
 (async () => {
@@ -233,6 +239,40 @@ function harness(options) {
     await h.settings.sync();
     is(h.settings.getState().status, "ready", "the next sync clears it");
     is(h.remoteRow().settings.readiness, false, "and the change reaches the account");
+  }
+
+  console.log("\na change made while a sync is running");
+  for (const when of ["pull", "push"]) {
+    const h = harness({ remote: {
+      settings: { sleep: false, painLabel: "Knee" },
+      field_updated_at: { sleep: "2026-09-05T06:00:00.000Z", painLabel: "2026-09-01T06:00:00.000Z" },
+      revision: 1, updated_at: "then" } });
+    h.storage.setItem("tp_account_settings_v1", JSON.stringify({
+      values: { sleep: true, painLabel: "Knee", readiness: false },
+      at: { sleep: "2026-09-01T06:00:00.000Z", painLabel: "2026-09-01T06:00:00.000Z",
+        readiness: "2026-09-02T06:00:00.000Z" } }));
+    h.during[when] = () => {
+      const record = h.settings.read();
+      record.values.painLabel = "Achilles"; record.at.painLabel = "2026-09-06T06:00:00.000Z";
+      h.settings.stage(record);
+    };
+    const doing = when === "pull" ? "read" : "written";
+    h.init();
+    await h.settings.sync();
+    is(h.settings.read().values, { sleep: false, painLabel: "Achilles", readiness: false },
+      `one made while the account is ${doing} is kept beside the account's newer value`);
+    is(h.remoteRow().settings, { sleep: false, painLabel: "Achilles", readiness: false }, "and reaches the account in the same sync");
+    is([h.settings.getState().status, h.settings.getState().pending], ["ready", false], "with nothing outstanding");
+    assert(h.calls.pull <= 2, "without syncing over and over");
+  }
+  {
+    const h = harness({ remote: null });
+    h.init(); await h.settings.sync();
+    h.during.push = () => h.failNext(Object.assign(new Error("Failed to fetch"), { code: "network_error" }));
+    h.settings.stage({ values: { sleep: false }, at: { sleep: "2026-09-06T06:00:00.000Z" } });
+    await h.settings.sync();
+    const pulls = h.calls.pull; await new Promise(resolve => setTimeout(resolve, 0));
+    is([h.calls.pull, h.settings.getState().pending], [pulls, true], "a failed sync waits for the next one rather than trying again at once");
   }
 
   console.log("\nlosing the account never loses the local record");
