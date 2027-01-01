@@ -283,6 +283,13 @@
       return !!(auth && auth.getState && auth.getState().status === "authenticated" && auth._client);
     }
 
+    /* Whose data this phone may hold now. An answer that arrives after the account was deleted
+       from it must not be written back, where the next person would get it. */
+    function owner() {
+      if (auth && auth.canAccessCached && !auth.canAccessCached()) return "";
+      return text(((auth && auth.getState && auth.getState() || {}).owner || {}).userId);
+    }
+
     /* Every programme the account holds, as { id, key }, the one to write first for its key. */
     function saved() {
       const list = options.programmes ? options.programmes() : [];
@@ -349,8 +356,10 @@
     async function performSync() {
       if (!online()) return publicState();
       emit({ status: "loading", error: null });
+      const who = owner();
       try {
         const rows = await pull();
+        if (owner() !== who) { emit({ status: "idle" }); return performSync(); }
         /* Read after the wait: a tap during it is in the local copy and nowhere else. */
         const programmes = saved(), local = readLocal(), theirs = {};
         programmes.forEach(({ id, key }) => {

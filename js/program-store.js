@@ -171,6 +171,13 @@
       return auth && auth.getState ? auth.getState() : { status: "unavailable" };
     }
 
+    /* Whose data this phone may hold now. An answer that arrives after the account was deleted
+       from it must not be written back, where the next person would get it. */
+    function owner() {
+      if (auth && auth.canAccessCached && !auth.canAccessCached()) return "";
+      return text(((auth && auth.getState && auth.getState() || {}).owner || {}).userId);
+    }
+
     function client() {
       return auth && auth._client;
     }
@@ -274,8 +281,10 @@
     async function savePending(program) {
       if (!active || !active.id || !active.pending) return null;
       if (authState().status !== "authenticated" || !client()) return null;
+      const who = owner();
       try {
         const row = await insertRemote(active.id, program);
+        if (owner() !== who) return null;
         writeActive({ id: row.id, revision: row.revision, pending: false });
         addRow(row);
         emit({ status: "ready", error: null });
@@ -291,6 +300,7 @@
     async function performRefresh() {
       if (authState().status !== "authenticated" || !client()) return publicState();
       emit({ status: "loading", error: null });
+      const who = owner();
       const cached = options.getCachedProgram && options.getCachedProgram();
       if (active && active.pending) {
         if (validProgram(cached)) await savePending(cached);
@@ -300,6 +310,7 @@
       try {
         const result = await client().from("programs").select(COLUMNS)
           .is("deleted_at", null).order("updated_at", { ascending: false });
+        if (owner() !== who) { emit({ status: "idle" }); return performRefresh(); }
         if (result.error) throw result.error;
         rows = (Array.isArray(result.data) ? result.data : []).map(normalizeRow).filter(Boolean);
         listed = true;

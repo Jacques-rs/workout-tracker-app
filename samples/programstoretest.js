@@ -234,6 +234,20 @@ function fakeAuth(client) {
     assert.equal((await s.remove("n3")).ok, true, "one never saved can be removed with no signal");
   }
 
+  {
+    console.log("\nan account deleted while its library is being read");
+    const box = memoryStorage(), cloud = fakeClient([remoteRow("theirs", programme("Theirs"))]), who = fakeAuth(cloud);
+    let owner = "user-one"; const state = who.getState;
+    who.getState = () => ({ ...state(), owner: owner && { userId: owner } }); who.canAccessCached = () => !!owner;
+    const s = createProgramStore({ auth: who, storage: box }); s.init({ getCachedProgram: () => null });
+    who.setStatus("authenticated"); await s.refresh(); assert.equal(s.library().length, 1);
+    const late = s.refresh(); box.removeItem(LIBRARY_KEY); owner = ""; who.setStatus("guest"); await late;
+    assert.deepEqual([box.getItem(LIBRARY_KEY), s.library()], [null, []], "the late answer is not kept");
+    owner = "user-one"; who.setStatus("authenticated"); await s.refresh();
+    const swap = s.refresh(); box.removeItem(LIBRARY_KEY); cloud.rows.length = 0; cloud.rows.push(remoteRow("mine", programme("Mine"))); owner = "user-two"; await swap;
+    assert.deepEqual(s.library().map(r => r.id), ["mine"], "and the next person gets their own");
+  }
+
   console.log("\nall passed\n");
 })().catch(error => {
   console.error(error);

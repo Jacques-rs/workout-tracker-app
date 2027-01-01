@@ -2945,9 +2945,11 @@ function readOutline(){
 async function refreshOutline(fresh){
   if(!window.TPSessions||!TPSessions.outline)return false;
   if(!fresh&&OUTLINE_READ&&Date.now()-OUTLINE_READ<60000)return true;
+  const owner=()=>cachedAccess()&&TPAuth.getState?(TPAuth.getState().owner||{}).userId:"";
   try{
-    const list=await TPSessions.outline();
-    if(!cachedAccess())return false;
+    const who=owner(),list=await TPSessions.outline();
+    /* Deleted, or someone else's phone, since it was asked. */
+    if(!cachedAccess()||owner()!==who)return false;
     OUTLINE=list;OUTLINE_READ=Date.now();
     try{localStorage.setItem(OUTLINE_KEY,JSON.stringify(list));}catch(e){}
     return true;
@@ -5797,7 +5799,7 @@ function programmeCard(p,update){
   /* A next one that already has its Monday ends this one the day before. */
   const next=p.status==="running"&&!p.endDate?nextPicked():null,cut=next?addDays(next.startDate,-1):"";
   if(cut&&!(p.plannedEnd&&p.plannedEnd<cut))rest.endDate=cut;
-  rest.stopReason=healthAllowed()?p.stopReason:"";
+  rest.stopReason=reasonAllowed()?p.stopReason:"";
   return {...rest,title:programmeName(program),weeks:b.sched.weeks,inOrder,done,
     planned:sessionsMissing(p,b,list)?0:planned,
     stoppedWeek:p.status!=="stopped"?0:inOrder?last:ran==null?0:Math.min(b.sched.weeks,Math.floor(ran/7)+1),
@@ -5923,8 +5925,14 @@ function openStart(key){
   sheetOpen(`Start “${name}”`,"Which Monday is week 1?",wrap,()=>{open=false;});
   refreshOutline(true).then(read=>{if(read&&open)paint();});
 }
-/* A reason may name an injury, so all of it follows the health-data consent, as the health fields
-   do: without consent none is asked for, stored or shown, and stopping works the same. */
+/* A reason may name an injury, so it is health data, and the first consent does not cover it.
+   Nothing is asked for, stored or shown until an account has agreed to terms that do, which
+   happens when CONSENT_VERSION reaches this. Stopping works the same without. */
+const REASON_CONSENT=2;
+function reasonAllowed(){
+  const c=consentNow();
+  return cachedAccess()&&consentInForce()&&c.version>=REASON_CONSENT;
+}
 const STOP_REASONS=["New programme needed","Ill or hurt","Travelling","Other"];
 function openStop(v){
   const wrap=el("div"),chips=el("div",{className:"rpe-grid wide",attrs:{role:"group","aria-label":"Reason"}});
@@ -5948,14 +5956,14 @@ function openStop(v){
       toast(min===max?"The end date has to be "+fmtDateLong(min):`Pick a date from ${fmtDateLong(min)} to ${fmtDateLong(max)}`);return;
     }
     sheetClose();
-    if(!endProgramme(v.key,typed,healthAllowed()?reason:""))return;
+    if(!endProgramme(v.key,typed,reasonAllowed()?reason:""))return;
     const later=typed>todayISO();
     TPProgrammeUI.show(later?"now":"past");repaintProgrammes();scrollTop();
     toast(later?"Ends "+fmtDateLong(typed):"Moved to Past");
   };
   limit();paint();
   wrap.append(el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"End date"),date]));
-  if(healthAllowed())wrap.append(
+  if(reasonAllowed())wrap.append(
     el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"Reason for your coach (optional)"),chips]),
     sheetNote("","Only you and your coach can see the reason."));
   wrap.append(sheetRow(go));

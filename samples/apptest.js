@@ -7256,7 +7256,8 @@ const startTest = removeTest.then(async () => {
   tab(); app.TPProgrammeUI.show("next", key(B)); app.repaintProgrammes(); btn(/^Cancel this start$/).onclick(); app.gotoDate("2026-07-13", "calendar");
   is([app.dayExercises()[0].name, logs() === was], ["Bravo lift", true], "a session logged ahead in one that is cancelled still reads its own programme");
 
-  /* Stop here. */
+  /* Stop here, with consent to terms that cover the reason. */
+  const consent = sandbox.TPConsent.decision, terms = more => { sandbox.TPConsent.decision = { ...consent, action: "given", version: 2, ...more }; }; terms();
   await set(); was = logs(); tab();
   assert(!btn(/^Finish programme$/), "before the last week there is no Finish");
   btn(/^Stop here$/).onclick(); const date = () => body.find(n => n.tagName === "INPUT");
@@ -7283,16 +7284,23 @@ const startTest = removeTest.then(async () => {
   const ending = save(); btn(/^Keep going/).onclick(); is(place(A).endDate, "", "and can be taken back");
   await boot(ending, "2026-07-13", false); is([now(), past()], [undefined, ["Alpha"]], "the day after, it is in Past by itself");
 
-  /* The reason is health data. */
-  const consent = sandbox.TPConsent.decision; sandbox.TPConsent.decision = { ...consent, action: "declined" };
-  await set(); tab(); btn(/^Stop here$/).onclick();
-  assert(!sheet(/^(Ill or hurt|Travelling|Other)$/) && !/reason/i.test(words()), "without the health-data consent, no reason is asked for");
-  sheet(/^Stop here$/).onclick(); is([now(), place(A).endDate, place(A).stopReason], [undefined, TODAY, ""], "and stopping works without one");
-  sandbox.TPConsent.decision = consent; await set(); tab(); btn(/^Stop here$/).onclick(); sheet(/^Travelling$/).onclick();
-  sandbox.TPConsent.decision = { ...consent, action: "withdrawn" }; sheet(/^Stop here$/).onclick(); is(place(A).stopReason, "", "nor is one stored if consent goes while it is open");
-  await set(); await boot(stopped, TODAY); tab(/^Past/); page.findAll(n => n.classList.contains("mrow"))[0].onclick();
-  assert(!/hurt/.test(page.text), "nor shown"); sandbox.TPConsent.decision = consent;
-  app.repaintProgrammes(); assert(/Reason: Ill or hurt/.test(page.text), "with it, it is");
+  /* The reason waits for terms that cover it. */
+  is(["CONSENT_VERSION", "REASON_CONSENT"].map(k => Number(new RegExp("const " + k + "=(\\d+);").exec(require("fs").readFileSync(require("path").join(__dirname, "../index.html"), "utf8"))[1])), [1, 2], "nobody has been asked about a reason yet");
+  const openPast = () => { tab(/^Past/); page.findAll(n => n.classList.contains("mrow"))[0].onclick(); };
+  for(const [why, more] of [["consent to version 1", { version: 1 }], ["a declined version 2", { action: "declined" }], ["a withdrawn version 2", { action: "withdrawn" }], ["no answer", null]]){
+    await set(); if(more) terms(more); else sandbox.TPConsent.decision = null;
+    tab(); btn(/^Stop here$/).onclick();
+    assert(!sheet(/^(New programme needed|Ill or hurt|Travelling|Other)$/) && !/reason/i.test(words()), `with ${why} no reason is asked for`);
+    sheet(/^Stop here$/).onclick(); await settle();
+    is([now(), place(A).endDate, place(A).stopReason, account.records.get("a").stop_reason], [undefined, TODAY, "", ""], "and stopping works without one");
+    account.records.set("a", { ...account.records.get("a"), stop_reason: "Ill or hurt", changed_at: "2099-01-01T00:00:00.000Z" }); await sync(); openPast();
+    assert(!/hurt|reason/i.test(page.text), "one that arrives from the account is not shown");
+  }
+  terms(); app.repaintProgrammes(); assert(/Reason: Ill or hurt/.test(page.text), "with consent to version 2, it is");
+  const may = sandbox.TPAuth.canAccessCached; sandbox.TPAuth.canAccessCached = () => false; is(app.reasonAllowed(), false, "never signed out"); sandbox.TPAuth.canAccessCached = may;
+  await set(); tab(); btn(/^Stop here$/).onclick(); sheet(/^Travelling$/).onclick(); terms({ action: "withdrawn" }); sheet(/^Stop here$/).onclick();
+  is(place(A).stopReason, "", "nor is one stored if consent goes while the sheet is open");
+  sandbox.TPConsent.decision = consent;
 
   /* All weeks done. */
   await set("2026-08-12"); tab(); was = logs();
@@ -7370,8 +7378,8 @@ const startTest = removeTest.then(async () => {
     const again = async (day = TODAY, signal = true) => { await sync(); await boot(save(), day, signal); tab(); };
     const quiet = () => records.getState().status === "unavailable" && !records.getState().error && !/could not|failed|error|account/i.test(page.text + stubFor("#toast").textContent);
     tab(); btn(/^Stop here$/).onclick(); assert(!/account/i.test(words()), "with no table, the sheet does not say the account has it");
-    sheet(/^Travelling$/).onclick(); sheet(/^Stop here$/).onclick(); await again();
-    is([now(), place(A).endDate, place(A).stopReason, quiet()], [undefined, TODAY, "Travelling", true], "a stop holds over a restart, with no error shown");
+    sheet(/^Stop here$/).onclick(); await again();
+    is([now(), place(A).endDate, place(A).stopReason, quiet()], [undefined, TODAY, "", true], "a stop holds over a restart, with no error shown");
     tab(/^Past/); btn(/^Undo, put/).onclick(); await again(); is([now(), place(A).endDate, held(), quiet()], ["Alpha", "", "Alpha", true], "and so does undoing it");
     start(null, 0); await again(); is([now(), held(), place(A).endDate, quiet()], ["Bravo", "Bravo", "2026-07-05", true], "a start holds");
     btn(/^Undo start$/).onclick(); await again(); is([now(), held(), next(), app.SCHEDULE.anchorMonday, place(A).endDate, quiet()], ["Alpha", "Alpha", ["Bravo"], "2026-06-01", "", true], "and so does undoing it");
@@ -7381,6 +7389,20 @@ const startTest = removeTest.then(async () => {
     tab(/^Past/); btn(/^Undo, put/).onclick(); await again("2026-08-12"); is([now(), place(A).endDate, logs() === was], ["Alpha", "", true], "and so does undoing it, with every session as it was");
     is(account.records.size, 0, "nothing reached the account"); account.missing = false; await sync();
     is([account.records.size > 0, now()], [true, "Alpha"], "until the table is there, when it is sent");
+  }
+
+  /* The account is deleted from this phone while its dates are still being read. */
+  {
+    const D = require("../js/account-data.js"), auth = sandbox.TPAuth, state = auth.getState, may = auth.canAccessCached;
+    let who = "one", answer; auth.getState = () => ({ status: "authenticated", owner: who && { userId: who } }); auth.canAccessCached = () => !!who;
+    sandbox.TPSessions.outline = () => new Promise(done => { answer = done; });
+    for(const next of ["", "two"]){
+      who = "one"; const read = app.refreshOutline(true);
+      const list = { get length(){ return store.size; }, key: i => [...store.keys()][i], removeItem: k => store.delete(k) };
+      D.clearPersonalDeviceState(list); who = next; app.forgetProgram(); answer(trainedA);
+      is([await read, app.OUTLINE, store.get("tp_outline_v1")], [false, null, undefined], next ? "nor for the next person to sign in" : "a late answer leaves no session dates behind");
+    }
+    auth.getState = state; auth.canAccessCached = may;
   }
 
   /* A phone with no room left. */

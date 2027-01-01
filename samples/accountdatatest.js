@@ -10,6 +10,8 @@ const values = new Map(Object.entries({
     at: { painLabel: "2026-08-15T00:00:00.000Z" } }),
   tp_schedule_v1: JSON.stringify({ programKey: "k", anchorMonday: "2026-08-10" }),
   tp_programme_records_v1: JSON.stringify({ sorted: true, records: { k: { startDate: "2026-08-10" } } }),
+  tp_outline_v1: JSON.stringify([{ programId: "live", date: "2026-08-10", week: 1 }]),
+  tp_programme_undo_v1: JSON.stringify({ key: "k" }), tp_library_v1: JSON.stringify([{ id: "live" }]),
   tp_health_consent_v1: JSON.stringify({ decisions: [{ id: "unsent", action: "given", version: 1,
     decidedAt: "2026-08-15T00:00:00.000Z", synced: false }] }),
   "tp_sess_v1::2026-08-16::Day 1": JSON.stringify({ private: "local-only" }),

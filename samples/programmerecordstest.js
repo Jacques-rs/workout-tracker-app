@@ -260,6 +260,17 @@ const rec = (key, startDate, endDate, at) => ({ key, record: { startDate, endDat
     await one.store.sync();
     assert.deepEqual(table.calls.slice(quiet), ["pull"], "and with nothing new, nothing is written");
   }
+  for (const next of ["", "user-two"]) {
+    /* The account is deleted from the phone while it is being read. */
+    const table = account(), one = phone(table, LIBRARY);
+    one.auth.owner = { userId: "user-one" };
+    one.store.keep([rec("a", "2026-10-05", "", SORTED.onPhone)], true); await one.store.sync();
+    const late = one.store.sync();
+    one.cells.clear(); one.auth.owner = next ? { userId: next } : null; one.auth.status = next ? "authenticated" : "guest";
+    table.rows.clear();
+    await late;
+    assert.deepEqual([one.store.read().records, one.merged, table.rows.size], [{}, 0, 0], "one person's dates are not written back, shown or sent for the next");
+  }
   {
     const table = account({ missing: true }), one = phone(table, LIBRARY);
     one.store.keep([rec("a", "2026-10-05", "", SORTED.onPhone)], true);
@@ -272,6 +283,11 @@ const rec = (key, startDate, endDate, at) => ({ key, record: { startDate, endDat
     table.missing = false;
     await one.store.sync();
     assert.equal(table.rows.get("id-a").started_on, "2026-10-12", "once the table is there, everything is sent");
+  }
+  {
+    const table = account(), one = phone(table, LIBRARY); one.auth.status = "conflict";
+    one.store.keep([rec("a", "2026-10-05", "", SORTED.onPhone)], true); one.store.put("a", { endDate: "2026-10-06" }); await one.store.sync();
+    assert.deepEqual(table.calls, [], "another person's sign-in on this phone asks for and sends nothing");
   }
   {
     const table = account({ offline: true }), one = phone(table, LIBRARY);

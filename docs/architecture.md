@@ -302,8 +302,8 @@ Every action is one write to a record, from a tap, and `arrange()` works out the
   untaken. Another phone goes by stamps: the end that start caused carries the same one. If the start
   replaced a programme nobody had trained, only the first phone can undo it.
 - **Undoing an end** is allowed until another programme starts.
-- **The reason** is one of `STOP_REASONS` and is health data: without consent in force none is asked for,
-  stored or shown, and stopping works the same.
+- **The reason** is one of `STOP_REASONS` and is off: `reasonAllowed()` needs consent to version
+  `REASON_CONSENT`, which `CONSENT_VERSION` has not reached. Until then none is asked for, stored or shown.
 
 ## The derived schedule, and claims
 
@@ -722,7 +722,7 @@ history are additive, and in-progress training never waits for the backend.
 
 **One installation belongs to one beta account.** The first accepted or signed-in account writes a
 small owner marker. A later attempt by a different account is signed out locally and rejected without
-deleting the cached programme or sessions; that athlete needs a separate browser profile or app
+deleting or sending any of the `tp_*` data, programme dates included; that athlete needs a separate browser profile or app
 installation. A known owner who did not explicitly sign out can continue using cached workouts and
 importing a programme while offline. An explicit sign-out removes only the local Supabase session,
 returns to the profile and hides personal cache access until sign-in; it deletes no workout data.
@@ -746,7 +746,7 @@ change not yet pushed. Supabase tokens, the owner marker, credentials, a phone's
 Deletion first re-authenticates with the current password (no email); an account that only ever
 used Google sets one first through Account → **Password**. It then calls
 `delete_own_account()`. Only after the RPC succeeds are all non-demo `tp_*` keys cleared and the
-installation binding reset. A failed RPC leaves local data untouched. The database retains removed
+installation binding reset. An account read still in flight then is dropped, not written back. A failed RPC leaves local data untouched. The database retains removed
 programme tombstones for 30 days and a daily Cron job then purges them; session history survives
 with a null programme reference.
 
