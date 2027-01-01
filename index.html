@@ -43,13 +43,13 @@
   html:not([data-theme]),html[data-theme="a-dark"]{
     --bg:#1f1f21; --panel:#2a2a2d; --panel-hi:#353538; --well:#18181a;
     --line:#4a4a4e; --line-soft:#36363a;
-    --ink:#f7f7f7; --ink-dim:#dcdcde; --muted:#a1a1a6; --placeholder:#77777c;
+    --ink:#f7f7f7; --ink-dim:#dcdcde; --muted:#ababb0; --placeholder:#ababb0;
     --accent:#fca311; --on-accent:#161616; --accent-soft:rgba(252,163,17,.16);
     --accent-ink:#fca311;
     --accent2:#f2f2f2; --accent2-soft:rgba(255,255,255,.07);
     --good:#5cbf8e; --good-soft:rgba(92,191,142,.14); --good-soft-2:rgba(92,191,142,.04);
     --good-line:rgba(92,191,142,.5);
-    --warn:#e3a33b; --bad:#e5675a;
+    --warn:#e3a33b; --bad:#fe8172;
     --ring:0 0 0 3px rgba(252,163,17,.28); --scrim:rgba(0,0,0,.6);
     --footer-bg:rgba(42,42,45,.94); --bg-fade:rgba(31,31,33,0);
     --toast-bg:#111112; --toast-ink:#f2f2f2; --toast-line:#fca311;
@@ -64,13 +64,13 @@
   html[data-theme="a-light"]{
     --bg:#f4f4f3; --panel:#ffffff; --panel-hi:#e9e9e8; --well:#efefee;
     --line:#cfcfce; --line-soft:#e2e2e1;
-    --ink:#151515; --ink-dim:#383838; --muted:#6b6b6b; --placeholder:#a0a0a0;
+    --ink:#151515; --ink-dim:#383838; --muted:#6a6a6a; --placeholder:#686868;
     --accent:#fca311; --on-accent:#161616; --accent-soft:rgba(252,163,17,.18);
-    --accent-ink:#9a6208;   /* amber as *text* fails on paper — darken it, keep the fill amber */
+    --accent-ink:#8e5a04;   /* amber as *text* fails on paper — darken it, keep the fill amber */
     --accent2:#1c1c1c; --accent2-soft:rgba(0,0,0,.05);
-    --good:#1f7a5c; --good-soft:rgba(31,122,92,.10); --good-soft-2:rgba(31,122,92,.02);
+    --good:#167456; --good-soft:rgba(31,122,92,.10); --good-soft-2:rgba(31,122,92,.02);
     --good-line:rgba(31,122,92,.40);
-    --warn:#a8690a; --bad:#c1402c;
+    --warn:#9a5f03; --bad:#c1402c;
     --ring:0 0 0 3px rgba(252,163,17,.32); --scrim:rgba(0,0,0,.36);
     --footer-bg:rgba(255,255,255,.94); --bg-fade:rgba(244,244,243,0);
     --toast-bg:#1c1c1c; --toast-ink:#ffffff; --toast-line:#fca311;
@@ -83,13 +83,13 @@
   /* Mono's accent choices. Only the accent family changes; no option sits near --good
      green, so "now" can never be mistaken for "logged". Mint has its own accent and
      ignores data-accent. Amber is the A blocks above, so it needs no block here.
-     Every --on-accent/--accent and --accent-ink/page pair holds 4.5:1 — apptest checks it. */
+     Every text colour holds 4.5:1 on what it sits on — samples/contrasttest.js checks it. */
   html[data-theme="a-dark"][data-accent="orange"]{
     --accent:#ff6b2c; --on-accent:#161616; --accent-soft:rgba(255,107,44,.16); --accent-ink:#ff8a55;
     --ring:0 0 0 3px rgba(255,107,44,.30); --toast-line:#ff6b2c; --cat-tendon:#ff6b2c;
   }
   html[data-theme="a-light"][data-accent="orange"]{
-    --accent:#f05a1a; --on-accent:#161616; --accent-soft:rgba(240,90,26,.12); --accent-ink:#b8440f;
+    --accent:#f05a1a; --on-accent:#161616; --accent-soft:rgba(240,90,26,.12); --accent-ink:#b03d01;
     --ring:0 0 0 3px rgba(240,90,26,.28); --toast-line:#f05a1a; --cat-tendon:#b8440f;
   }
   html[data-theme="a-dark"][data-accent="blue"]{
@@ -113,41 +113,41 @@
     --ring:0 0 0 3px rgba(255,95,162,.30); --toast-line:#ff5fa2; --cat-tendon:#ff5fa2;
   }
   html[data-theme="a-light"][data-accent="pink"]{
-    --accent:#c8336f; --on-accent:#ffffff; --accent-soft:rgba(200,51,111,.12); --accent-ink:#b8306b;
+    --accent:#c8336f; --on-accent:#ffffff; --accent-soft:rgba(200,51,111,.12); --accent-ink:#b22966;
     --ring:0 0 0 3px rgba(200,51,111,.28); --toast-line:#c8336f; --cat-tendon:#b8306b;
   }
   /* B · dark — "Teal & Mint". Mid-dark teal page, pale mint as the accent, so buttons
      read light-on-dark rather than colour-on-dark. */
   html[data-theme="b-dark"]{
-    --bg:#3b6064; --panel:#4a747a; --panel-hi:#55828b; --well:#2f4f53;
-    --line:#6f9aa0; --line-soft:#557f85;
-    --ink:#ffffff; --ink-dim:#c9e4ca; --muted:#aecdc3; --placeholder:#8fb0ab;
-    --accent:#c9e4ca; --on-accent:#2f4f53; --accent-soft:rgba(201,228,202,.18);
+    --bg:#264b4f; --panel:#315a60; --panel-hi:#3b6870; --well:#1b3b3f;
+    --line:#5d888e; --line-soft:#3b656b;
+    --ink:#ffffff; --ink-dim:#c9e4ca; --muted:#c4e4da; --placeholder:#c1e4de;
+    --accent:#c9e4ca; --on-accent:#2f4f53; --accent-soft:rgba(201,228,202,.10);
     --accent-ink:#c9e4ca;
     --accent2:#87bba2; --accent2-soft:rgba(135,187,162,.12);
-    --good:#c9e4ca; --good-soft:rgba(201,228,202,.15); --good-soft-2:rgba(201,228,202,.04);
+    --good:#c9e4ca; --good-soft:rgba(201,228,202,.08); --good-soft-2:rgba(201,228,202,.04);
     --good-line:rgba(201,228,202,.55);
-    --warn:#e6bb5c; --bad:#e07d6c;
+    --warn:#e6bb5c; --bad:#ffd2c9;
     --ring:0 0 0 3px rgba(201,228,202,.30); --scrim:rgba(31,52,55,.76);
-    --footer-bg:rgba(74,116,122,.94); --bg-fade:rgba(59,96,100,0);
+    --footer-bg:rgba(49,90,96,.94); --bg-fade:rgba(38,75,79,0);
     --toast-bg:#364958; --toast-ink:#c9e4ca; --toast-line:#c9e4ca;
     --top-hi-a:rgba(255,255,255,.11); --top-hi-b:rgba(255,255,255,.03);
     --tab-shadow:rgba(0,0,0,.35);
     --cat-warm:#9db8bc; --cat-tendon:#87bba2; --cat-skill:#c9e4ca;
     --cat-strength:#b6dbe0; --cat-cond:#e6bb5c; --cat-accessory:#b7d3b0;
-    --meta-theme:#3b6064;
+    --meta-theme:#264b4f;
   }
   /* B · light — "Mint Paper" */
   html[data-theme="b-light"]{
     --bg:#c9e4ca; --panel:#e2f1e2; --panel-hi:#cfe7d0; --well:#f4faf4;
     --line:#87bba2; --line-soft:#aed3b5;
-    --ink:#364958; --ink-dim:#3b6064; --muted:#55828b; --placeholder:#87a8a3;
-    --accent:#55828b; --on-accent:#f4faf4; --accent-soft:rgba(85,130,139,.14);
-    --accent-ink:#3f6d76;
+    --ink:#364958; --ink-dim:#3b6064; --muted:#3c6871; --placeholder:#486763;
+    --accent:#4c7982; --on-accent:#f4faf4; --accent-soft:rgba(85,130,139,.14);
+    --accent-ink:#315f68;
     --accent2:#3b6064; --accent2-soft:rgba(59,96,100,.08);
-    --good:#3b7a5e; --good-soft:rgba(59,122,94,.12); --good-soft-2:rgba(59,122,94,.03);
+    --good:#236449; --good-soft:rgba(59,122,94,.12); --good-soft-2:rgba(59,122,94,.03);
     --good-line:rgba(59,122,94,.42);
-    --warn:#a8741a; --bad:#a8473a;
+    --warn:#845803; --bad:#a34336;
     --ring:0 0 0 3px rgba(85,130,139,.30); --scrim:rgba(54,73,88,.44);
     --footer-bg:rgba(226,241,226,.94); --bg-fade:rgba(201,228,202,0);
     --toast-bg:#364958; --toast-ink:#c9e4ca; --toast-line:#55828b;
@@ -214,7 +214,7 @@
     text-overflow:ellipsis;white-space:nowrap}
   .profile-history-state{grid-column:1/-1;font-size:var(--t-xs);color:var(--muted)}
   .profile-history-state.conflict{color:var(--warn);font-weight:800}
-  .profile-history-state.queued{color:var(--accent);font-weight:700}
+  .profile-history-state.queued{color:var(--accent-ink);font-weight:700}
   .profile-history-detail{padding:0 var(--s3) var(--s2);border-top:1px solid var(--line-soft)}
   .profile-history-checkin{font-size:var(--t-xs);line-height:1.5;color:var(--ink-dim)}
   .profile-history-exercise{padding:var(--s2) 0;border-top:1px solid var(--line-soft)}
@@ -621,7 +621,7 @@
      never the difference between the field existing and not: an empty pain value has to
      stay readable as "no pain", which is what tracking.painPerExercise promises. */
   .lbl.asked{color:var(--accent-ink)}
-  .lbl.asked::after{content:" •";color:var(--accent)}
+  .lbl.asked::after{content:" •";color:var(--accent-ink)}
   .fld{position:relative}
   .fld .unit{position:absolute;right:8px;top:50%;transform:translateY(-50%);
     color:var(--placeholder);font-size:var(--t-xs);font-weight:600;pointer-events:none}
@@ -643,7 +643,9 @@
   .hchip{padding:4px 9px;border-radius:999px;background:var(--well);
     color:var(--ink-dim);border:1px solid var(--line-soft);font-size:var(--t-xs);
     font-weight:600;line-height:1.35}
-  .hchip.pain{background:var(--accent-soft);color:var(--accent-ink);
+  /* Tinted over --panel, not over the card: on a finished card two tints would stack and the
+     text would lose its contrast. */
+  .hchip.pain{background:linear-gradient(var(--accent-soft),var(--accent-soft)),var(--panel);color:var(--accent-ink);
     border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
   textarea{width:100%;min-height:56px;resize:vertical;font-weight:400;line-height:1.5}
 
@@ -771,7 +773,8 @@
   /* No ring: the rule going amber and the field lighting up is the focus indicator, and
      a 3px ring around a borderless field reads as a box coming back. */
   .setgrid input:focus,.setgrid .pickerbtn:focus,.setgrid .pickerbtn:focus-visible{
-    border-bottom-color:var(--accent);box-shadow:none;background:var(--accent-soft)}
+    border-bottom-color:var(--accent);box-shadow:none;
+    background:linear-gradient(var(--accent-soft),var(--accent-soft)),var(--panel)}
   /* Load and whatever the exercise measures — the two numbers being aimed at. */
   .setgrid .big input{font-size:1.375rem;font-weight:800;letter-spacing:-.02em}
   .setgrid .big .unit{font-size:var(--t-xs)}
@@ -1088,6 +1091,8 @@
     transition:opacity .2s,transform .2s;z-index:70;pointer-events:none;max-width:92%}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .muted{color:var(--muted)}
+  /* Spoken, not shown: what a control does when its visible text is only a reading. */
+  .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   /* Above the sheets, so it is seen while typing in one. It has a set height so the sticky
      headers below can sit under it rather than behind it. */
   .unsaved{position:sticky;top:0;z-index:95;display:flex;align-items:center;
@@ -1166,7 +1171,7 @@
     <button class="iconbtn" id="backBtn" aria-label="Back">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
-    <button class="ctx" id="ctxBtn" aria-label="Train a different week or day">
+    <button class="ctx" id="ctxBtn">
       <span class="ctx-1" id="ctxLine">Training Tracker</span>
       <span class="ctx-2" id="ctxSub">Import a program to begin</span>
     </button>
@@ -1291,7 +1296,7 @@ let PROGRAM=null, STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdi
      clients    a coach's linked athletes, read-only (`coach` says which one and how deep)
    `from` is where a jump to the date view came from, so back returns there rather than
    always to the hub — one level, because there is nothing deeper to remember. */
-const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",
+const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",notice:false,
   coach:{athlete:null,session:null,week:0,day:""},plan:{at:null,open:{},scroll:0}};
 let SAMPLE_PROGRAM=null;
 let OVERVIEW_SCROLL=0;
@@ -1377,6 +1382,7 @@ const ACCOUNT_SUBS={
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
   reminder:{title:"Session reminder",info:"Stays on this phone. It reminds you only about workouts logged on this phone, so turn it on wherever you train."},
+  updates:{title:"Programme updates",info:"Stays on this phone. Turn it on for each phone you want told. It works with the session reminder on or off."},
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
   data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
@@ -1406,7 +1412,7 @@ function showRoute(route,sub){
   document.body.classList.toggle("has-tabs",tabs);
   paintTabs();
   $("#pageBack").hidden=!(APP.sub||APP.route==="clients"&&coachCanGoBack());
-  $("#pageBack").setAttribute("aria-label",APP.route==="programme"?"Back to Programme":"Back to Account");
+  $("#pageBack").setAttribute("aria-label",APP.route==="programme"?"Back to Programme":APP.route==="clients"?"Back":"Back to Account");
   /* The clients screen titles itself, because its title is a name that arrives later. */
   if(page&&APP.route!=="clients"){
     const t=$("#pageTitle"),sc=ACCOUNT_SUBS[APP.sub];
@@ -1448,7 +1454,9 @@ function paintTabs(){
     const b=$(TABS[r]);
     b.setAttribute("aria-current",r===APP.route?"page":"false");
   });
-  $("#tabDot").hidden=!programmeUpdateWaiting();
+  const update=programmeUpdateWaiting();
+  $("#tabDot").hidden=!update;
+  $("#tabProgramme").setAttribute("aria-label",update?"Programme, update available":"Programme");
   $("#tabClients").hidden=!(window.TPCoach&&TPCoach.isCoach());
 }
 function openHome(){showRoute("home");scrollTop();}
@@ -1526,6 +1534,31 @@ function openCachedWorkout(){
   PROGRAM=value;APP.source="personal";STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdit:null};
   refreshSchedule();invalidateSessionIndex();adoptDate(todayISO());openWorkout("personal");
 }
+/* ---------- a tapped notification ----------
+   Tapping the one about the programme opens the Programme screen and does nothing else: taking
+   the update stays the athlete's own tap. `APP.notice` holds the tap until it can be followed:
+   after signing in, or once the sheet in front is closed, so nothing half done is thrown away. */
+function openFromNotice(){APP.notice=true;followNotice();}
+function followNotice(){
+  if(!APP.notice)return;
+  if(!cachedAccess()){if(APP.route!=="entry")openProfile();return;}
+  if(sheetUp("#sheetWrap"))return;
+  APP.notice=false;
+  const go=()=>{
+    if(APP.source==="sample"){$("#demoBanner").hidden=true;forgetProgram();bootSurface();}
+    openProgrammePage();
+    /* An app left open since before the coach's change has not read the library since. */
+    if(window.TPPrograms&&TPPrograms.refresh)TPPrograms.refresh();
+  };
+  /* A workout on screen stays there, typed sets and all, unless the athlete says so. */
+  if(APP.route==="date"&&txt(STATE.day)&&(sessionStored()||sessionRaw(earlyKey())!=null)){
+    sheetOpen("Your coach has updated your programme",
+      "Everything here stays as it is, typed sets included. You can come back to it at any time.",
+      sheetActions("See it",go,"Stay here"));
+    return;
+  }
+  go();
+}
 async function openSampleWorkout(){
   try{
     if(!SAMPLE_PROGRAM){
@@ -1564,6 +1597,7 @@ function sheetClose(){const w=$("#sheetWrap");if(!w.classList.contains("in"))ret
   const cb=w._onclose;w._onclose=null;if(cb)cb();
   syncBack();
   if(SHEET_RETURN&&SHEET_RETURN.focus)SHEET_RETURN.focus();SHEET_RETURN=null;
+  if(APP.notice)setTimeout(followNotice,0);
 }
 function sheetActions(primaryLabel,onprimary,secondaryLabel="Cancel"){
   const row=el("div",{className:"sheet-actions"});
@@ -1583,7 +1617,7 @@ function openRpePicker(value,prescribed,onpick){
 function rpeButton(value,prescribed,onpick,label="RPE"){
   const b=el("button",{className:"pickerbtn"});
   b._setValue=v=>{const current=txt(v);b.textContent=current||"Pick";
-    b.classList.toggle("empty",!current);b.setAttribute("aria-label",`${label}${current?`, ${current}`:", not logged"}`);
+    b.classList.toggle("empty",!current);b.setAttribute("aria-label",`${label}, ${current?current+". Tap to change.":"not logged. Pick"}`);
     b.onclick=()=>openRpePicker(current,prescribed,onpick);};
   b._setValue(value);return b;
 }
@@ -1862,7 +1896,7 @@ function painLblShort(){return (SETTINGS.painLabel||"").trim()||"Pain";}
 
 function renderAppearance(host){
   host.innerHTML="";
-  const pals=el("div",{className:"pals"});
+  const pals=el("div",{className:"pals",attrs:{role:"group","aria-label":"Theme"}});
   PALETTES.forEach(p=>{
     const dots=el("div",{className:"dots"},
       p.swatch.map(c=>el("i",{attrs:{style:"background:"+c}})));
@@ -1884,7 +1918,7 @@ function renderAppearance(host){
     host.append(accs);
   }
 
-  const seg=el("div",{className:"seg"});
+  const seg=el("div",{className:"seg",attrs:{role:"group","aria-label":"Light or dark"}});
   MODES.forEach(([k,label])=>{
     const b=el("button",{attrs:{"aria-pressed":String(SETTINGS.mode===k)}},label);
     b.onclick=()=>{setSetting("mode",k);applyTheme();renderAppearance(host);};
@@ -1905,23 +1939,36 @@ function restCueRow(){
       "A short beep and buzz when the prescribed rest is up, and at each change of an interval timer. Only while the app is open on screen — a locked phone stays silent — and the beep follows the media volume.")])),
     sw]);
 }
-/* The reminder for an unfinished session. TPPush owns the switch, because the phone can refuse
-   or withdraw it; the words on the notification itself are in sw.js. */
+/* The two notifications. TPPush owns both switches, because the phone can refuse or withdraw
+   them; the words on the notifications themselves are in sw.js. */
 function reminderState(){return window.TPPush?TPPush.getState():{support:"off",on:false,busy:false,error:null};}
+function updatesState(){return reminderState().updates||{available:false,on:false};}
 const NO_REMINDER={
   "home-screen":"On an iPhone or iPad this works only from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open the app from there and turn it on here.",
   blocked:"Notifications are blocked for this app. Allow them in your phone’s settings, then come back here.",
   unsupported:"This browser can’t show notifications. On an iPhone or iPad it needs iOS 16.4 or later."
 };
+/* Draws one switch, or why this phone cannot have it, and says whether it drew one. */
+function noticeSwitch(host,which,label,on){
+  const st=reminderState();
+  if(NO_REMINDER[st.support]){host.append(el("p",{className:"dnote"},NO_REMINDER[st.support]));return false;}
+  const sw=el("button",{className:"sw",disabled:st.busy,attrs:{role:"switch","aria-checked":String(on),"aria-label":label}});
+  sw.onclick=()=>{if(on)TPPush.turnOff(which);else TPPush.turnOn(which);};
+  host.append(el("div",{className:"togrow",style:"margin-top:var(--s3)"},[el("div",{className:"tl"},el("div",{className:"tn"},label)),sw]));
+  if(st.error&&(st.error.which||"reminder")===which)host.append(el("p",{className:"dnote",attrs:{role:"status"}},st.error.message));
+  return true;
+}
+function renderUpdates(host){
+  const st=updatesState();
+  host.append(el("p",{className:"dnote"},"When your coach sends a new programme or changes yours, this phone tells you. Changes made close together come as one, about ten minutes after the last. It never says what changed."));
+  if(!st.available){host.append(el("p",{className:"dnote"},"Not available yet."));return;}
+  if(!noticeSwitch(host,"updates","Programme updates",st.on))return;
+  host.append(el("p",{className:"dnote"},"Nothing changes on this phone until you choose to use it. It can come at any time of day. Between 21:00 and 07:00 it makes no sound on most phones."));
+}
 function renderReminder(host){
   const st=reminderState();
   host.append(el("p",{className:"dnote"},"If a workout is still open two hours after your last set, this phone reminds you once. Nothing comes between 21:00 and 07:00, and it never says what you trained."));
-  if(NO_REMINDER[st.support]){host.append(el("p",{className:"dnote"},NO_REMINDER[st.support]));return;}
-  const sw=el("button",{className:"sw",disabled:st.busy,attrs:{role:"switch","aria-checked":String(st.on),
-    "aria-label":"Session reminder"}});
-  sw.onclick=()=>{if(reminderState().on)TPPush.turnOff();else TPPush.turnOn();};
-  host.append(el("div",{className:"togrow",style:"margin-top:var(--s3)"},[el("div",{className:"tl"},el("div",{className:"tn"},"Session reminder")),sw]));
-  if(st.error)host.append(el("p",{className:"dnote",attrs:{role:"status"}},st.error.message));
+  if(!noticeSwitch(host,"reminder","Session reminder",st.on))return;
   host.append(el("p",{className:"dnote"},"It needs a signal while you train: it only works once a workout is saved to your account."));
 }
 /* The session with the latest logged set on this phone. */
@@ -1957,7 +2004,7 @@ function renderFields(host){
   });
   /* Pain wording is body-part specific; keep it editable rather than hardcoding "Knee". */
   const inp=el("input",{type:"text",value:SETTINGS.painLabel||"",
-    attrs:{placeholder:"e.g. Knee — leave blank for just “Pain”",maxlength:24}});
+    attrs:{placeholder:"e.g. Knee — leave blank for just “Pain”",maxlength:24,"aria-label":"Pain label"}});
   /* Cards repaint per keystroke; the check-in waits for blur. It sits above this input in
      the same scroll container, and rebuilding it mid-word moves the ground under the
      keyboard. onchange fires on commit, which is soon enough for a label. */
@@ -3224,7 +3271,7 @@ async function boot(){
   /* After the sessions it listens to. Its screen has no field, so a change may rebuild it. */
   if(window.TPPush){
     TPPush.init({latestSet});
-    TPPush.subscribe(()=>{if(APP.route==="account"&&(!APP.sub||APP.sub==="reminder"))renderAccountPage();});
+    TPPush.subscribe(()=>{if(APP.route==="account"&&(!APP.sub||APP.sub==="reminder"||APP.sub==="updates"))renderAccountPage();});
   }
   if(window.TPProfileUI)TPProfileUI.init({
     getCachedProgram:cachedProgram,
@@ -3303,6 +3350,12 @@ async function boot(){
     });
     TPAuth.init();
   }
+  /* A notification that had to open the app. Cleared, or a reload would open Programme again. */
+  if(window.location&&window.location.hash==="#programme"){
+    APP.notice=true;
+    if(window.history&&window.history.replaceState)
+      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+  }
   bootSurface();
 }
 /* Drop the loaded programme and everything derived from it, without touching the
@@ -3321,6 +3374,7 @@ function bootSurface(){
     }
   }
   showRoute(cachedAccess()&&PROGRAM?"home":"entry");
+  followNotice();
 }
 
 /* ---------- session persistence ---------- */
@@ -4110,7 +4164,7 @@ function renderHeader(){
     $("#ctxLine").textContent="Training Tracker";
     $("#ctxLine").classList.remove("off");
     $("#ctxSub").textContent="Import a program to begin";
-    return;
+    nameCtx("");return;
   }
   const rev=progVersion();
   const today=STATE.date===todayISO();
@@ -4133,6 +4187,10 @@ function renderHeader(){
     $("#ctxSub").textContent=`Week ${STATE.week} of ${prog.meta.weeks||"?"}`
       +(rev?` · v${rev}`:"");
   }
+  nameCtx(". Train a different week or day");
+}
+function nameCtx(does){
+  $("#ctxBtn").setAttribute("aria-label",`${$("#ctxLine").textContent}, ${$("#ctxSub").textContent}${does}`);
 }
 /* A day label as it reads on a date it was done: "Monday - Lower" trained on a Wednesday is
    "Wednesday - Lower". Display only — the label itself is half the session key and what
@@ -4346,12 +4404,12 @@ function renderNav(){
   NAV_AT=-1;
   if(viewMode()!=="focus"||!PROGRAM)return;
   dayExercises().forEach((ex,i)=>{
-    const b=el("button",{className:"pip",attrs:{title:ex.name,
-      "aria-label":`Exercise ${i+1}: ${ex.name}`}},String(i+1));
+    const b=el("button",{className:"pip"},String(i+1));
     b.onclick=()=>goFocus(i);
     PIPS.push(b);host.append(b);
   });
 }
+const PIP_SAYS={done:"finished",part:"started",todo:"not started"};
 function paintNav(sess){
   const exs=PROGRAM&&STATE.day?dayExercises():[];
   const s=exs.length?(sess||getSession()):null;
@@ -4360,6 +4418,8 @@ function paintNav(sess){
     b.setAttribute("data-done",st==="done"?"1":"0");
     b.setAttribute("data-part",st==="part"?"1":"0");
     b.setAttribute("aria-current",String(i===STATE.focus));
+    const says=`Exercise ${i+1}: ${ex?ex.name:""}, ${PIP_SAYS[st]}`;
+    if(b.getAttribute("aria-label")!==says)b.setAttribute("aria-label",says);
   });
   $("#navCount").textContent=exs.length
     ?`${Math.min(STATE.focus+1,exs.length)} / ${exs.length}`:"—";
@@ -4410,8 +4470,11 @@ function updateProgress(sess){
 }
 
 /* `labelClass` is how the pain field gets accented on an exercise whose own prescription
-   asks for a reading — see painAsked(). */
+   asks for a reading — see painAsked(). The label is not tied to its input, so the name is
+   given here, with the scale the unit beside it shows. */
+const UNIT_SAYS={"/10":"0 to 10","/5":"1 to 5"};
 function field(labelText,node,unit,labelClass){
+  node.setAttribute("aria-label",(node.getAttribute("aria-label")||labelText)+(unit?", "+(UNIT_SAYS[unit]||unit):""));
   const fld=el("div",{className:"fld"+(unit?" has-unit":"")},[node]);
   if(unit)fld.append(el("span",{className:"unit"},unit));
   return el("div",{},[el("label",{className:"lbl"+(labelClass?" "+labelClass:"")},labelText),fld]);
@@ -4485,7 +4548,7 @@ function sessionCard(s){
     const f=field("HRV / notes",hrv);f.className="full";wrap.append(f);
   }
   if(wrap.children.length)c.append(wrap);
-  const ov=el("textarea",{value:s.session.overall||"",attrs:{placeholder:"Overall session notes…"}});
+  const ov=el("textarea",{value:s.session.overall||"",attrs:{placeholder:"Overall session notes…","aria-label":"Overall notes"}});
   ov.oninput=()=>{s.session.overall=ov.value;saveSession(s);};
   c.append(el("div",{style:"margin-top:12px"},[el("label",{className:"lbl"},"Overall notes"),ov]));
   return c;
@@ -4539,7 +4602,7 @@ function openActivitySheet(date,existing){
     type:existing?txt(existing.type):"",mins:existing?txt(existing.mins):"",
     effort:existing?txt(existing.effort):"",note:existing?txt(existing.note):""};
   const wrap=el("div");
-  const types=el("div",{className:"rpe-grid"});
+  const types=el("div",{className:"rpe-grid",attrs:{role:"group","aria-label":"Activity"}});
   const typeBtns=ACT_TYPES.map(t=>{
     const b=el("button",{type:"button",attrs:{"aria-pressed":String(rec.type===t)}},t);
     b.onclick=()=>{rec.type=t;paint();};
@@ -4548,7 +4611,7 @@ function openActivitySheet(date,existing){
   const mins=el("input",{type:"text",value:rec.mins,maxLength:4,
     attrs:{inputmode:"numeric",autocomplete:"off","aria-label":"Minutes",placeholder:"Optional"}});
   mins.oninput=()=>{rec.mins=mins.value.replace(/\D/g,"");};
-  const seg=el("div",{className:"seg"});
+  const seg=el("div",{className:"seg",attrs:{role:"group","aria-label":"How hard did it feel?"}});
   const effBtns=ACT_EFFORT.map(([k,label])=>{
     const b=el("button",{type:"button",attrs:{"aria-pressed":String(rec.effort===k)}},label);
     b.onclick=()=>{rec.effort=rec.effort===k?"":k;paint();};
@@ -4589,7 +4652,7 @@ function activityList(date){
   if(!list.length)return null;
   const box=el("div",{className:"actlist"});
   list.forEach(a=>{
-    const b=el("button",{className:"actrow",attrs:{"aria-label":`Edit ${txt(a.type)} activity`}},[
+    const b=el("button",{className:"actrow",attrs:{"aria-label":[`Edit ${txt(a.type)} activity`,activityWords(a),txt(a.note)].filter(Boolean).join(", ")}},[
       el("span",{className:"act-main"},[el("strong",{},txt(a.type)),
         activityWords(a)?" · "+activityWords(a):""]),
       txt(a.note)?el("span",{className:"act-note"},txt(a.note)):null]);
@@ -4984,7 +5047,7 @@ function weekStrip(today){
     const cell=el("button",{className:"cal-cell",attrs:{
       "data-state":mark,"data-today":String(iso===today),
       "data-missed":String(!!missed&&missed.date===iso),
-      "aria-label":calLabel(iso,mark)}},[
+      "aria-label":calLabel(iso,mark),...(iso===today?{"aria-current":"date"}:{})}},[
       el("span",{className:"cc-num tnum"},String(Number(iso.slice(8,10)))),
       el("span",{className:"cc-mark",attrs:{"aria-hidden":"true"}},CAL_GLYPH[mark]||"")]);
     if(calendarAct(iso))cell.append(el("span",{className:"cc-act",attrs:{"aria-hidden":"true"}}));
@@ -5074,8 +5137,9 @@ const CAL_GLYPH={sealed:"✓",part:"◐",claimed:"○",scheduled:"",none:""};
 /* Not a state: an activity rides on top of whatever the date already is, so a golf day
    that was also a rest day, or a session day with a run before it, shows both. */
 function calendarAct(iso){return activitiesOn(iso).length>0;}
-function calLabel(iso,mark){
-  return `${fmtDate(iso)} — ${CAL_STATE_WORDS[mark]}${calendarAct(iso)?", other activity":""}`;
+function calLabel(iso,mark,pain){
+  return `${fmtDate(iso)} — ${CAL_STATE_WORDS[mark]}${calendarAct(iso)?", other activity":""}`
+    +(pain?`, ${painLbl(" on waking").toLowerCase()} ${pain}`:"");
 }
 /* The one number the tendon protocol tracks over time, and the calendar is the only
    place a trend in it would ever be visible. Shown only when the athlete tracks it at
@@ -5134,7 +5198,7 @@ function renderCalendar(){
       const pain=calendarPain(iso);
       const cell=el("button",{className:"cal-cell",attrs:{
         "data-state":mark,"data-today":String(iso===today),
-        "aria-label":calLabel(iso,mark)}},[
+        "aria-label":calLabel(iso,mark,pain),...(iso===today?{"aria-current":"date"}:{})}},[
         el("span",{className:"cc-num tnum"},String(Number(iso.slice(8,10)))),
         el("span",{className:"cc-mark",attrs:{"aria-hidden":"true"}},CAL_GLYPH[mark]||"")]);
       if(calendarAct(iso))cell.append(el("span",{className:"cc-act",attrs:{"aria-hidden":"true"}}));
@@ -5164,7 +5228,7 @@ let anchorEditing=false;
 function blockStartRow(){
   if(!PROGRAM||!SCHEDULE)return null;
   const box=el("div");
-  const value=el("button",{className:"mrow-val tnum",attrs:{"aria-label":"Change block start",
+  const value=el("button",{className:"mrow-val tnum",attrs:{"aria-label":`Block start, ${fmtDate(SCHEDULE.anchorMonday)}. Change`,
     "aria-expanded":String(anchorEditing)}},[fmtDate(SCHEDULE.anchorMonday),el("span",{className:"mrow-c"},"›")]);
   value.onclick=()=>{anchorEditing=!anchorEditing;renderProgrammePage();};
   box.append(el("div",{className:"mrow"},[
@@ -5342,7 +5406,7 @@ function planState(b,week,day,list){
    for the redraw every sync tick causes. */
 function planFold(key,open,title,note,kids,now){
   const d=el("details",{className:"planfold",open:key in APP.plan.open?APP.plan.open[key]:open,
-    attrs:{"data-now":String(!!now)}},[el("summary",{},[el("span",{className:"pf-t"},title),
+    attrs:{"data-now":String(!!now)}},[el("summary",{attrs:now?{"aria-current":"true"}:{}},[el("span",{className:"pf-t"},title),
     el("span",{className:"pf-n"},note)]),...kids]);
   d.ontoggle=()=>{APP.plan.open[key]=d.open;};
   return d;
@@ -5391,7 +5455,7 @@ function renderPlan(host){
   const today=todayISO(),b=planBlock();
   if(!b)return;
   const starts=b.sched.anchorMonday>today,week=planWeek(b),rev=progVersion(b.program);
-  const manage=el("button",{className:"quietaction"},"Manage ›");
+  const manage=el("button",{className:"quietaction",attrs:{"aria-label":"Manage programme"}},"Manage ›");
   manage.onclick=()=>openPlanSub("manage");
   host.append(el("div",{className:"planhead"},[el("div",{className:"grow"},[
     el("div",{className:"prog-name"},txt(b.program.meta.block)||"Training block"),
@@ -5514,6 +5578,7 @@ function accountValues(){
     appearance:pal.name+" · "+mode,
     rest:SETTINGS.restCue?"Beep on":"Off",
     reminder:reminderState().on?"On":"Off",
+    updates:updatesState().on?"On":"Off",
     plates:fmtKg(plate.barKg)+"kg bar · "+plate.plates.length+" plate"+(plate.plates.length===1?"":"s")
   };
 }
@@ -5538,6 +5603,7 @@ function renderAccountPage(){
     menuRow("Appearance",v.appearance,()=>openAccountSub("appearance")),
     menuRow("Rest clock",v.rest,()=>openAccountSub("rest")),
     ...(reminderState().support==="off"?[]:[menuRow("Session reminder",v.reminder,()=>openAccountSub("reminder"))]),
+    ...(reminderState().support==="off"||!updatesState().available?[]:[menuRow("Programme updates",v.updates,()=>openAccountSub("updates"))]),
     menuRow("Plate calculator",v.plates,()=>openAccountSub("plates")));
   /* A Google sign-in may never have set a password, and deletion re-authenticates with one. */
   if(authed)rows.append(menuRow("Password","",()=>{if(window.TPAuthUI)TPAuthUI.open("set-password");}));
@@ -5567,6 +5633,7 @@ function renderAccountSub(host,sub){
   else if(sub==="appearance")renderAppearance(body);
   else if(sub==="rest")body.append(restCueRow());
   else if(sub==="reminder")renderReminder(body);
+  else if(sub==="updates")renderUpdates(body);
   else if(sub==="plates")renderPlates(body);
   host.append(body);
 }
@@ -5756,7 +5823,8 @@ function coachBlockGrid(program,data){
       const cell=el("button",{className:"cal-cell",attrs:{"data-state":mark,
         "data-today":String(!!rec&&rec.date===today),
         "data-missed":String(!rec&&w<current),
-        "aria-label":`Week ${w} ${dayParts(l,rec&&rec.date).short}: `+(rec?coachProgressWords(coachProgress(rec.payload)):"not logged")}},
+        "aria-label":`Week ${w} ${dayParts(l,rec&&rec.date).short}: `+(rec?coachProgressWords(coachProgress(rec.payload)):"not logged"),
+        ...(rec&&rec.date===today?{"aria-current":"date"}:{})}},
         [el("span",{className:"cc-mark",attrs:{"aria-hidden":"true"}},CAL_GLYPH[mark]||"")]);
       cell.onclick=()=>rec?openClientSession(rec.id):openClientDay(w,l);
       grid.append(cell);
@@ -5977,13 +6045,13 @@ const STATE_BADGE={done:"✓",part:"◐",todo:"○"};
 function overviewCard(ex,s,idx){
   const e=entryFor(s,ex);
   const cat=catOf(ex);
-  const st=entryState(e),line=statusLine(ex,e);
+  const st=entryState(e),line=statusLine(ex,e),head=exerciseHead(ex);
   const c=el("div",{className:"card ov"+(e.done?" done":""),
-    attrs:{role:"button",tabindex:"0","aria-label":`Open ${ex.name} — ${line}`}});
+    attrs:{role:"button",tabindex:"0","aria-label":`Open ${head.map(n=>n.textContent).join(", ")} — ${line}`}});
   if(cat)c.style.setProperty("--cat",cat.color);
   c.append(el("span",{className:"rail"}));
   const body=el("div",{className:"grow"});
-  body.append(...exerciseHead(ex));
+  body.append(...head);
   body.append(el("div",{className:"ov-status",attrs:{"data-state":st}},line));
   /* One glyph, right-aligned down the column, so the whole session's state reads in one
      vertical scan rather than by parsing six sentences. */
@@ -6337,8 +6405,8 @@ function intervalNode(ex,e,s,onchange){
   const spec=intervalSpec(ex,e);
   const node=el("button",{className:"itimer restclock",attrs:{"aria-live":"off"}});
   const value=el("span",{className:"rc-value tnum"});
-  const label=el("span",{className:"rc-label"});
-  node.append(value,label);
+  const label=el("span",{className:"rc-label"}),does=el("span",{className:"vh"});
+  node.append(value,label,does);
   const start=()=>{e.timer={startedAt:new Date().toISOString()};TIMER_CUED="";saveSession(s);onchange();};
   node.onclick=()=>{
     if(timerSeconds(e)==null){start();return;}
@@ -6359,11 +6427,11 @@ function intervalNode(ex,e,s,onchange){
     if(sec==null){
       value.textContent="▶ "+fmtClock(spec.phases[0].sec);
       label.textContent="start "+spec.title;
-      node.setAttribute("data-state","idle");node.setAttribute("data-ready","true");
+      does.textContent="";node.setAttribute("data-state","idle");node.setAttribute("data-ready","true");
       holdScreen(false);return;
     }
     const at=intervalAt(spec,sec);
-    node.setAttribute("data-state",at.state);
+    does.textContent=" · Restart or stop";node.setAttribute("data-state",at.state);
     /* Amber is "now": the work phase. Rest, lead-in and done stay quiet. */
     node.setAttribute("data-ready",String(!at.work));
     value.textContent=at.state==="done"?"✓":fmtClock(at.left);
@@ -6576,7 +6644,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       const r=rows[i],says=setSays(r,metric.unit),extras=setExtras(r);
       if(!txt(r.load)&&plan.asks)extras.push("add load");
       const row=el("button",{className:"setrow"+(i+1===just?" just":""),
-        attrs:{"data-state":"done","aria-label":`Set ${i+1}, logged: ${[says].concat(setExtras(r)).filter(Boolean).join(", ")}. Tap to change.`}},[
+        attrs:{"data-state":"done","aria-label":`Set ${i+1}, logged: ${[says].concat(extras).filter(Boolean).join(", ")}. Tap to change.`}},[
         el("span",{className:"sr-n tnum"},String(i+1)),
         el("span",{className:"sr-v tnum"},"✓ "+says),
         el("span",{className:"sr-x"},extras.join(" · ")||"change")]);
@@ -6669,7 +6737,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
      is called, what unit it carries and which keyboard it opens. */
   const repsInp=el("input",{type:"text",value:data.reps??"",className:copied("reps")?"copied":"",
     attrs:{placeholder:metric.placeholder,inputmode:metric.inputmode,
-      "aria-label":metric.label+(ex.reps?", prescribed "+txt(ex.reps):""),
+      "aria-label":(metric.label==="Dist"?"Distance":metric.label)+(ex.reps?", prescribed "+txt(ex.reps):""),
       autocapitalize:metric.autocap,autocorrect:"off",spellcheck:"false"}});
   repsInp.oninput=()=>{data.reps=repsInp.value;onFieldInput("reps",repsInp);};
   const repsField=field(metric.fieldLabel,repsInp),repsSrc=srcNote("reps");repsField.className="big";
@@ -6887,7 +6955,7 @@ function buildSummaryPanel(host,ex,e,s){
     wrap.append(pain.node,guardPain(pain.inp,v=>write("painDuring",v)));
   }
   host.append(wrap);
-  const nt=el("textarea",{value:e.notes||"",attrs:{placeholder:"Notes…"}});
+  const nt=el("textarea",{value:e.notes||"",attrs:{placeholder:"Notes…","aria-label":"Notes"}});
   nt.oninput=()=>{e.notes=nt.value;if(circuitOf(ex)){setWhole(ex,e,"note",nt.value);if(BOX)BOX("note");}saveSession(s);};
   host.append(el("div",{className:"full"},[el("label",{className:"lbl"},"Notes"),nt]));
   host._refresh=()=>{
@@ -7109,7 +7177,7 @@ function buildRounds(host,ex,e,s,idx,onchange){
     if(i===edit){openRowEdit(rows[i]);open(`Round ${i+1}`,rows[i],ROUND_FIELDS);}
     else if(i<n){
       const more=roundExtras(rows[i]),row=circuitRow("✓ Round done",more.join(" · ")||"add details",
-        `Round ${i+1}, done${more.length?": "+more.join(", "):""}. Tap to change.`,pick(i),"done",i+1);
+        `Round ${i+1}, done${more.length?": "+more.join(", ")+". Tap to change.":". Tap to add details."}`,pick(i),"done",i+1);
       row.classList.add("rounddone");if(i+1===just)row.classList.add("just");
       list.append(row);
     }else{
@@ -7124,10 +7192,10 @@ function buildRounds(host,ex,e,s,idx,onchange){
   /* Only the answers about the whole circuit: the count is the rounds' own. */
   if(whole){openRowEdit(c,WHOLE_FIELDS.map(f=>f[0]));open("Whole circuit",c,WHOLE_FIELDS);}
   else if(n){
-    list.append(circuitRow("Total time",txt(c.time)||"add",`Total time${txt(c.time)?": "+txt(c.time):""}. Tap to change.`,pick(null),"whole"));
+    list.append(circuitRow("Total time",txt(c.time)||"add",`Total time${txt(c.time)?": "+txt(c.time)+". Tap to change.":". Tap to add."}`,pick(null),"whole"));
     const felt=setExtras({rpe:c.rpe,painDuring:c.painDuring}).join(" · ");
     if(question)list.append(question);
-    else if(finished||felt)list.append(circuitRow("Effort",felt||"add",`Effort for the whole circuit${felt?": "+felt:""}. Tap to change.`,pick(null),"whole"));
+    else if(finished||felt)list.append(circuitRow("Effort",felt||"add",`Effort for the whole circuit${felt?": "+felt+". Tap to change.":". Tap to add."}`,pick(null),"whole"));
   }
   if(!n&&finished)host.append(el("div",{className:"setlabel"},summaryText(e)||"Circuit skipped — no rounds logged"));
   host.append(list);
@@ -7461,7 +7529,8 @@ if(document.addEventListener)document.addEventListener("keydown",e=>{
   else if(e.key==="ArrowRight")stepFocus(1);
 });
 
-if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+  navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="open-programme")openFromNotice();});}
 buildLabel(" · ",$("#entryBuild"));
 boot();
 </script>

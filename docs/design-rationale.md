@@ -121,12 +121,18 @@ a server is minutes late and needs a signal, which is no use for a two-minute re
 phone supports it) is a per-device switch, off by default, fired by the repaint that sees the rest
 run out; a locked phone gets no cue and the display is right the moment it unlocks.
 
-**The one notification is opt-in and outside logging.** A workout left open reaches the coach as
+**The two notifications are opt-in and outside logging.** A workout left open reaches the coach as
 unfinished, and the athlete has left the gym by the time it matters, so only something outside the
 app can say so. It comes once, two hours after the last set, because a second one is nagging and a
 late one is noise; the evening cut-off and the fixed wording are there because a lock screen is
 public. Permission is asked only by its own switch, and no logging path knows it exists: see
 `docs/backend.md` § Session reminder.
+
+The other says a coach has changed the programme, which the athlete would otherwise find out by
+opening the app on the day. It has a switch of its own because wanting one says nothing about the
+other. The tap opens the Programme screen and stops there: a programme that changed itself would
+move the numbers under somebody mid-block. With a workout on screen it asks before leaving, because
+a notification is easy to tap by accident between sets: see `docs/backend.md` § Programme updates.
 
 **The interval timer keeps the screen on instead of trying to alarm through a lock.** It is the one
 signal a locked phone cannot miss, because it never locks. There is no pause — an EMOM you pause is
