@@ -39,7 +39,7 @@ CHANGELOG_HEADER = """# Revision changelog
 One entry per revision of this block, newest first. Each records what changed and
 **why** - the why is what makes the next block's planning better.
 
-After any entry below, the athlete must tap Update device in the tracker app (or
+After any entry below, the athlete must tap Use the update in the tracker app (or
 re-import `program.json` if the revision was not published); it keeps showing the
 previous prescription until they do.
 """
@@ -145,7 +145,7 @@ def main():
     entry = (f"## v{nxt} - {date} (supersedes v{version})\n\n"
              f"**Changed:** {a.changed.strip()}\n\n"
              f"**Why:** {a.reason.strip()}\n\n"
-             f"**Athlete action:** tap Update device in the tracker.\n\n")
+             f"**Athlete action:** tap Use the update in the tracker.\n\n")
     changelog = os.path.join(block_dir, "CHANGELOG.md")
 
     if a.dry_run:

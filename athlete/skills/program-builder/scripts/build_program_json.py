@@ -33,7 +33,7 @@ REVISIONS
 by the review-workout-log skill each time a week is revised mid-block, so a
 program.json, its archived snapshot in revisions/ and its CHANGELOG.md entry can
 be lined up. A revision also takes --change-note (one line the athlete reads on
-the phone's Update device prompt) and --reviewed-through (the last session date
+the phone's update prompt) and --reviewed-through (the last session date
 the review covered, from which the next weekly review starts). --start-date sets
 meta.startDate, the Monday a new block suggests to the athlete.
 
