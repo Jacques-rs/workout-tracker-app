@@ -159,8 +159,9 @@ function makeClient({ storage = memoryStorage(), fake = fakeSupabase(), href = "
 
   console.log("\ninstallation ownership conflict");
   {
+    const dates = { tp_outline_v1: "[1]", tp_programme_undo_v1: "{}", tp_library_v1: "[2]", tp_programme_records_v1: "{}" };
     const owner = { userId: "user-one", email: "one@example.invalid", signedOut: true, pendingFlow: null };
-    const storage = memoryStorage({ tp_auth_owner_v1: JSON.stringify(owner), tp_program_v1: "keep-me" });
+    const storage = memoryStorage({ tp_auth_owner_v1: JSON.stringify(owner), tp_program_v1: "keep-me", ...dates });
     const fake = fakeSupabase(null);
     fake.setNextSignIn(person("user-two", "two@example.invalid"));
     const ctx = makeClient({ storage, fake });
@@ -169,6 +170,7 @@ function makeClient({ storage = memoryStorage(), fake = fakeSupabase(), href = "
     ok(!result.ok && result.error.code === "account_conflict", "a different account is rejected");
     same(JSON.parse(storage.snapshot().tp_auth_owner_v1).userId, "user-one", "the original device owner is unchanged");
     same(storage.snapshot().tp_program_v1, "keep-me", "the conflict deletes no workout data");
+    ok(Object.keys(dates).every(k => storage.snapshot()[k] === dates[k]), "nor any programme dates");
     same(ctx.client.getState().status, "conflict", "the UI receives an explicit conflict state");
     ok(!ctx.client.canAccessCached(), "an account conflict never exposes the bound owner's cache");
   }

@@ -85,8 +85,8 @@ const sessions = {
   subscribe(next) { next(sessionState); return () => {}; },
   async loadMore() {}, async retry() {}
 };
-let cachedReads = 0, sampleOpens = 0, imports = 0, signedOutCallbacks = 0;
-let activations = 0, backups = 0, removals = 0;
+let cachedReads = 0, sampleOpens = 0, signedOutCallbacks = 0;
+let backups = 0, drawn = 0;
 let historyDownloads = 0, historyCopies = 0;
 let accountExports = 0, accountDeletes = 0;
 const personal = { meta: { block: "Private strength block", athlete: "Sample Athlete", weeks: 6, version: 3 }, exercises: [] };
@@ -94,10 +94,9 @@ const ui = profileModule.createProfileUI(document, auth, authUI, programs, sessi
 ui.init({
   getCachedProgram() { cachedReads++; return personal; },
   onOpenSample() { sampleOpens++; },
-  onImport() { imports++; },
-  onActivateProgram() { activations++; },
+  /* The app draws the programmes; here it is enough that it is asked to, and where. */
+  programmes(host) { drawn++; host.append("Now, Next and Past"); const note = ui.libraryNote(); if (note) host.append(note); },
   onBackUpCached() { backups++; },
-  onRemoveProgram() { removals++; },
   onDownloadHistory() { historyDownloads++; },
   onCopyHistory() { historyCopies++; },
   onExportAccount() { accountExports++; },
@@ -122,7 +121,7 @@ function button(label, host = profileBody) {
 
 console.log("\nprofile loading and signed-out entry");
 ok(/Checking your account/.test(profileBody.textContent), "loading is explicit");
-ok(!/Private strength block/.test(profileBody.textContent), "loading never exposes cached programme metadata");
+same(drawn, 0, "loading never draws the programmes");
 same(cachedReads, 0, "loading does not read the personal cache for rendering");
 
 let copy = render({ status: "guest", user: null, owner: null, error: null });
@@ -133,15 +132,13 @@ ok(profileBody.findAll(item => item.tagName === "BUTTON")
 button("Sign in").onclick(); button("Forgot password?").onclick(); button("View sample programme").onclick();
 same(opened, ["sign-in", "recovery"], "profile actions open the existing auth flows");
 same(sampleOpens, 1, "the signed-out profile opens the sample deliberately");
-same(cachedReads, 0, "a guest cannot reveal the cached programme");
+same([cachedReads, drawn], [0, 0], "a guest cannot reveal the cached programme");
 
 console.log("\nauthenticated and offline-owner profile");
 copy = render({ status: "authenticated", user: { email: "one@example.invalid", verified: true },
   owner: { email: "one@example.invalid", signedOut: false }, error: null });
-ok(/Private strength block/.test(copy), "the authenticated owner sees the cached active programme");
-ok(/v3 · 6 weeks/.test(copy), "named with its version and length");
-ok(!/On this device|Update available|Sample Athlete/.test(copy),
-  "and nothing else while it is backed up and current — a row shows values, not states it is in");
+same([drawn, /Now, Next and Past$/.test(copy)], [1, true], "the authenticated owner sees their programmes");
+ok(!ui.libraryNote(), "and no note while everything is saved and checked");
 ok(/All training saved to your account/.test(copy), "sync state is one explicit line, not a browser");
 ok(!/2026-08-14/.test(copy), "a copy not on this device is not on the menu itself");
 ok(ui.offDeviceCount() === 1, "but it is counted, so the menu can say it is there");
@@ -156,28 +153,13 @@ ok(/2026-08-14/.test(dataHost.textContent) && /Squat/.test(dataHost.textContent)
 button("Save a copy", dataHost).onclick(); button("Copy", dataHost).onclick();
 button("Save a copy of everything", dataHost).onclick(); button("Delete account…", dataHost).onclick();
 ok(!button("Start workout"), "Programme has no Start workout — the hub does that");
-ok(button("Import from a file").classList.contains("quietaction"), "import is a quiet link, not a primary");
-button("Import from a file").onclick(); button("Remove this programme").onclick();
-same(imports, 1, "import requests a library import");
 same([historyDownloads, historyCopies], [1, 1], "history export actions stay behind profile callbacks");
 same([accountExports, accountDeletes], [1, 1], "account portability controls stay behind profile callbacks");
-
-programState = { ...programState, items: [...programState.items,
-  { id: "program-two", title: "Cloud conditioning block", athlete: "Sample Athlete", weeks: 4,
-    programVersion: 1, revision: 1, active: false, startDate: "2026-02-02" }] };
-ui.render();
-ok(/Cloud conditioning block/.test(profileBody.textContent), "the profile lists another private cloud programme");
-ok(/suggested start Mon 2 Feb/.test(profileBody.textContent),
-  "a coach-published block shows the start it suggests before it is activated");
-same(names(profileBody).findAll(item => ["Use on this device", "Remove"].includes(item.textContent)).map(spoken),
-  ["Use on this device: Cloud conditioning block", "Remove: Cloud conditioning block"],
-  "a listed programme's buttons say which programme they act on");
-button("Use on this device").onclick();
 
 copy = render({ status: "offline-owner", user: null,
   owner: { email: "one@example.invalid", signedOut: false }, error: null });
 ok(/^one@example\.invalid/.test(copy), "a known owner offline still sees whose account it is");
-ok(/Private strength block/.test(copy), "offline ownership retains cached programme access");
+ok(/Now, Next and Past/.test(copy), "offline ownership retains cached programme access");
 
 sessionState = { ...sessionState, status: "offline", pending: 1, conflicts: 1,
   items: [{ ...sessionState.items[0], syncState: "conflict", conflictOf: "canonical-one" }] };
@@ -189,54 +171,44 @@ ok(!/All training saved/.test(copy), "and never claims the account has everythin
 const offlineData = new Element("div");
 names((ui.renderAccountData(offlineData), offlineData));
 ok(/Extra version · 1\/1 exercises/.test(offlineData.textContent), "recoverable conflicts are clearly labelled");
-ok(!JARGON.test(copy.replace("Cloud conditioning block", "") + offlineData.textContent),
-  "neither screen uses sync jargon, the athlete's own programme title aside");
+ok(!JARGON.test(copy + offlineData.textContent),
+  "neither screen uses sync jargon");
 ok(!button("Save a copy of everything", offlineData), "the account copy waits for a connection");
-
-programState = { ...programState, activeId: "program-one", items: [
-  { ...programState.items[0], active: true, current: false, programVersion: 4,
-    changeNote: "W5 D1: low-bar squat replaces front squat" }
-] };
-copy = render({ status: "authenticated", user: { email: "one@example.invalid", verified: true },
-  owner: { email: "one@example.invalid", signedOut: false }, error: null });
-ok(/Update available/.test(copy), "a newer cloud revision never silently replaces the device prescription");
-ok(button("Update device").classList.contains("primary"), "and taking it is the screen's one primary action");
-ok(/v4: W5 D1: low-bar squat replaces front squat/.test(copy),
-  "the revision's change note is shown where the athlete decides to take it");
-button("Update device").onclick();
 
 console.log("\nlegacy device-only programme can join the library");
 programState = { status: "ready", error: null, activeId: "", pending: false, items: [] };
 copy = render({ status: "authenticated", user: { email: "one@example.invalid", verified: true },
   owner: { email: "one@example.invalid", signedOut: false }, error: null });
-ok(/On this device/.test(copy), "an unlinked cached programme is labelled honestly");
+ok(/not saved to your account/.test(copy), "an unlinked cached programme is labelled honestly");
 button("Back up to library").onclick();
+const noteFor = (next, status) => { programState = { status: "ready", error: null, activeId: "", pending: false, items: [], ...next };
+  state = { ...state, status: status || "authenticated" }; return (ui.libraryNote() || { textContent: "" }).textContent; };
+same(noteFor({ status: "offline" }, "offline-owner"), "Offline. Programmes are shown as last checked.", "offline says so, and offers no upload");
+same(noteFor({ activeId: "program-one", pending: true }), "One programme is still to save to your account.", "one waiting to be saved says so");
+same(noteFor({ status: "error", error: { message: "The library is unavailable." } }), "The library is unavailable.", "and so does a failed check");
+same([noteFor({ status: "loading" }), noteFor({ activeId: "program-one" })], ["", ""], "checking, and being saved, need no words");
 
 console.log("\nexplicit sign-out and account conflicts");
 copy = render({ status: "guest", user: null,
   owner: { email: "one@example.invalid", signedOut: true }, error: null });
 ok(/Personal data is still on this device/.test(copy), "sign-out explains preservation without exposing data");
-ok(!/Private strength block/.test(copy), "explicit sign-out hides cached programme metadata");
+ok(!/Now, Next and Past/.test(copy), "explicit sign-out hides cached programme metadata");
 
 copy = render({ status: "conflict", user: null,
   owner: { email: "one@example.invalid", signedOut: true }, error: { message: "conflict" } });
 ok(/Account mismatch/.test(copy), "account conflicts have a dedicated state");
-ok(!/Private strength block/.test(copy), "a conflicting account cannot inspect the bound cache");
+ok(!/Now, Next and Past/.test(copy), "a conflicting account cannot inspect the bound cache");
 
 console.log("\nknown owner with unavailable account services");
 copy = render({ status: "unavailable", user: null,
   owner: { email: "one@example.invalid", signedOut: false }, error: { message: "Unavailable" } });
 ok(/Account services unavailable/.test(copy), "known ownership retains cached access during service failure");
-ok(/Private strength block/.test(copy), "the cached programme remains usable during service failure");
+ok(/Now, Next and Past/.test(copy), "the cached programme remains usable during service failure");
 
 ui.signOut();
 setTimeout(() => {
   same([signedOut, signedOutCallbacks], [1, 1], "profile sign-out uses the local auth boundary and returns home");
-  same([activations, backups, removals], [2, 1, 1], "library actions are routed through callbacks");
-  same(profileModule.programSummary(personal), {
-    title: "Private strength block", athlete: "Sample Athlete", weeks: 6, version: 3
-  }, "programme metadata is reduced to the profile's display-only summary");
-  same(profileModule.programSummary({}), null, "invalid cached programmes produce no profile summary");
+  same(backups, 1, "backing up is routed through its callback");
 
   console.log("\nthe hub's two screens render on their own");
   state = { status: "authenticated", user: { email: "one@example.invalid", verified: true },
@@ -254,40 +226,9 @@ setTimeout(() => {
   same(accountHost.children.length, 1, "Account's head is one block: the menu rows are the app's");
   ok(/^one@example\.invalid/.test(accountHost.textContent), "the email first");
   ok(/All training saved to your account/.test(accountHost.textContent), "carrying sync state as one line");
-  ok(!/Private strength block/.test(accountHost.textContent), "…without the programme library");
-  ok(/Private strength block/.test(programmeHost.textContent), "Programme renders the library alone");
+  ok(!/Now, Next and Past/.test(accountHost.textContent), "…without the programmes");
+  ok(/Now, Next and Past/.test(programmeHost.textContent), "Programme renders the programmes alone");
   ok(!/one@example/.test(programmeHost.textContent), "…without the account controls");
-  let blockStarts = 0;
-  ui.init({ blockStart() { blockStarts++; const row = new Element("div"); row.textContent = "Block start row"; return row; },
-    runOrder() { const row = new Element("div"); row.textContent = "Run in order row"; return row; } });
-  const ordered = new Element("div");
-  blockStarts = 0;
-  ui.renderProgramme(ordered);
-  same(blockStarts, 1, "the app's block-start row is asked for once");
-  ok(/Private strength block[\s\S]*Block start row[\s\S]*Run in order row[\s\S]*Import from a file/.test(ordered.textContent),
-    "and sits under the active programme with the run-in-order switch, before the library");
-
-  /* The plan shows a waiting update itself, so noticing one never needs Manage. */
-  const update = () => { const host = new Element("div"); ui.renderProgrammeUpdate(host); return host; };
-  same(update().children.length, 0, "with nothing waiting the plan has no update box");
-  const library = programState;
-  programState = { ...library, activeId: "program-one", items: [{ id: "program-one", title: "Private strength block",
-    weeks: 6, programVersion: 4, revision: 2, active: true, current: false, changeNote: "Lighter week 4" }] };
-  const before = activations;
-  ok(/Update available[\s\S]*v4: Lighter week 4/.test(update().textContent), "a waiting one is named, with the coach's note");
-  same(activations, before, "showing it activates nothing");
-  button("Update device", update()).onclick();
-  same(activations, before + 1, "only the tap does");
-
-  /* No programme on this device: importing one is the first thing, not a link under a library. */
-  programState = { ...library, activeId: "", items: [] };
-  ui.init({ getCachedProgram: () => null });
-  const bare = new Element("div"); ui.renderProgramme(bare);
-  ok(button("Import from a file", bare).classList.contains("primary"), "with no programme, import is the main button");
-  same(bare.findAll(item => item.tagName === "BUTTON")[0].textContent, "Import from a file", "and the first one");
-  ui.init({ getCachedProgram: () => personal });
-  programState = library;
-
   /* The workout browser is gone: a session that IS on this device is a date on the
      calendar, which is a better index than a flat list ever was. Only what the calendar
      cannot show stays reachable in Account. */
