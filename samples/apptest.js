@@ -819,7 +819,57 @@ console.log("\none conditioning screen");
   is([inBox(c)[3].value, entry(ex).circuit.edit.note, out().notes], ["grip went", "grip went", "hot"], "Summary does not replace what is typed in the box");
   is([inBox(c)[2].value, main()], ["24", "Save result · 4 rounds · 24 kg · note"], "and shows in a field of the box not typed in");
   tap(c, /^Save result/);
-  is([out().notes, out().load], ["grip went", "24"], "Save logs what the box shows");
+  is([out().notes, out().load], ["hot · grip went", "24"], "Save keeps both notes, and the load");
+  is(noteBox(c).value, "hot · grip went", "and Summary shows them");
+  open(c, /4 rounds/); type(inBox(c)[4], "hot · grip went again"); tap(c, /^Save result/);
+  is(out().notes, "hot · grip went again", "a note changed in one place only is simply changed");
+  open(c, /4 rounds/); type(inBox(c)[4], "x"); type(noteBox(c), "y"); app.confirmTypedDrafts(() => {}, "after");
+  assert(/Note y → y · x/.test(stubFor("#sheetBody").text), "Finish says what both will become"); app.sheetClose();
+
+  /* The button logs what it says, whatever the headline was. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  store40(ex, { done: false, circuit: { ...old, mode: "final", extra: "30" } });
+  is(main(), "Save result · 30 reps", "an older build's extra reps on their own are in the box");
+  press(/^Save result/);
+  is([out().reps, out().done], ["30 reps", true], "and Save logs them as they stand");
+  type(summary(c = logCardNode())[1], ""); answer(c, 8); app.renderMain();
+  row(/RPE 8/).onclick();
+  is(main(), "Save result · 30 reps · RPE 8", "a headline cleared in Summary is offered again");
+  press(/^Save result/); is(out().reps, "30 reps", "and logged again");
+  type(summary(logCardNode())[1], "30 reps, scaled"); app.renderMain(); row(/scaled/).onclick();
+  is(main(), "Save result · 30 reps, scaled · RPE 8", "a typed one is named on the button");
+  press(/^Save result/); is(out().reps, "30 reps, scaled", "and stays");
+  row(/scaled/).onclick(); type(box(1), "31");
+  is(main(), "Save result · 31 reps · RPE 8", "until the result itself is changed");
+  press(/^Save result/); is(out().reps, "31 reps", "which replaces it");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = logCardNode(); type(summary(c)[1], "5 rounds, scaled");
+  const save = buttonOf(c, /^Save result/);
+  is(save.text, "Save result · 5 rounds, scaled", "a Result typed in Summary first is named too");
+  save.onclick(); is([out().reps, out().done], ["5 rounds, scaled", true], "and Save logs it");
+
+  /* A total time in a typed headline is a value of its own, wherever it stands. */
+  const timed = (head, ...steps) => {
+    [ex] = setup({ sets: "2 rounds", reps: "10 swings" }); press(/^Round 1 of 2 done$/); press(/^Round 2 of 2 done$/);
+    const set = v => { row(/Total time/).onclick(); type(box(0), v); press(/^Save$/); };
+    if(head.first) set(head.first);
+    type(summary(logCardNode())[1], head.says || head);
+    steps.forEach(([v, says]) => { set(v); is(out().reps, says, `"${head.says || head}", total time ${v || "cleared"}`); });
+  };
+  timed("2 rounds, 15 cal each", ["15", "2 rounds, 15 cal each · 15"], ["16", "2 rounds, 15 cal each · 16"], ["", "2 rounds, 15 cal each"]);
+  timed("2 rounds @ 12 kg", ["2", "2 rounds @ 12 kg · 2"]);
+  timed("2 rounds, 15:00 cap", ["5:00", "2 rounds, 15:00 cap · 5:00"]);
+  timed("2 rounds in 5:00", ["5:00", "2 rounds in 5:00"], ["5:30", "2 rounds in 5:30"]);
+  timed({ first: "5:00", says: "2 rounds · 5:00, scaled" }, ["5:30", "2 rounds · 5:30, scaled"], ["", "2 rounds, scaled"], ["6:00", "2 rounds, scaled · 6:00"]);
+  timed({ first: "5:00", says: "2 rounds (5:00), scaled" }, ["5:30", "2 rounds (5:30), scaled"], ["", "2 rounds, scaled"]);
+  timed({ first: "5:00", says: "2 rounds (5:00, rx)" }, ["", "2 rounds (rx)"]);
+  timed({ first: "5", says: "5 · 1,5 kg, 5,5 m" }, ["6", "6 · 1,5 kg, 5,5 m"], ["", "1,5 kg, 5,5 m"]);
+
+  /* A finished lift the programme has since made a circuit. */
+  [ex] = setup({ sets: "3 rounds", reps: "300 m row" });
+  store40(ex, { load: "60", reps: "8", sets: [round(1, { load: "60", reps: "8", edit: { load: "62", reps: "8", rpe: "", painDuring: "", note: "" } })], circuit: null });
+  went = 0; app.confirmTypedDrafts(() => { went++; }, "after"); sheetButton(/^Save it$/).onclick();
+  is([went, out().sets[0].load, out().load, out().reps], [1, "62", "62", "8"], "its unsaved change is saved when the session is finished");
 
   /* Looking at the whole circuit, then removing a round, is not a change to it. */
   [ex] = setup({ sets: "3 rounds", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });

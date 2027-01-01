@@ -2229,7 +2229,13 @@ function blankCircuit(){return {mode:"",rounds:"",extra:"",time:"",result:"",min
 /* One whole-circuit value. Its working copy follows, unless something else is typed there. */
 function setCircuit(c,k,v){
   if(c.edit&&k in c.edit&&txt(c.edit[k])===txt(c[k]))c.edit[k]=v;
+  else if(c.edit&&k==="note")c.edit.both=true;
   c[k]=v;
+}
+/* The note a Save will leave. One also typed in Summary since keeps its words beside it. */
+function editedNote(c){
+  const mine=txt(c.edit.note),other=c.edit.both?txt(c.note):"";
+  return mine.includes(other)?mine:other.includes(mine)?other:other+" · "+mine;
 }
 /* The flat fields are the record: Summary and older builds write only there. What they say
    beyond the rounds is taken as the whole-circuit answer, and they are never changed here,
@@ -4021,8 +4027,8 @@ function confirmTypedDrafts(then,after){
       time:"Time",rounds:"Rounds",extra:"Extra reps",result:"Result",minutes:"Minutes"};
     body.append(el("div",{className:"sheet-copy"},
       `${ex.name} · ${whole?(fresh?"result":"whole circuit"):`${spec?"round":"set"} ${row?row.set:e.sets.length+1}`} · `+
-      (fresh?[resultSays(ex,row.edit),setSays({load:row.edit.load})].concat(setExtras(row.edit)).filter(Boolean).join(" · "):
-       row?editedKeys(row).map(k=>`${names[k]} ${said(row[k])} → ${said(row.edit[k])}`).join(", ")
+      (fresh?[resultAfter(ex,e),setSays({load:row.edit.load})].concat(setExtras(row.edit)).filter(Boolean).join(" · "):
+       row?editedKeys(row).map(k=>`${names[k]} ${said(row[k])} → ${said(whole&&k==="note"?editedNote(row):row.edit[k])}`).join(", ")
           :setRecap(e.draft,spec?"":metricOf(ex).unit))));
   });
   const resolve=log=>{
@@ -4031,7 +4037,13 @@ function confirmTypedDrafts(then,after){
       if(row){
         if(!log){delete row.edit;return;}
         if(whole){saveWhole(ex,e);if(fresh)markDone(e);return;}
-        if(spec)saveRound(ex,e,row);else{saveRowEdit(row);applyDerivedSummary(e,metricOf(ex).unit);}
+        if(spec&&e.circuit)saveRound(ex,e,row);
+        else{
+          /* A lift the programme has since made a circuit: its reps are not in today's unit. */
+          const reps=spec&&!editedKeys(row).includes("reps")?e.reps:null;
+          saveRowEdit(row);applyDerivedSummary(e,spec?"":metricOf(ex).unit);
+          if(reps!=null)e.reps=reps;
+        }
       }else if(log){if(spec)commitCircuitRound(ex,e,s);else commitSet(e,metricOf(ex).unit,s);}
       else e.draft=spec||!e.sets.length?blankDraft():seedDraft(e.sets[e.sets.length-1]);
     });
@@ -6814,7 +6826,8 @@ function buildSummaryPanel(host,ex,e,s){
   const wrap=el("div",{className:"log tight"+(SETTINGS.painPerExercise?"":" nopain")});
   /* A circuit's load, effort and pain are its whole-circuit answers, the ones its screen shows. */
   const write=(k,v)=>{e.summaryAuto=false;
-    if(circuitOf(ex)&&k!=="reps"){setWhole(ex,e,k,v);if(BOX)BOX(k);}else e[k]=v;
+    if(circuitOf(ex)&&k!=="reps"){setWhole(ex,e,k,v);}else e[k]=v;
+    if(BOX)BOX(k);
     saveSession(s);};
   const mk=(k,label,type,attrs,unit)=>{
     const inp=el("input",{type,value:e[k]??"",attrs});
@@ -6913,17 +6926,37 @@ function setWhole(ex,e,k,v){
   if(k==="note"){e.notes=v;setCircuit(c,k,v);}
   else changeCircuit(ex,e,()=>setCircuit(c,k,v),[k]);
 }
+/* The headline a Save of the result box will leave: what the box says, unless one was typed
+   in Summary and the result has not been changed since. */
+function resultAfter(ex,e){
+  const c=e.circuit,same=!editedKeys(c).some(k=>CIRCUIT_KEYS.includes(k));
+  return same&&txt(e.reps)||resultSays(ex,c.edit||c);
+}
+/* A typed headline with its total time changed. The old time is replaced where it stands as a
+   value of its own: a bare number only between separators, since "15 cal" is not a time. */
+function retime(head,was,now){
+  const own=v=>{
+    const s=v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    return /^[\d.,]+$/.test(v)?new RegExp("(^|\\s*[·;(]\\s*|,\\s+)"+s+"(?=\\s*(?:$|[·;)]|,(?!\\d)))","g")
+      :new RegExp("(^|\\s*[·;,]\\s*|[^\\w:.,])"+s+"(?![\\w:]|[.,]\\d)","g");
+  };
+  if(was&&own(was).test(head))
+    return head.replace(own(was),(m,gap)=>now?gap+now:gap.includes("(")?"(":"")
+      .replace(/\s*\(\s*\)/g,"").replace(/(^|\()\s*[·;,]\s*/g,"$1").trim();
+  return now&&!own(now).test(head)?head+" · "+now:head;
+}
 /* Writes the whole-circuit fields to the log. */
 function saveWhole(ex,e){
-  const c=circuitState(e,ex),keys=editedKeys(c),final=c.mode==="final",time=txt(c.time);
-  const typed=!final&&keys.includes("time")&&txt(e.reps)&&txt(e.reps)!==roundsSays(e);
-  changeCircuit(ex,e,()=>saveRowEdit(c),final&&keys.some(k=>CIRCUIT_KEYS.includes(k))?keys.concat("reps"):keys);
-  if(keys.includes("note"))e.notes=c.note;
-  /* A headline typed in Summary keeps its words and gets the time. */
-  if(typed){
-    const end=" · "+time,kept=time&&e.reps.endsWith(end)?e.reps.slice(0,-end.length):e.reps;
-    e.reps=[kept,kept.includes(txt(c.time))?"":txt(c.time)].filter(Boolean).join(" · ");
+  const c=circuitState(e,ex),keys=editedKeys(c),time=txt(c.time),head=txt(e.reps);
+  if(c.mode==="final"){
+    const reps=resultAfter(ex,e);
+    if(keys.includes("note"))c.edit.note=e.notes=editedNote(c);
+    changeCircuit(ex,e,()=>saveRowEdit(c),keys);
+    e.reps=reps;return;
   }
+  const typed=keys.includes("time")&&head&&head!==roundsSays(e);
+  changeCircuit(ex,e,()=>saveRowEdit(c),keys);
+  if(typed)e.reps=retime(head,time,txt(c.time))||roundsSays(e);
 }
 /* A round's `reps` is its own time, not the headline. */
 function saveRound(ex,e,row){
@@ -7118,10 +7151,10 @@ function buildResult(host,ex,e,s,idx,onchange){
   }
   const data=openRowEdit(c),all=finished||RESULT_MORE===ex.id||["load","rpe","painDuring","note"].some(k=>txt(data[k]));
   const save=el("button",{className:"primary"}),tag=unsavedTag(c);tag.hidden=tag.hidden||!finished;
-  const filled=()=>hasResult(data);
+  const filled=()=>!!resultAfter(ex,e)||hasResult(data);
   const skip=finished?null:skipCircuit(ex,e,s,idx,onchange,"Skip exercise");
   const paint=()=>{
-    save.textContent=["Save result",resultSays(ex,data),setSays({load:data.load})].concat(setExtras(data)).filter(Boolean).join(" · ");
+    save.textContent=["Save result",resultAfter(ex,e),setSays({load:data.load})].concat(setExtras(data)).filter(Boolean).join(" · ");
     if(finished)tag.hidden=!editPending(c);else skip.hidden=filled();
   };
   const rated=k=>finished||txt(data[k]);
