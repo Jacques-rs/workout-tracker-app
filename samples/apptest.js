@@ -97,6 +97,7 @@ function listen(type, fn){ LISTENERS.push([type, fn]); }
 const store = new Map();
 /* A phone with no room left: every write throws until a test turns it off. */
 let PHONE_FULL = false;
+const tab = new Map();
 const sandbox = {
   console,
   document: {
@@ -124,6 +125,11 @@ const sandbox = {
     clear: () => store.clear(),
     get length(){ return store.size; },
     key: i => [...store.keys()][i] ?? null
+  },
+  sessionStorage: {
+    getItem: k => (tab.has(k) ? tab.get(k) : null),
+    setItem: (k, v) => { tab.set(k, String(v)); },
+    removeItem: k => tab.delete(k)
   },
   matchMedia: () => ({ matches: false, addEventListener(){}, addListener(){} }),
   getComputedStyle: () => ({ getPropertyValue: () => "" }),
@@ -210,6 +216,7 @@ Object.defineProperties(globalThis, {
   ,LOAD_OPEN:     {set:v=>{LOAD_OPEN=v}}
   ,VIEW:          {get:()=>VIEW,          set:v=>{VIEW=v}}
   ,BACK:          {get:()=>BACK}
+  ,HELD:          {get:()=>HELD,          set:v=>{HELD=v}}
 });`;
 vm.runInContext(blocks[blocks.length - 1] + EPILOGUE, sandbox, { filename: "index.html<script>" });
 
@@ -2853,7 +2860,7 @@ console.log("\nthe phone's Back follows the screen");
   app.openProgrammePage(); flush();
   is(at, 1, "tabs are beside each other, not on top of each other");
 
-  /* A reload starts on Home with the old history still there. */
+  /* A reload can land shallower than the history it kept. */
   app.showRoute("home"); queue = []; app.BACK.timer = null; app.BACK.moving = false;
   entries = [null, { depth: 1 }, { depth: 2 }]; at = 2; app.BACK.at = 2;
   app.showRoute("home"); flush();
@@ -3127,6 +3134,131 @@ console.log("\nreload mid-session restores the claim, not the schedule's guess")
   reload();
   is(app.STATE.week, 5, "a v1 programme restores its claimed week too");
   assert(!app.isV2(), "…and is still read as v1");
+}
+
+console.log("\na refresh keeps the screen, a launch starts on Home");
+{
+  const prog = loadFixture("program.v2.sample.json"), [D, Y] = prog.meta.days, today = app.todayISO();
+  const auth = sandbox.window.TPAuth, allowed = auth.canAccessCached, state = auth.getState;
+  app.APP.source = "personal";
+  /* What the page holds in memory is gone; what the tab and the phone hold is not. */
+  const start = () => {
+    app.PROGRAM = null; app.VIEW = "list"; app.invalidateSessionIndex();
+    app.STATE = { week: 1, day: null, block: "", date: today, focus: 0, setEdit: null };
+    Object.assign(app.APP, { route: "entry", sub: null, source: null, from: "home",
+      coach: { athlete: null, session: null, week: 0, day: "" }, plan: { at: null, open: {}, scroll: 0 } });
+    app.HELD = app.readPlace(); app.bootSurface();
+  };
+  const refresh = () => { app.syncBack(); start(); };
+  const at = () => [app.APP.route, app.APP.sub];
+  const open = () => [app.APP.route, app.viewMode(), app.STATE.date, app.STATE.week, app.STATE.day];
+
+  app.showRoute("home"); refresh(); is(at(), ["home", null], "Home stays Home");
+  app.openCalendarPage(); refresh(); is(at(), ["calendar", null], "the calendar stays open");
+  app.openAccountSub("appearance"); refresh(); is(at(), ["account", "appearance"], "so does a settings screen");
+  app.openPlanSub("session", { block: app.blocks()[0].key, week: 2, day: Y }); refresh();
+  is([at(), app.APP.plan.at.week], [["programme", "session"], 2], "and a planned session");
+
+  /* Picked, not started: only the place knows. */
+  app.gotoDate(today, "calendar"); app.applyClaim(3, Y); refresh();
+  is([open(), app.APP.from], [["date", "list", today, 3, Y], "calendar"], "a day picked but not started is still the one on screen, with its way back");
+  is(app.sessionsOn(today).length, 0, "and the refresh starts nothing");
+
+  app.startSession(); app.setView("focus"); app.goFocus(1); const ex = app.dayExercises()[1].id;
+  const typed = app.getSession(); app.entryFor(typed, app.dayExercises()[1]).draft.load = "42"; app.saveSession(typed);
+  const before = store.get(app.sessionKey()); refresh();
+  is([open(), app.dayExercises()[app.STATE.focus].id], [["date", "focus", today, 3, Y], ex], "an exercise comes back to that exercise");
+  is(store.get(app.sessionKey()), before, "without changing a byte of the session, the typed draft included");
+
+  app.syncBack(); store.set(app.sessionKey(), JSON.stringify({ ...JSON.parse(before), week: 2 })); start();
+  is([app.STATE.week, app.viewMode()], [2, "list"], "a stored session's own week wins over the place, and a missing exercise falls back to the list");
+  app.applyClaim(1, D); app.startSession(); app.applyClaim(2, Y); refresh();
+  is(app.STATE.day, Y, "with two sessions on a date, the one on screen comes back");
+
+  const past = app.addDays(today, -1); app.gotoDate(past, "calendar"); refresh();
+  is(app.STATE.date, past, "an earlier date stays open over a refresh");
+  tab.clear(); start();
+  is([at()[0], app.STATE.date], ["home", today], "and a launch starts on Home, today");
+
+  app.gotoDate(past, "calendar"); app.syncBack();
+  const aged = ms => { const p = JSON.parse(tab.get("tp_place_v1")); tab.set("tp_place_v1", JSON.stringify({ ...p, left: p.left - ms })); start(); };
+  aged(50000); is([at()[0], app.STATE.date], ["date", past], "a place left under a minute ago is used");
+  app.syncBack(); aged(70000); is([at()[0], app.STATE.date], ["home", today], "a reload after a longer idle starts on Home, today");
+  app.openCalendarPage(); app.syncBack(); aged(-5000); is(at()[0], "home", "and so does a place from the future, after a clock change");
+  app.openCalendarPage(); app.syncBack();
+  { const p = JSON.parse(tab.get("tp_place_v1")); delete p.left; tab.set("tp_place_v1", JSON.stringify(p)); start(); }
+  is(at()[0], "home", "or one that does not say when it was left");
+  /* Reading without a tap for ten minutes, then refreshing: leaving the page is what counts. */
+  app.openCalendarPage(); app.syncBack(); tab.set("tp_place_v1", JSON.stringify({ ...JSON.parse(tab.get("tp_place_v1")), left: Date.now() - 600000 }));
+  LISTENERS.filter(([t]) => t === "pagehide").forEach(([, fn]) => fn({})); start();
+  is(at()[0], "calendar", "a refresh long after the last tap still keeps the screen");
+
+  /* Overnight: taps after midnight must not make yesterday's session today's. */
+  const clock = app.todayISO, tomorrow = app.addDays(today, 1);
+  for(const started of [false, true]){
+    store.delete(`tp_sess_v1::${today}::${D}`); store.delete(`tp_sess_v1::${today}::${Y}`); app.invalidateSessionIndex();
+    app.showRoute("calendar"); app.gotoDate(today, "calendar"); app.applyClaim(1, D); if(started) app.startSession();
+    app.todayISO = () => tomorrow; app.syncBack(); app.setView("focus"); app.setView("list"); start();
+    is([at()[0], app.STATE.date], ["home", tomorrow], `${started ? "a started" : "an unstarted"} session left open overnight refreshes to Home, taps or not`);
+    app.showRoute("calendar"); app.gotoDate(today, "calendar"); refresh();
+    is([at()[0], app.STATE.date], ["date", today], "but opened on purpose the next day, it stays");
+    app.todayISO = clock;
+  }
+
+  /* Only looked at: what the app suggested then is not what it suggests now. */
+  const clear = () => { [D, Y].forEach(x => store.delete(`tp_sess_v1::${today}::${x}`)); app.invalidateSessionIndex(); app.showRoute("calendar"); };
+  const suggest = (week, day) => { app.scheduleForDate = iso => iso === today ? { week, day } : null; };
+  const schedule = app.scheduleForDate;
+  clear(); suggest(1, D); app.gotoDate(today, "calendar"); app.setView("focus"); app.syncBack(); suggest(2, D); start();
+  is(open(), ["date", "list", today, 2, D], "a suggestion that changed is worked out again, and opens on its list");
+  clear(); suggest(1, D); app.gotoDate(today, "calendar"); app.syncBack();
+  store.set(`tp_sess_v1::${today}::${Y}`, JSON.stringify({ week: 1, day: Y, date: today, status: "open", session: {}, entries: {} })); start();
+  is([app.STATE.day, app.openState()], [Y, "resume"], "a session logged for today since then is the one that opens");
+  clear(); suggest(1, D); app.gotoDate(today, "calendar"); app.applyClaim(3, Y); refresh(); suggest(2, D); refresh();
+  is(open().slice(3), [3, Y], "a day picked by hand is kept, over a second refresh too");
+  app.gotoDate(today, "calendar"); refresh();
+  is(open().slice(3), [2, D], "until the date is opened again");
+  app.scheduleForDate = schedule; clear();
+
+  app.openCalendarPage(); app.syncBack();
+  auth.canAccessCached = () => false; auth.getState = () => ({ status: "loading" }); start();
+  assert(app.APP.route === "entry" && !!app.HELD, "the place waits while sign-in is being checked");
+  auth.canAccessCached = allowed; auth.getState = state; app.bootSurface();
+  is([at()[0], app.HELD], ["calendar", null], "and is used once it is done");
+  auth.canAccessCached = () => false; auth.getState = () => ({ status: "guest" }); start(); app.syncBack();
+  is([at()[0], app.HELD, tab.size], ["entry", null, 0], "signed out, it is dropped");
+  auth.canAccessCached = allowed; auth.getState = state;
+  tab.set("tp_place_v1", "{not json"); start(); is(at()[0], "home", "a broken place is ignored");
+  app.openCalendarPage(); app.APP.source = "sample"; app.syncBack();
+  is(tab.size, 0, "the sample leaves no place behind");
+  /* The real start-up order: with access already known, subscribing answers at once. */
+  const subscribe = auth.subscribe;
+  app.APP.source = "personal"; app.openCalendarPage(); app.syncBack();
+  app.PROGRAM = null; app.APP.source = null; app.APP.route = "entry"; app.HELD = app.readPlace();
+  auth.subscribe = fn => { fn(); return () => {}; }; app.boot(); auth.subscribe = subscribe;
+  is(at()[0], "calendar", "start-up opens the screen once, not Home on top of it");
+  /* A tapped notification that opens the app, over a session left on screen, whether access
+     is known at once or only after the check. */
+  for(const late of [false, true]){
+    app.sheetClose(); app.APP.source = "personal"; app.showRoute("calendar"); app.gotoDate(today, "calendar"); app.applyClaim(1, D); app.startSession(); app.syncBack();
+    const logged = store.get(app.sessionKey());
+    app.PROGRAM = null; app.APP.source = null; app.APP.route = "entry"; app.HELD = app.readPlace();
+    sandbox.window.location = { hash: "#programme", pathname: "/", search: "" };
+    let hash = "#programme", tick = null;
+    sandbox.window.history = { state: null, replaceState(){ hash = ""; sandbox.window.location.hash = ""; }, pushState(){}, go(){} };
+    if(late){ auth.canAccessCached = () => false; auth.getState = () => ({ status: "loading" }); }
+    auth.subscribe = fn => { tick = fn; fn(); return () => {}; }; app.boot(); auth.subscribe = subscribe;
+    auth.canAccessCached = allowed; auth.getState = state; if(late) tick();
+    is([at()[0], app.APP.notice, app.HELD, hash, stubFor("#sheetWrap").classList.contains("in")], ["programme", false, null, "", false],
+      `a tapped notification opens Programme, not the screen that was left (${late ? "after the sign-in check" : "access known at once"})`);
+    is(store.get(`tp_sess_v1::${today}::${D}`), logged, "and the session is untouched");
+    delete sandbox.window.location; delete sandbox.window.history; app.BACK.timer = null; app.BACK.at = 0;
+    clear();
+  }
+  /* A programme imported from the gate opens before `source` is set. */
+  app.APP.source = null; app.openCalendarPage(); app.syncBack();
+  is(tab.size, 1, "a programme just imported does");
+  app.APP.source = "personal"; app.HELD = null; tab.clear();
 }
 
 console.log("\nchanging the week or day never loses what was logged");
@@ -6484,6 +6616,18 @@ console.log("\nClients: a coach reads a linked athlete's session as it happens, 
   app.showRoute("home");
   is(watched.slice(-1), ["unwatch"], "leaving the screen stops the live poll");
   is(app.APP.coach.athlete, null, "and forgets where it was");
+  /* A refresh shows the client before the account has said who the coach's clients are. */
+  let list = [], watching = null, tell = null;
+  Object.assign(sandbox.TPCoach, { init(){}, subscribe(fn){ tell = fn; return () => {}; },
+    getState: () => ({ status: list.length ? "ready" : "loading", error: null, watching, clients: list }),
+    watch(id){ if(!list.some(c => c.id === id)) return false; watching = id; tell(); return true; },
+    unwatch(){ watching = null; } });
+  app.APP.coach = { athlete: "a1", session: "s-old", week: 0, day: "" }; app.showRoute("clients");
+  app.PROGRAM = programme; app.APP.route = "entry"; app.HELD = app.readPlace(); app.boot();
+  is([app.APP.route, app.APP.coach.session, page.text], ["clients", "s-old", "Loading\u2026"], "after a refresh the client's session is waited for, not called unlinked");
+  list = [{ id: "a1", email: "athlete@example.invalid" }]; tell();
+  assert(watching === "a1" && /5 of 5 done/.test(page.text), "and once the list arrives it is shown and watched");
+  app.HELD = null; tab.clear();
   delete sandbox.TPCoach; delete sandbox.window.TPCoach;
   app.paintTabs();
 }
