@@ -17,7 +17,11 @@
   "use strict";
 
   const ACTIVE_KEY = "tp_active_program_v1";
-  const COLUMNS = "id,title,schema_version,program_version,payload,revision,updated_at";
+  /* The library as last read, so a programme that is not on the phone yet can still be shown with
+     no signal. Newest first and bounded, because logged sessions share this storage. */
+  const LIBRARY_KEY = "tp_library_v1";
+  const LIBRARY_MAX = 600000;
+  const COLUMNS = "id,title,schema_version,program_version,payload,revision,created_at,updated_at";
 
   function text(value) {
     return String(value == null ? "" : value).trim();
@@ -78,6 +82,7 @@
       schemaVersion: text(row.schema_version || meta.schema),
       programVersion: Number.isFinite(version) && version > 0 ? Math.floor(version) : 0,
       revision: Number.isFinite(revision) && revision > 0 ? Math.floor(revision) : 1,
+      createdAt: text(row.created_at),
       updatedAt: text(row.updated_at),
       athlete: text(meta.athlete),
       weeks: Math.max(1, Number(meta.weeks) || 1),
@@ -114,6 +119,8 @@
     let options = {};
     let active = safeActive(storage);
     let rows = [];
+    let listed = false;
+    let lastRead = null;
     let unsubscribe = null;
     let initialized = false;
     let run = null;
@@ -202,6 +209,29 @@
       return row;
     }
 
+    function readLibrary() {
+      if (lastRead) return lastRead;
+      try {
+        const value = JSON.parse(storage && storage.getItem(LIBRARY_KEY) || "null");
+        lastRead = Array.isArray(value) ? value.filter(row => row && text(row.id) && validProgram(row.payload)) : [];
+      } catch (_) { lastRead = []; }
+      return lastRead;
+    }
+
+    /* The active programme is left out: the phone holds it already. */
+    function writeLibrary() {
+      const kept = [];
+      let size = 2;
+      rows.forEach(row => {
+        if (active && active.id === row.id) return;
+        size += JSON.stringify(row).length + 1;
+        if (size <= LIBRARY_MAX) kept.push(row);
+      });
+      lastRead = kept;
+      try { if (storage) storage.setItem(LIBRARY_KEY, JSON.stringify(kept)); }
+      catch (_) { try { storage.removeItem(LIBRARY_KEY); } catch (_) {} }
+    }
+
     function addRow(row) {
       rows = [row, ...rows.filter(item => item.id !== row.id)];
       rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -237,6 +267,8 @@
           .is("deleted_at", null).order("updated_at", { ascending: false });
         if (result.error) throw result.error;
         rows = (Array.isArray(result.data) ? result.data : []).map(normalizeRow).filter(Boolean);
+        listed = true;
+        writeLibrary();
         emit({ status: "ready", error: null });
       } catch (error) {
         emit({ status: isNetworkError(error) ? "offline" : "error",
@@ -259,6 +291,7 @@
         return;
       }
       rows = [];
+      listed = false;
       emit({ status: status === "loading" ? "loading" : "idle", error: null });
     }
 
@@ -301,6 +334,7 @@
       if (!row) return { ok: false, error: { message: "That programme is not available on this device." } };
       if (options.onActivate) options.onActivate(row.payload);
       writeActive({ id: row.id, revision: row.revision, pending: false });
+      if (listed) writeLibrary();
       emit({ error: null });
       return { ok: true };
     }
@@ -321,6 +355,7 @@
           return { ok: false, error: { message: "This programme changed on another device. Review the library and try again." } };
         }
         rows = rows.filter(item => item.id !== row.id);
+        writeLibrary();
         if (active && active.id === row.id) {
           writeActive(null);
           if (options.onClearActive) options.onClearActive();
@@ -349,6 +384,13 @@
       backUpCached,
       activate,
       remove,
+      /* Every programme in the account with its payload, newest first, as last read: with no
+         signal, what this phone kept. Nothing while the account is hidden. */
+      library() {
+        if (!listed && auth && auth.canAccessCached && !auth.canAccessCached()) return [];
+        return (listed ? rows : readLibrary()).slice();
+      },
+      isListed() { return listed; },
       getActiveIdentity() {
         return active ? { id: active.id, revision: active.revision, pending: active.pending } : null;
       },
@@ -383,5 +425,5 @@
   }
 
   return { createProgramStore, safeActive, normalizeRow, validProgram, isNetworkError,
-    sessionMatches, ACTIVE_KEY };
+    sessionMatches, ACTIVE_KEY, LIBRARY_KEY };
 });

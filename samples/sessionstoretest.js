@@ -671,6 +671,25 @@ function fakePrograms(programId) {
     assert.ok(account.rows.some(row => row.payload.session.overall === "edited with no programme"));
   }
 
+  console.log("\nwhen everything in the account was trained");
+  {
+    const client = fakeClient(Array.from({ length: 45 }, (_, i) => serverRow({
+      id: `80000000-0000-4000-8000-0000000000${10 + i}`, program_id: i % 2 ? "program-a" : null,
+      session_date: `2026-0${1 + Math.floor(i / 15)}-${10 + i % 15}`, day: "Day 1", week: 2,
+      schema_version: "tp-session-3", payload: {}, deleted_at: i ? null : "2026-09-01T00:00:00Z" })));
+    /* A server that returns fewer rows than it is asked for. */
+    const from = client.from.bind(client);
+    client.from = table => { const query = from(table), range = query.range.bind(query);
+      query.range = (start, end) => range(start, Math.min(end, start + 9)); return query; };
+    const auth = fakeAuth(client, "authenticated");
+    const store = createSessionStore({ auth, storage: memoryStorage() });
+    const found = await store.outline();
+    assert.equal(found.length, 44, "every session is read, past the page the history shows, and not a removed one");
+    assert.deepEqual(Object.keys(found[0]), ["programId", "date", "week"], "with nothing that was logged in it");
+    client.setOffline(true);
+    await assert.rejects(() => store.outline(), "and a partial reading is an error, never a short answer");
+  }
+
   console.log("\nall passed\n");
 })().catch(error => {
   console.error(error);

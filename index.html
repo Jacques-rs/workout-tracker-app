@@ -1236,6 +1236,7 @@
 <script src="./js/auth-ui.js"></script>
 <script src="./js/program-store.js"></script>
 <script src="./js/session-store.js"></script>
+<script src="./js/programme-records.js"></script>
 <script src="./js/settings-store.js"></script>
 <script src="./js/consent-store.js"></script>
 <script src="./js/push-store.js"></script>
@@ -2650,8 +2651,10 @@ function setAnchorMonday(iso){
   if(!PROGRAM)return "";
   const monday=mondayOf(iso);
   if(!monday||blocks().some(b=>!b.active&&b.sched.anchorMonday===monday))return "";
+  const was=SCHEDULE?SCHEDULE.anchorMonday:"";
   saveAnchor(PROGRAM,monday);
   refreshSchedule();
+  recordMove(was,monday);
   return monday;
 }
 function scheduleDay(label,sched){
@@ -2845,6 +2848,17 @@ function suggestedStart(program){
   if(prevEnd&&prevEnd>thisMonday)return {monday:prevEnd,why:"after",prev,prevEnd};
   return {monday:thisMonday,why:"now",prev,prevEnd};
 }
+/* The Monday most of these sessions, as {date, week}, say week 1 began. */
+function weekOneOf(sessions){
+  const votes=new Map();
+  sessions.forEach(x=>{
+    const anchor=addDays(mondayOf(x.date),-(Math.max(1,Math.floor(Number(x.week)||1))-1)*7);
+    if(anchor)votes.set(anchor,(votes.get(anchor)||0)+1);
+  });
+  let best="",n=0;
+  votes.forEach((c,a)=>{if(c>n||(c===n&&a<best)){best=a;n=c;}});
+  return best;
+}
 /* A device that replaced a trained block before blocks were archived has its sessions
    but not the programme they were trained off. The library still holds it, so this
    puts it back — anchored where most of its sessions say week 1 began. Called from the
@@ -2862,21 +2876,182 @@ function recoverBlocks(){
     if(pk===programKeyOf(PROGRAM))return;
     const rest=key.slice(LS.sessPrefix.length),date=rest.slice(0,rest.indexOf("::"));
     if(!parseISO(date))return;
-    const week=Math.max(1,Math.floor(Number(session.week)||1));
-    const anchor=addDays(mondayOf(date),-(week-1)*7);
-    if(!found.has(pk))found.set(pk,{program:hit.payload,votes:new Map()});
-    const votes=found.get(pk).votes;
-    votes.set(anchor,(votes.get(anchor)||0)+1);
+    if(!found.has(pk))found.set(pk,{program:hit.payload,sessions:[]});
+    found.get(pk).sessions.push({date,week:session.week});
   });
   if(!found.size)return 0;
   const list=readArchive();
   found.forEach(f=>{
-    let best="",n=0;
-    f.votes.forEach((c,a)=>{if(c>n||(c===n&&a<best)){best=a;n=c;}});
+    const best=weekOneOf(f.sessions);
     if(best&&!list.some(b=>mondayOf(b.anchorMonday)===best))list.push({anchorMonday:best,program:f.program});
   });
   writeArchive(list);
   return found.size;
+}
+
+/* ---------- Now, Next and Past ----------
+   Every programme on the phone or in the account is in exactly one place. arrange() in
+   js/programme-records.js decides, from each programme's record; this section gathers what it
+   needs, and keeps the record and the block anchor the same. Nothing here writes a session.
+   See "Programme records" in docs/architecture.md. */
+/* When each programme in the account was trained, or null until it has been read. */
+let OUTLINE=null;
+function recordStore(){return APP.source!=="sample"&&window.TPProgrammeRecords||null;}
+/* The account's programmes as {id, key, row}, the one each key stands for first: the active
+   one, else the newest. Importing a file twice makes two rows of one programme. */
+function libraryRows(){
+  const rows=window.TPPrograms&&TPPrograms.library?TPPrograms.library():[];
+  const id=activeProgrammeId(),mine=cachedProgram();
+  return rows.map(row=>({id:row.id,row,key:programKeyOf(row.id===id&&mine?mine:row.payload)}))
+    .sort((a,b)=>(b.id===id)-(a.id===id));
+}
+function activeProgrammeId(){
+  const at=window.TPPrograms&&TPPrograms.getActiveIdentity?TPPrograms.getActiveIdentity():null;
+  return at?at.id:"";
+}
+function programmeItems(){
+  const items=new Map(),mine=APP.source!=="sample";
+  const plannedFor=p=>{const d=txt(p.meta.startDate);return parseISO(d)?mondayOf(d):"";};
+  const add=(key,program,more)=>items.set(key,{key,program,ids:[],weeks:Math.max(1,Math.floor(Number(program.meta.weeks)||1)),
+    planned:plannedFor(program),createdAt:"",inOrder:false,start:"",...more});
+  blocks().forEach(b=>add(b.key,b.program,{onPhone:true,active:b.active,block:b,start:b.sched.anchorMonday,inOrder:b.sched.inOrder}));
+  if(mine)libraryRows().forEach(({id,key,row})=>{
+    /* One with no weekday named will run in order once it is used, unless told otherwise. */
+    if(!items.has(key))add(key,row.payload,{inOrder:namesNoWeekday(row.payload)&&
+      ACCOUNT_SETTINGS.values[orderKey(row.payload)]!==false});
+    const item=items.get(key);
+    if(!item.ids.length)item.createdAt=row.createdAt;
+    item.ids.push(id);
+  });
+  const st=mine&&window.TPSessions&&TPSessions.getState?TPSessions.getState():null;
+  const account=st&&st.items||[],ids=new Set([...items.values()].flatMap(i=>i.ids));
+  return [...items.values()].map(i=>{
+    const here=i.block?sessionsInBlock(i.block):account.filter(x=>ids.has(x.programId)
+      ?i.ids.includes(x.programId):sessionOfProgram(x,i.program));
+    const logged=here.concat((mine&&OUTLINE||[]).filter(x=>i.ids.includes(x.programId))).filter(x=>parseISO(x.date));
+    const trained=logged.length>0||!!(i.block&&!i.active);
+    return {...i,trained,trainedHere:!!i.block&&(!i.active||here.some(x=>!x.away)),
+      sure:!st||!!OUTLINE||(st.status==="ready"&&!st.hasMore),
+      start:i.start||(trained?weekOneOf(logged):""),
+      lastLogged:logged.map(x=>x.date).sort().pop()||"",
+      unfinished:i.inOrder&&Math.max(0,...logged.map(x=>Math.floor(Number(x.week)||1)))<i.weeks};
+  });
+}
+function arranged(items){
+  const store=recordStore(),kept=store?store.read():{records:{},sorted:true};
+  return window.TPProgrammeRecords.arrange(items,kept.records,todayISO(),kept.sorted);
+}
+/* { now: P | null, next: [P], past: [P] }: Next by planned date with undated last, Past newest
+   first. P = { key, programId, program, startDate, endDate, plannedEnd, stopReason, status },
+   status one of running, waiting, ended, stopped, never-started. Dates are "" when there is
+   none, and days are inclusive. For a waiting programme startDate is the date the athlete picked,
+   else the coach's planned Monday. Local and synchronous: safe to call from a render. */
+function programmePlaces(){
+  if(!window.TPProgrammeRecords||!TPProgrammeRecords.arrange)return {now:null,next:[],past:[]};
+  const items=programmeItems(),by=new Map(items.map(i=>[i.key,i])),places=arranged(items);
+  const view=e=>{
+    const i=by.get(e.key);
+    return {key:e.key,programId:i.active&&activeProgrammeId()||i.ids[0]||"",program:i.program,
+      startDate:e.startDate,endDate:e.endDate,plannedEnd:e.plannedEnd,stopReason:e.stopReason,status:e.status};
+  };
+  return {now:places.now?view(places.now):null,next:places.next.map(view),past:places.past.map(view)};
+}
+/* Another block on this phone already starts that Monday, so one of them would own no dates. */
+function anchorTaken(key,monday){return blocks().some(b=>b.key!==key&&b.sched.anchorMonday===monday);}
+/* A start changed on another phone moves the block here too. True when something moved. */
+function adoptStarts(records){
+  const moved=b=>{
+    const r=records[b.key],to=r&&r.startDate;
+    return to&&to===mondayOf(to)&&to!==b.sched.anchorMonday&&!anchorTaken(b.key,to)?to:"";
+  };
+  let any=false;
+  blocks().slice().forEach(b=>{
+    const to=moved(b);
+    if(!to)return;
+    any=true;
+    if(b.active){saveAnchor(b.program,to);refreshSchedule();}
+    else writeArchive(readArchive().map(x=>programKeyOf(x.program)===b.key?{...x,anchorMonday:to}:x));
+  });
+  return any;
+}
+/* Store what follows from the dates: a programme already on this phone when this build arrives,
+   and the end of one that the next has replaced. Called on events, never from a render. What
+   is only in the account waits for syncRecords(), which reads all of it first. */
+function settleRecords(){
+  const store=recordStore();
+  if(!store||!cachedAccess())return false;
+  const moved=adoptStarts(store.read().records),{sorted}=store.read();
+  store.keep(arranged(programmeItems()).keep.filter(k=>k.onPhone||sorted));
+  return moved;
+}
+/* After each reading of the library. The one-time sort waits for the account's records, so a
+   second phone takes what the first decided, and for every session, so nothing trained long ago
+   is filed as never started. */
+async function syncRecords(){
+  const store=recordStore();
+  if(!store||!window.TPPrograms||!TPPrograms.isListed||!TPPrograms.isListed())return;
+  const before=JSON.stringify(store.read());
+  settleRecords();
+  const {status}=await store.sync();
+  if(!OUTLINE&&window.TPSessions&&TPSessions.outline){
+    try{OUTLINE=await TPSessions.outline();}catch(e){}
+  }
+  if(APP.source==="sample"||!cachedAccess()||!TPPrograms.isListed())return;
+  if(OUTLINE&&!store.read().sorted&&(status==="ready"||status==="unavailable"))
+    store.keep(arranged(programmeItems()).keep,true);
+  else settleRecords();
+  if(JSON.stringify(store.read())!==before)repaintProgrammes();
+}
+/* The account changed a date. An open date is left as it is: it may hold a field mid-word. */
+function recordsMerged(){
+  if(settleRecords()&&APP.route!=="date")adoptDate(STATE.date);
+  repaintProgrammes();
+}
+function repaintProgrammes(){
+  if(APP.route==="home")renderHome();
+  else if(APP.route==="calendar")renderCalendar();
+  else if(APP.route==="programme")renderProgrammePage();
+}
+/* A different programme is in use on this phone. One it replaces that started no earlier and
+   was never trained is put back, or a wrong file would stay the latest started. */
+function recordSwitch(was,program){
+  const store=recordStore(),start=SCHEDULE&&SCHEDULE.anchorMonday;
+  if(!store||!start)return;
+  const key=programKeyOf(program),old=was?programKeyOf(was):"",{records}=store.read();
+  if(old===key)return;
+  const mine=records[key];
+  if(!mine||mine.startDate!==start||mine.endDate)store.put(key,{startDate:start,endDate:"",stopReason:""});
+  const before=records[old];
+  if(before&&before.startDate>=start&&!before.endDate&&!blockByKey(old)){
+    const d=txt(was.meta.startDate),planned=parseISO(d)?mondayOf(d):"";
+    store.put(old,{startDate:"",endDate:planned&&planned<=start?todayISO():"",stopReason:""});
+  }
+  settleRecords();
+}
+/* The active programme's first Monday moved. One that had been cut short the day before it is
+   opened again, for settleRecords() to end where it now should. */
+function recordMove(was,monday){
+  const store=recordStore();
+  if(!store||!PROGRAM)return;
+  const key=programKeyOf(PROGRAM),{records}=store.read();
+  Object.keys(records).forEach(k=>{
+    const r=records[k];
+    if(k!==key&&was&&r.startDate&&!r.stopReason&&r.endDate===addDays(was,-1))store.put(k,{endDate:""});
+  });
+  if(!records[key]||records[key].startDate!==monday)store.put(key,{startDate:monday});
+  settleRecords();
+}
+/* Removed from the phone. A trained one ends today at the latest; `entry` is its archive entry. */
+function recordRemoval(program,entry){
+  const store=recordStore();
+  if(!store||!program)return;
+  const key=programKeyOf(program),record=store.read().records[key];
+  if(!entry){store.forget(key);return;}
+  if(record&&record.endDate)return;
+  const start=mondayOf(entry.anchorMonday),today=todayISO();
+  const planned=runsInOrder(program)?"":addDays(start,Math.max(1,Math.floor(Number(program.meta.weeks)||1))*7-1);
+  const end=planned&&planned<today?planned:today;
+  store.put(key,{startDate:start,endDate:end<start?start:end,stopReason:""});
 }
 
 /* ---------- what a date is ----------
@@ -3231,18 +3406,22 @@ function loadProgram(obj){
   /* The anchor is resolved and persisted here, so it is a fact about this import rather
      than about whenever it is next opened. A block coming back out of the archive brings
      its own; a new one gets the suggested start, and the sheet to change it. */
-  let fresh=null;
+  let fresh=null,began="";
   if(!storedAnchor(obj)){
-    const back=unarchiveBlock(key);
-    if(back)saveAnchor(obj,back);
+    const back=unarchiveBlock(key),record=(recordStore()?recordStore().read().records:{})[key];
+    /* Started on another phone already, so its week 1 is known. */
+    began=record&&!record.endDate&&record.startDate===mondayOf(record.startDate)&&
+      !anchorTaken(key,record.startDate)?record.startDate:"";
+    if(began||back)saveAnchor(obj,began||back);
     else{fresh=suggestedStart(obj);saveAnchor(obj,fresh.monday);}
   }
   /* A revision that changes how many weeks there are is a new block, but not a new
      programme: it takes over the choice. */
   const revised=was&&slug(was.meta.block)===slug(obj.meta.block)&&
     slug(was.meta.athleteId||was.meta.athlete)===slug(obj.meta.athleteId||obj.meta.athlete);
-  defaultOrder(obj,!!fresh&&(!revised||runsInOrder(was)));
+  defaultOrder(obj,!!(fresh||began)&&(!revised||runsInOrder(was)));
   refreshSchedule();
+  recordSwitch(was,obj);
   /* A fresh import lands on TODAY, like every other entry point (see STATE). Today may
      well be a rest day, and the date view says so, offering the next session and the
      claim picker. */
@@ -3270,7 +3449,8 @@ function acceptProgramImport(obj,fromProfile=APP.surface==="profile"){
 }
 function clearCachedProgram(){
   /* Its sessions stay, so the programme they were trained off has to stay with them. */
-  retireActiveBlock("");
+  const was=cachedProgram();
+  recordRemoval(was,retireActiveBlock(""));
   localStorage.removeItem(LS.prog);
   LEGACY_KEYS.forEach(k=>localStorage.removeItem(k));
   /* The anchor is a fact about a programme, not about the device — it goes with it.
@@ -3301,12 +3481,17 @@ async function boot(){
   let recoveredFrom="";
   if(window.TPPrograms&&TPPrograms.subscribe)TPPrograms.subscribe(state=>{
     if(!state||state.status!=="ready")return;
+    /* After the recovery below, which puts a trained block back on the phone. */
+    Promise.resolve().then(syncRecords).catch(()=>{});
     const sig=(state.items||[]).map(i=>i.id+":"+i.revision).join(",");
     if(sig===recoveredFrom)return;
     recoveredFrom=sig;
     if(!recoverBlocks())return;
     toast("Earlier block restored to the calendar");
     if(APP.route!=="date")showRoute(APP.route);
+  });
+  if(window.TPProgrammeRecords&&TPProgrammeRecords.init)TPProgrammeRecords.init({
+    programmes:libraryRows,onMerged:recordsMerged
   });
   /* Account-scoped settings, initialised before the surfaces that render them. A merged
      record arriving from another device is adopted rather than ignored. */
@@ -3425,7 +3610,7 @@ async function boot(){
 /* Drop the loaded programme and everything derived from it, without touching the
    sessions on disk — those are the training record, not a cache. */
 function forgetProgram(){
-  PROGRAM=null;SCHEDULE=null;BLOCKS=null;APP.source=null;invalidateSessionIndex();
+  PROGRAM=null;SCHEDULE=null;BLOCKS=null;OUTLINE=null;APP.source=null;invalidateSessionIndex();
 }
 /* Where a launch lands; a refresh goes back to its own screen. The hub answers "what am I
    doing today", which needs the cached programme in hand — so it is loaded here rather than
@@ -3435,7 +3620,7 @@ function bootSurface(){
     const cached=cachedProgram();
     if(cached){
       PROGRAM=cached;APP.source="personal";
-      refreshSchedule();invalidateSessionIndex();adoptDate(todayISO());
+      refreshSchedule();invalidateSessionIndex();settleRecords();adoptDate(todayISO());
     }
   }
   /* A tapped notification says where to go, over the screen that was left. */

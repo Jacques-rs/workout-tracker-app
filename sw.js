@@ -1,5 +1,5 @@
 /* Training Tracker service worker — offline app shell */
-const CACHE = "tp-tracker-v45";
+const CACHE = "tp-tracker-v46";
 const SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const SHELL = [
   "./js/auth-ui.js",
   "./js/program-store.js",
   "./js/session-store.js",
+  "./js/programme-records.js",
   "./js/settings-store.js",
   "./js/consent-store.js",
   "./js/push-store.js",
