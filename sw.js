@@ -1,5 +1,5 @@
 /* Training Tracker service worker — offline app shell */
-const CACHE = "tp-tracker-v42";
+const CACHE = "tp-tracker-v43";
 const SHELL = [
   "./",
   "./index.html",
