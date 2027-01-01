@@ -159,11 +159,21 @@ done, and four fields on screen all the time slow down the two that matter. Each
 and goes away. Neither is ever filled in: tapping Log without looking would record a stale score and
 hide a rise, while an empty one honestly reads as no reading.
 
-**Circuits keep all of their function** — five kinds (rounds, AMRAP, EMOM, for-time, ladder) ×
-three modes (quick / details / final). Roughly one exercise per session needs it. Losing modes
-would be a downgrade dressed as a simplification. What differs from ordinary work is only *form*:
-a large round counter or a single result field, rather than a three-numeral readout with two of
-them meaningless.
+**A circuit has one screen, and nothing to choose before logging.** The prescription already says
+which question to ask: "4 rounds" is four things that happen, so each is tapped off; an AMRAP, an
+EMOM or a for-time piece is one outcome, so it gets one box. A choice of logging mode asks a
+breathless athlete to decide how to record before recording, and makes detail something to commit to
+in advance. Detail belongs to the round it is about: tap it, and its time, load, effort and note are
+there; leave it, and one tap per round is a complete log.
+
+**Effort and pain are asked once for a circuit, not once a round.** A question between rounds
+interrupts the work it is measuring. A round that stood out can still carry its own. The coach's
+headline is then the athlete's answer for the whole circuit, or the hardest round if there is none;
+for pain it is the worst score given anywhere, so a good overall answer cannot hide a bad round.
+
+**Add a round and Reopen are different buttons because they mean different things.** Reopen says the
+plan was not finished; Add says it was, and there is more. Only one is ever true of a finished circuit,
+so it shows only that one.
 
 ## Why some settings follow the account and some stay on the phone
 
