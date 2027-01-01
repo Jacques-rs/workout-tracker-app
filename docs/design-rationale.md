@@ -116,10 +116,17 @@ expires into a number that means nothing; with no countable rest it is a plain c
 itself past about fifteen minutes, when you have left the gym and a large number is just noise.
 
 **Sound is opt-in, foreground-only and needs no permission.** A phone's browser cannot reliably
-signal while it is locked — timers stop, scheduled audio does not play, and notifications need a
-permission prompt the logging path must never depend on. So the cue (a beep, plus a buzz where the
+signal while it is locked: timers stop, scheduled audio does not play, and a notification sent from
+a server is minutes late and needs a signal, which is no use for a two-minute rest. So the cue (a beep, plus a buzz where the
 phone supports it) is a per-device switch, off by default, fired by the repaint that sees the rest
 run out; a locked phone gets no cue and the display is right the moment it unlocks.
+
+**The one notification is opt-in and outside logging.** A workout left open reaches the coach as
+unfinished, and the athlete has left the gym by the time it matters, so only something outside the
+app can say so. It comes once, two hours after the last set, because a second one is nagging and a
+late one is noise; the evening cut-off and the fixed wording are there because a lock screen is
+public. Permission is asked only by its own switch, and no logging path knows it exists: see
+`docs/backend.md` § Session reminder.
 
 **The interval timer keeps the screen on instead of trying to alarm through a lock.** It is the one
 signal a locked phone cannot miss, because it never locks. There is no pause — an EMOM you pause is

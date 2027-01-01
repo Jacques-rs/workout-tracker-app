@@ -146,7 +146,7 @@ invariants:
 index.html  sw.js  manifest.webmanifest  *icon*.png  privacy.html   the PWA — deploy root
 program.json          bundled SAMPLE programme
 js/  vendor/          remote-boundary modules; pinned Supabase browser SDK
-supabase/  scripts/   migrations, seed, pgTAP tests; verify.sh
+supabase/  scripts/   migrations, functions, seed, pgTAP tests; verify.sh
 samples/  docs/       fixtures + tests; the docs in the table above
 .github/workflows/    verify on PR, hourly availability check
 athlete/              README.md + skills/ + sources/ + docs/ committed; <slug>/ GITIGNORED

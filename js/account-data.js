@@ -86,6 +86,7 @@
            tracked-field choices must be in the file, and "not set" is different from "all off". */
         settings: copy(cloud.settings == null ? null : cloud.settings),
         healthConsents: copy(cloud.healthConsents || []),
+        notifications: copy(cloud.notifications || null),
         programmes: copy(cloud.programmes || []), sessions: copy(cloud.sessions || []),
         device: personalDeviceState(storage) };
       download(deps.document, output);
