@@ -89,14 +89,17 @@ Sealing is **local and works with the radio off**, deliberately not tied to sync
 dropped connection must not look like an unfinished workout. **An edit does not un-seal.**
 Un-sealing because a typo was fixed would flip the calendar back to "unfinished", which is a lie
 about that day; the edit sets `editedAt` past `exportedAt` instead, which the coaching side can
-read. The app no longer says so on screen: **sync carries the session**, so a file is a fallback —
+read. **Home keeps a session from an earlier day until it is finished or removed**, because nobody goes
+looking for a button they missed yesterday. It offers that session beside today's, never instead of it.
+The app does not say a session was edited: **sync carries the session**, so a file is a fallback —
 one quiet "Save a copy" on a finished day — and nagging about it would be clutter.
 
 ## Why the date view is list-first
 
-Opening a date shows the Overview list; tapping an exercise enters focus. Focus-first is faster
-mid-session but disorienting on open, and reviewing a finished workout wants the list, not a single
-exercise.
+A session is a list you tap into, not two views to switch between: a switch asks the athlete to know
+which one they are in. Focus-first is faster mid-session but disorienting on open, and reviewing a
+finished workout wants the list, not a single exercise. So Start stops at the list, where the check-in
+is, and only Resume goes straight to an exercise: the one they left.
 
 **The check-in never gates Start.** The data matters — it is the tendon protocol, and
 `amPainOnWaking` describes the response to the *previous* session — but a form standing between the

@@ -257,7 +257,7 @@
 
   .homesection{margin-top:var(--s5)}
   /* The strip's title is its way into the calendar, so the whole line is the target. */
-  .hs-link{display:flex;justify-content:space-between;align-items:center;width:100%;
+  .hs-link,.hs-label{display:flex;justify-content:space-between;align-items:center;width:100%;
     min-height:var(--h-tap);padding:0 2px;border:0;background:transparent;border-radius:0;
     font-size:var(--t-xs);font-weight:800;letter-spacing:.12em;text-transform:uppercase;
     color:var(--muted);text-align:left}
@@ -436,7 +436,7 @@
 
   /* ---------- header ----------
      The date view's own two rows: a way back to the hub and a context line on row 1, the
-     Overview/Log toggle and the done count on row 2. Nothing is decided here — week and
+     progress bar or pips and the done count on row 2. Nothing is decided here — week and
      day are a claim made in one picker, the date is the calendar, the check-in is at the
      top of the date view, and settings live on the Account screen. */
   header{position:sticky;top:var(--unsaved-h,0px);z-index:20;background:var(--bg);padding:var(--s4) 0 var(--s2)}
@@ -463,18 +463,10 @@
   .ctx-2{display:block;color:var(--muted);font-size:var(--t-sm);font-weight:400;
     margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-  /* progress row: the view toggle (worded, not iconic) and the done count */
-  .prog-wrap{margin-top:var(--s3)}
-  .prog-top{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);
-    margin-bottom:7px}
-  .prog-top .count{color:var(--ink);font-weight:700;font-size:var(--t-sm);flex:0 0 auto}
-  .viewseg{flex:0 0 auto;display:flex;gap:2px;padding:3px;background:var(--well);
-    border:1px solid var(--line-soft);border-radius:999px}
-  .viewseg button{border:0;background:transparent;color:var(--muted);border-radius:999px;
-    padding:8px 15px;font-size:var(--t-sm);font-weight:700}
-  .viewseg button[aria-pressed="true"]{background:var(--panel-hi);color:var(--ink);
-    box-shadow:0 1px 3px var(--tab-shadow)}
-  .pbar{position:relative;height:6px;border-radius:999px;background:var(--well);
+  /* progress row: the bar or the pips, and the done count */
+  .prog-wrap{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s3)}
+  .prog-wrap .count{color:var(--ink);font-weight:700;font-size:var(--t-sm);flex:0 0 auto}
+  .pbar{flex:1 1 auto;position:relative;height:6px;border-radius:999px;background:var(--well);
     overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-soft)}
   .pbar[hidden]{display:none}
   /* Two layers, one bar: how much is finished, and — dimmer, behind it — how much is
@@ -483,10 +475,10 @@
     background:var(--accent);transition:width .35s cubic-bezier(.2,.8,.2,1)}
   .pbar i.part{background:var(--accent-soft)}
 
-  /* Log view only: the bar becomes numbered pips, which say the same thing about
+  /* On an exercise: the bar becomes numbered pips, which say the same thing about
      progress and also where you are and what you can jump to. Sticky with the header,
      so a long card never hides the way out of it. */
-  .pips{display:flex;gap:var(--s1);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .pips{flex:1 1 auto;min-width:0;display:flex;gap:var(--s1);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   .pips::-webkit-scrollbar{display:none}
   .pips[hidden]{display:none}
   .pip{flex:0 0 auto;min-width:30px;height:28px;padding:0 7px;border-radius:999px;
@@ -592,7 +584,7 @@
     white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 
   /* ---------- overview card (read-only) ---------- */
-  /* The whole card is a button to the Log view at this exercise. No inputs live here —
+  /* The whole card is a button that opens this exercise. No inputs live here —
      that is the entire point of splitting the two surfaces. */
   .card.ov{cursor:pointer;text-align:left;width:100%}
   .card.ov:active{transform:scale(.99)}
@@ -1087,9 +1079,7 @@
     .withlast .platesbtn{grid-column:1/-1;justify-self:end}}
 
   /* ---------- footer / misc ----------
-     One bar, two contents: the export actions in Overview, and prev/next in Log, where
-     the thumb needs them far more than it needs Export. Export also sits on the date view
-     as well, so swapping never strands it. */
+     Prev and next, on an exercise only. */
   .footer-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;
     background:var(--footer-bg);backdrop-filter:blur(12px);border-top:1px solid var(--line);
     padding:var(--s2) var(--s3) calc(var(--s2) + env(safe-area-inset-bottom));
@@ -1215,7 +1205,7 @@
 <header>
   <div class="demo-banner" id="demoBanner" hidden>Sample programme · demo activity is kept separate</div>
   <div class="row">
-    <button class="iconbtn" id="backBtn" aria-label="Back to home">
+    <button class="iconbtn" id="backBtn" aria-label="Back">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <button class="ctx" id="ctxBtn" aria-label="Train a different week or day">
@@ -1224,21 +1214,15 @@
     </button>
   </div>
   <div class="prog-wrap">
-    <div class="prog-top">
-      <div class="viewseg" role="group" aria-label="Session view">
-        <button id="viewOverview" aria-pressed="true">Overview</button>
-        <button id="viewLog" aria-pressed="false">Log</button>
-      </div>
-      <span class="count tnum" id="progCount">—</span>
-    </div>
     <div class="pbar" id="pbar"><i class="part" id="pbarPart"></i><i id="pbarDone"></i></div>
     <div class="pips" id="pips" hidden></div>
+    <span class="count tnum" id="progCount">—</span>
   </div>
 </header>
 
 <main id="main"></main>
 
-<!-- Log only. Overview has no bar: sync carries the session, and Save a copy is a quiet
+<!-- On an exercise only. The list has no bar: sync carries the session, and Save a copy is a quiet
      link on a finished day. -->
 <div class="footer-bar" id="footerBar" hidden>
   <div class="fgroup" id="fNav">
@@ -1315,6 +1299,8 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
   sessPrefix:"tp_sess_v1::", demoSessPrefix:"tp_demo_sess_v1::",
   /* What is typed on a date before its session starts — see earlyKey(). */
   early:"tp_early_v1::", demoEarly:"tp_demo_early_v1::",
+  /* {key, id}: the exercise last on screen, and in which session — see resetFocus(). */
+  on:"tp_on_v1",
   sess:(d,day)=>`tp_sess_v1::${d}::${day}`,
   demoSess:(d,day)=>`tp_demo_sess_v1::${d}::${day}` };
 /* `date` is the primary axis and always starts at TODAY — the app never opens another date,
@@ -1324,8 +1310,7 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
    schedule's suggestion. Nothing about the position is
    stored separately: a stored position can disagree with the claim, and when it does it
    shows the wrong week's prescriptions. `focus` is the index of the exercise
-   shown in the Log view, derived on a cold start from what is already ticked off, which
-   lands you on the first exercise you haven't done. `setEdit` is the index of a
+   shown in the Log view, set by resetFocus(). `setEdit` is the index of a
    committed set being re-edited from its chip, or null while typing the next new one —
    always in-memory, reset by every navigation function below. The Overview scroll
    position is runtime-only too: it survives a trip into Log, but resets when the
@@ -1443,6 +1428,8 @@ function showRoute(route,sub){
   APP.route=known.indexOf(route)>=0?route:"entry";
   APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:APP.route==="programme"?programmeSub(sub):null;
   if(APP.route!=="clients")APP.coach={athlete:null,session:null,week:0,day:""};
+  /* Every way into a session goes through its list. */
+  if(APP.route!=="date")VIEW="list";
   /* Derived, not stored: the import and clear paths ask whether we came from a page or
      from the date view, and this is the one place that answer is computed. */
   APP.surface=APP.route==="date"?"workout":"profile";
@@ -1477,6 +1464,7 @@ function showRoute(route,sub){
   if(APP.route==="account")renderAccountPage();
   if(APP.route==="clients")renderClientsPage();
   syncCoachWatch();
+  syncBack();
 }
 /* Surface-level entry point: "workout" is the date view, anything else resolves to the
    hub for a known owner and the sign-in gate otherwise. The gate is not the home. */
@@ -1516,6 +1504,8 @@ function backFromDate(){
   const to=APP.from==="calendar"||APP.from==="programme"?APP.from:APP.source==="sample"?"entry":"home";
   showRoute(to,"session");scrollTop();
 }
+/* One step back from the date view: an exercise goes back to its session. */
+function leaveDate(){if(viewMode()==="focus")setView("list");else backFromDate();}
 function openWorkout(source){
   APP.source=source;
   $("#demoBanner").hidden=source!=="sample";
@@ -1530,6 +1520,44 @@ function gotoDate(iso,from){
   adoptDate(iso);
   showRoute("date");
   renderAll();resetViewScroll();
+}
+/* ---------- the phone's Back ----------
+   Back does what the button on screen does: closes the sheet, then the exercise, then the
+   session, then the page, and only leaves the app from Home. History holds nothing but how
+   deep we are (backDepth()), so it can never disagree with what is on screen. Each step down
+   is pushed after a tap and never while answering Back itself: Chrome skips an entry added
+   without a tap, and the next Back would close the app. */
+const BACK={at:0,moving:false,timer:null};
+function sheetUp(sel){return $(sel).classList.contains("in");}
+function backDepth(){
+  const c=APP.coach,over=(sheetUp("#sheetWrap")?1:0)+(sheetUp("#authWrap")?1:0);
+  if(APP.route==="clients")return over+1+(c.session||c.day?1:0)+(c.athlete&&coachClients().length>1?1:0);
+  if(APP.route==="date")return over+1+(viewMode()==="focus"?1:0)+
+    (APP.from==="calendar"?1:APP.from==="programme"?(programmeSub("session")?2:1):0);
+  return over+(PAGE_TITLES[APP.route]?1:0)+(APP.sub?1:0);
+}
+function stepBack(){
+  if(sheetUp("#authWrap"))$("#authClose").click();
+  else if(sheetUp("#sheetWrap"))sheetClose();
+  else if(APP.route==="date")leaveDate();
+  else if(!$("#pageBack").hidden)$("#pageBack").click();
+  else if(PAGE_TITLES[APP.route])openHome();
+}
+function syncBack(){
+  if(BACK.moving||BACK.timer||!window.history||!window.history.pushState)return;
+  BACK.timer=setTimeout(()=>{
+    BACK.timer=null;
+    const to=backDepth();
+    while(BACK.at<to)window.history.pushState({depth:++BACK.at},"");
+    if(BACK.at>to){BACK.moving=true;window.history.go(to-BACK.at);}
+  },0);
+}
+function onPopState(ev){
+  const at=Number(ev.state&&ev.state.depth)||0,was=BACK.at;
+  BACK.at=at;
+  if(BACK.moving)BACK.moving=false;            /* our own step, catching up with the screen */
+  else for(let n=was-at;n>0&&backDepth()>0;n--)stepBack();
+  syncBack();
 }
 function openCachedWorkout(){
   if(!cachedAccess()){showSurface("profile");if(window.TPAuthUI)TPAuthUI.open("sign-in");return;}
@@ -1562,6 +1590,7 @@ function sheetOpen(title,copy,body,onclose){
   if(body)host.append(body);$("#sheetWrap").classList.add("in");
   $("#sheetWrap").setAttribute("aria-hidden","false");document.body.classList.add("noscroll");
   $("#sheetWrap")._onclose=onclose||null;setTimeout(()=>$("#sheetClose").focus(),0);
+  syncBack();
 }
 /* The glyph comes from CSS, so the button's own text is empty and its label carries the topic. */
 function infoBtn(title,copy,body){
@@ -1573,6 +1602,7 @@ function infoBtn(title,copy,body){
 function sheetClose(){const w=$("#sheetWrap");if(!w.classList.contains("in"))return;
   w.classList.remove("in");w.setAttribute("aria-hidden","true");document.body.classList.remove("noscroll");
   const cb=w._onclose;w._onclose=null;if(cb)cb();
+  syncBack();
   if(SHEET_RETURN&&SHEET_RETURN.focus)SHEET_RETURN.focus();SHEET_RETURN=null;
 }
 function sheetActions(primaryLabel,onprimary,secondaryLabel="Cancel"){
@@ -1604,7 +1634,7 @@ function rpeButton(value,prescribed,onpick,label="RPE"){
    issues turns them off once.
 
    TWO SCOPES, one read model: tracked fields and their labels follow the ACCOUNT, while
-   appearance and the opening view stay on the DEVICE. ACCOUNT_KEYS/DEVICE_KEYS below is
+   appearance stays on the DEVICE. ACCOUNT_KEYS/DEVICE_KEYS below is
    the only place that split is decided. See docs/design-rationale.md for why it falls
    there. */
 const FIELD_DEFS=[
@@ -1619,20 +1649,20 @@ const FIELD_DEFS=[
   {key:"bodyweight",name:"Bodyweight",health:true,desc:"Logged in kg at check-in."},
   {key:"hrvNote",name:"HRV / notes",health:true,desc:"Free text for HRV and anything else about recovery."}
 ];
-/* palette + accent + mode + view are cosmetic and deliberately NOT part of the session export —
+/* palette + accent + mode are cosmetic and deliberately NOT part of the session export —
    the `tracking` block is built from FIELD_DEFS and painLabel alone, so nothing here can
    leak into a log. `sv` is a one-shot settings-migration marker — see loadSettings(). */
 /* The athlete's bar and the plates they own, for the plate calculator (see the
    set editor section). An Olympic default so the screen isn't empty on
    day one; equipment, not a tracked field, so it is not in FIELD_DEFS. */
-const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",view:"focus",sv:2,restCue:false,
+const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",sv:2,restCue:false,
   plateConfig:{barKg:20,plates:[25,20,15,10,5,2.5,1.25]}};
 FIELD_DEFS.forEach(f=>SET_DEFAULTS[f.key]=true);
 let SETTINGS={...SET_DEFAULTS};
 /* Which store owns a key is decided HERE and nowhere else, so a new setting cannot end
    up in the wrong scope by accident. */
 const ACCOUNT_KEYS=["painLabel","plateConfig"].concat(FIELD_DEFS.filter(f=>!f.fixed).map(f=>f.key));
-const DEVICE_KEYS=["palette","accent","mode","view","sv","restCue"];
+const DEVICE_KEYS=["palette","accent","mode","sv","restCue"];
 /* Whether a programme runs in order: one account key per programme, so a choice made for
    one never overwrites another's. See runsInOrder(). */
 const ORDER_PREFIX="runInOrder:";
@@ -1648,11 +1678,6 @@ function loadSettings(){
     if(raw)stored=JSON.parse(raw);
   }catch(e){}
   SETTINGS={...SET_DEFAULTS,...(stored||{})};
-  /* An install predating Log-as-default has no `sv` and a stored `view` of "list", which
-     would open straight onto the read-only Overview and look like logging had vanished.
-     One-shot fix-up. */
-  const needsView=!stored||!stored.sv;
-  if(needsView)SETTINGS.view="focus";
   /* `sv` 1 is an install from before programmes could run in order. */
   const needsOrder=!stored||!(stored.sv>=2);
   SETTINGS.sv=2;
@@ -1670,7 +1695,7 @@ function loadSettings(){
     migrated=true;
   });
   applyAccountSettings();
-  if(needsView||needsOrder)saveSettings();
+  if(needsOrder)saveSettings();
   if(migrated)writeAccountSettings(true);
   if(needsOrder)keepFixedDays();
 }
@@ -4158,24 +4183,24 @@ function fmtDateShort(iso){
 }
 
 /* ---------- view mode ----------
-   "list"  — Overview: every exercise for the day, read-only, tap one to open it.
-   "focus" — Log: one exercise, with prev/next and one pip per exercise in the header.
-   Internal values kept as "list"/"focus" from the previous layout; only the on-screen
-   wording changed to Overview/Log. */
-function viewMode(){return SETTINGS.view==="focus"?"focus":"list";}
+   "list"  — the session: every exercise for the day, read-only, tap one to open it.
+   "focus" — one exercise, with prev/next and one pip per exercise in the header.
+   In memory only: showRoute() puts it back to the list whenever the date view is left. */
+let VIEW="list";
+function viewMode(){return VIEW;}
 function setView(v){
   const next=v==="focus"?"focus":"list";
   const current=viewMode();
   if(next===current)return;
   if(current==="list")OVERVIEW_SCROLL=currentScrollY();
   /* renderHeader() reads the view, so it has to run again — see its own note. */
-  setSetting("view",next);renderHeader();renderMain();
+  VIEW=next;renderHeader();renderMain();
   if(next==="list")restoreOverviewScroll();else scrollTop();
+  syncBack();
 }
 function syncView(){
   const focus=viewMode()==="focus";
-  $("#viewOverview").setAttribute("aria-pressed",String(!focus));
-  $("#viewLog").setAttribute("aria-pressed",String(focus));
+  $("#backBtn").setAttribute("aria-label",focus?"Back to the session":"Back");
   $("#footerBar").hidden=!focus;
   document.body.classList.toggle("bar-off",!focus);
   $("#pbar").hidden=focus;
@@ -4193,7 +4218,19 @@ function firstUndone(){
   const i=exs.findIndex(e=>!(s.entries[e.id]&&s.entries[e.id].done));
   return i<0?exs.length-1:i;
 }
-function resetFocus(){STATE.focus=firstUndone();STATE.setEdit=null;}
+/* An unfinished session opens at the exercise last on screen, a finished one at what is left.
+   That is only a place to open at, never the claim: an id this week does not have is ignored. */
+function resetFocus(){
+  let on=null;
+  try{on=JSON.parse(localStorage.getItem(LS.on)||"null");}catch(e){}
+  const at=on&&on.key===sessionKey()&&openState()==="resume"?dayExercises().findIndex(ex=>ex.id===on.id):-1;
+  STATE.focus=at<0?firstUndone():at;STATE.setEdit=null;
+}
+/* In its own key, because looking at an exercise must not rewrite the session. */
+function rememberExercise(s,ex){
+  if(!sessionStored()||sealed(s))return;
+  try{localStorage.setItem(LS.on,JSON.stringify({key:sessionKey(),id:ex.id}));}catch(e){}
+}
 function clampFocus(){
   const n=dayExercises().length,i=Math.floor(Number(STATE.focus));
   STATE.focus=n?Math.max(0,Math.min(Number.isFinite(i)?i:0,n-1)):0;
@@ -4248,7 +4285,10 @@ function renderMain(){
   if(!isReopened(list?null:exs[STATE.focus]))REOPENED=null;
   let checkinHost=null;
   if(!list){
-    if(exs.length)m.append(logCard(exs[STATE.focus],s,STATE.focus));
+    if(exs.length){
+      rememberExercise(s,exs[STATE.focus]);
+      m.append(logCard(exs[STATE.focus],s,STATE.focus));
+    }
   }else{
     /* The check-in is above the exercise list and below the primary action: the data is
        worth asking for, but it must never stand between the athlete and a warm-up. */
@@ -4631,8 +4671,11 @@ function openClaimPicker(){
               :`${fmtDate(STATE.date)} is ${blockFinished(STATE.date)?"after the end of this block":"a rest day on the schedule"}. ${effect}`,
     wrap);
 }
-function finishSession(){const done=sealSession();renderMain();
-  toast(done?"Session finished":"Session not finished");}
+function finishSession(){
+  const done=sealSession();
+  if(done&&viewMode()==="focus"){setView("list");scrollTop();}else renderMain();
+  toast(done?"Session finished":"Session not finished");
+}
 function confirmFinish(){
   stopHolds(getSession());
   if(typedDrafts(getSession()).length){
@@ -4692,7 +4735,8 @@ function dateHead(s){
     quiet.append(claim);
   }else if(st==="resume"){
     box.append(el("div",{className:"dh-status",attrs:{"data-tone":"part"}},sessionProgressLine(s)));
-    const go=el("button",{className:"primary"},"Resume logging");
+    const begun=dayExercises().some(ex=>entryState(s.entries[ex.id])!=="todo");
+    const go=el("button",{className:"primary"},begun?"Resume logging":"Start logging");
     go.onclick=()=>setView("focus");
     action.append(go);
     quiet.append(claim);
@@ -4847,8 +4891,41 @@ function homeToday(today){
   }
   const label=d.kind==="start"?"Start session":d.kind==="resume"?"Resume":"Review";
   const go=el("button",{className:d.kind==="review"?"ghost":"primary"},label);
-  go.onclick=()=>gotoDate(today,"home");
+  go.onclick=()=>{
+    gotoDate(today,"home");
+    /* Past midnight gotoDate() redraws Home instead, and nothing was opened. */
+    if(APP.route!=="date"||openState()!==d.kind)return;
+    if(d.kind==="start")startSession();
+    else if(d.kind==="resume")setView("focus");
+  };
   box.append(el("div",{className:"ht-action"},go));
+  return box;
+}
+/* Sessions from earlier days still open, newest first. Only a stored "open" counts: a record
+   from before sessions could be finished carries no status and is not known to be unfinished. */
+function unfinishedBefore(today){
+  const out=[];
+  sessionIndex().byDate.forEach((list,date)=>{
+    if(date<today)list.forEach(r=>{if(r.record.status==="open")out.push(r);});
+  });
+  return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+}
+/* They stay until finished or removed, both of which are at the end of the session's list.
+   Three at a time, so a backlog cannot push this week off the screen. */
+function homeUnfinished(today){
+  const list=unfinishedBefore(today);
+  if(!list.length)return null;
+  const box=el("div",{className:"homesection"},el("div",{className:"hs-label"},"Not finished"));
+  const rows=el("div",{className:"actlist"});
+  list.slice(0,3).forEach(r=>{
+    const p=recordProgress(r);
+    const b=el("button",{className:"actrow"},[
+      el("span",{className:"act-main"},[el("strong",{},fmtDateLong(r.date))," · "+dayTheme(r.day,r.date)]),
+      el("span",{className:"act-note"},(p.touched?progressWords(p):"nothing logged yet")+" · Open ›")]);
+    b.onclick=()=>openLogged(r,"home");
+    rows.append(b);
+  });
+  box.append(rows);
   return box;
 }
 /* This week, Monday to Sunday, one cell per day with the calendar's own marks — so the
@@ -4909,6 +4986,8 @@ function renderHome(){
   host.append(el("div",{className:"home-kicker"},
     (PROGRAM&&txt(PROGRAM.meta.block))||"Training Tracker"));
   host.append(homeToday(today));
+  const open=PROGRAM?homeUnfinished(today):null;
+  if(open)host.append(open);
   if(PROGRAM)host.append(weekStrip(today));
 }
 
@@ -5307,7 +5386,8 @@ function renderPlanSession(host){
   const add=(className,label,onclick)=>{const x=el("button",{className},label);x.onclick=onclick;acts.append(x);};
   const here=mine.filter(r=>!r.away).reverse();
   here.forEach(r=>{const done=r.status==="sealed";
-    add(done?"ghost":"primary",r.date!==today?"Open "+fmtDateLong(r.date):done?"Review":"Resume",()=>openLogged(r));});
+    add(done?"ghost":"primary",r.date!==today?"Open "+fmtDateLong(r.date):done?"Review":"Resume",
+      ()=>{openLogged(r);if(r.date===today&&!done&&APP.route==="date")setView("focus");});});
   if(exs.length&&(b.active||b===planBlock())&&!mine.some(r=>r.date===today)){
     add(mine.length?"quietaction":"primary",mine.length?"Do it again today":"Do this today",()=>doToday(b,week,day));
     const other=sessionsOn(today).find(r=>r.day!==day);
@@ -5340,8 +5420,8 @@ function planCard(ex,entries){
   return c;
 }
 /* A stored session on its own date. Its week is its own, so the claim moves nothing. */
-function openLogged(r){
-  gotoDate(r.date,"programme");
+function openLogged(r,from){
+  gotoDate(r.date,from||"programme");
   /* Past midnight gotoDate() redraws the plan instead, and STATE is still another date's. */
   if(APP.route==="date"&&STATE.day!==r.day)applyClaim(r.week,r.day);
 }
@@ -5368,7 +5448,7 @@ function doToday(b,week,day,again){
   applyClaim(week,day,false,b.key);
   /* Typed text that has no place in this week is asked about first, and nothing is claimed. */
   if(STATE.week!==week||STATE.day!==day||STATE.block!==b.key)return;
-  startSession();setView("focus");
+  startSession();
 }
 /* ---------- the account screen ----------
    A menu: who you are and the sync line, then one row per setting showing its current
@@ -5858,13 +5938,13 @@ const STATE_BADGE={done:"✓",part:"◐",todo:"○"};
 
 /* ---------- overview card (read-only) ----------
    Zero inputs — that is the whole point of it being separate from the Log card. Tap
-   anywhere on it to open the exercise in Log view. */
+   anywhere on it to open the exercise. */
 function overviewCard(ex,s,idx){
   const e=entryFor(s,ex);
   const cat=catOf(ex);
   const st=entryState(e),line=statusLine(ex,e);
   const c=el("div",{className:"card ov"+(e.done?" done":""),
-    attrs:{role:"button",tabindex:"0","aria-label":`Open ${ex.name} in Log view — ${line}`}});
+    attrs:{role:"button",tabindex:"0","aria-label":`Open ${ex.name} — ${line}`}});
   if(cat)c.style.setProperty("--cat",cat.color);
   c.append(el("span",{className:"rail"}));
   const body=el("div",{className:"grow"});
@@ -5952,6 +6032,12 @@ function showQuestion(key,node){
 function nextExercise(s,idx){
   return dayExercises().findIndex((x,i)=>i>idx&&!(s.entries[x.id]&&s.entries[x.id].done));
 }
+
+/* The main button of a finished exercise: the next one, or the end of the session. */
+function onwardLabel(s,to){
+  return to>=0?`Next: ${dayExercises()[to].name}`:sealed(s)?"Back to the session":"Finish session";
+}
+function goOnward(s,to){if(to>=0)goFocus(to);else if(sealed(s))setView("list");else confirmFinish();}
 
 /* Adding a set or round, and taking it back. On a finished exercise with planned sets
    still unlogged, Add only opens it at the next one: raising the plan there would leave
@@ -6480,11 +6566,11 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       `All ${rows.length} planned sets logged`));
     /* The screen stays put after the last set; only this tap moves on. */
     const to=nextExercise(s,idx),next=el("button",{className:"primary"},
-      to>=0?`Next: ${dayExercises()[to].name}`:finished?"Back to Overview":"Finish exercise");
+      to>=0||finished?onwardLabel(s,to):"Finish exercise");
     next.onclick=()=>{
       if(!finished){const undo=undoPoint(s);markDone(e);
         if(!saveSession(s)){undo();onchange("");toast("Exercise not finished");return;}}
-      if(to>=0)goFocus(to);else if(finished)setView("list");else onchange("");
+      if(to>=0||finished)goOnward(s,to);else onchange("");
     };
     const subrow=el("div",{className:"setactions subrow"});
     if(finished)subrow.append(reopenBtn());
@@ -7023,11 +7109,13 @@ function buildCircuitEditor(host,ex,e,s,idx,onchange){
   if(e.done&&!isReopened(ex)){const body=el("div",{className:"setblock"});
     body.append(el("div",{className:"setrecap"},[el("span",{className:"rl"},"Completed"),
       el("span",{className:"rv tnum"},summaryText(e)||"No result logged")]));
-    const actions=el("div",{className:"setactions mainrow"});
-    const edit=el("button",{className:c.mode==="final"?"primary":"ghost"},c.mode==="final"?"Edit result":"Reopen circuit");
+    const to=nextExercise(s,idx),next=el("button",{className:"primary"},onwardLabel(s,to));
+    next.onclick=()=>goOnward(s,to);
+    const actions=el("div",{className:"setactions subrow"});
+    const edit=el("button",{className:"ghost"},c.mode==="final"?"Edit result":"Reopen circuit");
     edit.onclick=()=>{reopenExercise(ex,e);onchange("");};actions.append(edit);
-    if(c.mode!=="final")actions.append(addSetButton(ex,e,s,onchange,"primary"));
-    body.append(actions);host.append(body);return;}
+    if(c.mode!=="final")actions.append(addSetButton(ex,e,s,onchange,"ghost"));
+    body.append(el("div",{className:"setactions mainrow stick"},next),actions);host.append(body);return;}
   const body=el("div",{className:"setblock"});host.append(body);
   if(c.mode==="quick")buildQuickCircuit(body,ex,e,s,idx,onchange);
   else if(c.mode==="details")buildDetailedCircuit(body,ex,e,s,idx,onchange);
@@ -7206,7 +7294,7 @@ function exportSession(){
    Everything wired here is markup present for the whole life of the page. Week, day and
    date are not standing widgets — they are the claim picker and the calendar, built on
    demand — so nothing below wires them. */
-$("#backBtn").onclick=backFromDate;
+$("#backBtn").onclick=leaveDate;
 $("#tabHome").onclick=openHome;
 $("#tabCalendar").onclick=openCalendarPage;
 $("#tabProgramme").onclick=openProgrammePage;
@@ -7214,6 +7302,13 @@ $("#tabClients").onclick=openClientsPage;
 $("#tabAccount").onclick=openAccountPage;
 $("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();
   else if(APP.route==="programme")backToPlan();else openAccountPage();};
+if(window.addEventListener)window.addEventListener("popstate",onPopState);
+/* The sign-in dialog belongs to another module, so its opening and closing is read after the tap. */
+if(document.addEventListener)document.addEventListener("click",syncBack);
+/* A reload starts on Home but keeps the history it had. */
+BACK.at=Number(window.history&&window.history.state&&window.history.state.depth)||0;
+/* Each screen sets its own scroll, and the browser's would land on top of it. */
+if(window.history&&"scrollRestoration" in window.history)window.history.scrollRestoration="manual";
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
 /* All three, because an installed iPhone app can resume without a visibility change. */
@@ -7222,8 +7317,6 @@ if(window.addEventListener)["pageshow","focus"].forEach(type=>window.addEventLis
 $("#ctxBtn").onclick=openClaimPicker;
 $("#sheetClose").onclick=sheetClose;
 $("#sheetBg").onclick=sheetClose;
-$("#viewOverview").onclick=()=>setView("list");
-$("#viewLog").onclick=()=>setView("focus");
 $("#prevBtn").onclick=()=>stepFocus(-1);
 $("#nextBtn").onclick=()=>stepFocus(1);
 $("#fileInp").onchange=async e=>{
@@ -7238,7 +7331,7 @@ $("#fileInp").onchange=async e=>{
   catch(err){toast("Import failed: "+err.message);}
   e.target.value="";
 };
-/* Escape closes the action sheet; arrow keys step through Log view. Both are desktop
+/* Escape closes the action sheet; arrow keys step through the exercises. Both are desktop
    conveniences — guarded, because the headless test harness has no event target.
    Suppressed while editing a set: an arrow key while STATE.setEdit is set would jump
    exercises with a chip (not an INPUT) focused mid-edit. */

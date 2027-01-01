@@ -116,7 +116,7 @@ file-by-file table.
 invariants:
 
 - **`showRoute()` is the only thing that touches a surface's `hidden` flag.** Never toggle one from
-  a handler.
+  a handler. Anything that opens over another screen must also be in `backDepth()` and `stepBack()`.
 - **`STATE.week` / `STATE.day` / `STATE.block` must always be read off the claim, never re-derived
   from the schedule.** `saveSession()` writes them from `STATE` on every keystroke, so a `STATE`
   re-derived from the schedule silently rewrites the claim — and the athlete trains off the wrong
@@ -125,10 +125,10 @@ invariants:
 - **Editing a sealed session does not un-seal it.** It sets the edited-since-export flag. Un-sealing
   because a typo was fixed would flip the calendar back to "unfinished", which is a lie about that day.
 - **The check-in never gates Start**, and the primary action sits above it.
-- **Overview is read-only — zero inputs** — and always renders a status line plus a `○ / ◐ / ✓`
-  badge. The two views do **not** share a card builder, but they must share `exerciseHead()`: change
-  how an exercise's identity is displayed *there*, so they cannot show two different prescriptions
-  for one row.
+- **The session's list (Overview) is read-only — zero inputs** — and always renders a status line
+  plus a `○ / ◐ / ✓` badge. It and the exercise screen (Log) do **not** share a card builder, but
+  must share `exerciseHead()`: change how an exercise's identity is displayed *there*, so they
+  cannot show two different prescriptions for one row.
 - **Never re-hardcode `inputmode="numeric"` on the reps field** — `metricOf()` decides its label,
   unit, keyboard and placeholder, and two prescriptions in five are a duration, a distance or prose.
 - **Upcoming sets are inert** — a plan, not a destination and not a delete button. The Adjust
