@@ -89,14 +89,17 @@ Sealing is **local and works with the radio off**, deliberately not tied to sync
 dropped connection must not look like an unfinished workout. **An edit does not un-seal.**
 Un-sealing because a typo was fixed would flip the calendar back to "unfinished", which is a lie
 about that day; the edit sets `editedAt` past `exportedAt` instead, which the coaching side can
-read. The app no longer says so on screen: **sync carries the session**, so a file is a fallback —
+read. **Home keeps a session from an earlier day until it is finished or removed**, because nobody goes
+looking for a button they missed yesterday. It offers that session beside today's, never instead of it.
+The app does not say a session was edited: **sync carries the session**, so a file is a fallback —
 one quiet "Save a copy" on a finished day — and nagging about it would be clutter.
 
 ## Why the date view is list-first
 
-Opening a date shows the Overview list; tapping an exercise enters focus. Focus-first is faster
-mid-session but disorienting on open, and reviewing a finished workout wants the list, not a single
-exercise.
+A session is a list you tap into, not two views to switch between: a switch asks the athlete to know
+which one they are in. Focus-first is faster mid-session but disorienting on open, and reviewing a
+finished workout wants the list, not a single exercise. So Start stops at the list, where the check-in
+is, and only Resume goes straight to an exercise: the one they left.
 
 **The check-in never gates Start.** The data matters — it is the tendon protocol, and
 `amPainOnWaking` describes the response to the *previous* session — but a form standing between the
@@ -113,10 +116,17 @@ expires into a number that means nothing; with no countable rest it is a plain c
 itself past about fifteen minutes, when you have left the gym and a large number is just noise.
 
 **Sound is opt-in, foreground-only and needs no permission.** A phone's browser cannot reliably
-signal while it is locked — timers stop, scheduled audio does not play, and notifications need a
-permission prompt the logging path must never depend on. So the cue (a beep, plus a buzz where the
+signal while it is locked: timers stop, scheduled audio does not play, and a notification sent from
+a server is minutes late and needs a signal, which is no use for a two-minute rest. So the cue (a beep, plus a buzz where the
 phone supports it) is a per-device switch, off by default, fired by the repaint that sees the rest
 run out; a locked phone gets no cue and the display is right the moment it unlocks.
+
+**The one notification is opt-in and outside logging.** A workout left open reaches the coach as
+unfinished, and the athlete has left the gym by the time it matters, so only something outside the
+app can say so. It comes once, two hours after the last set, because a second one is nagging and a
+late one is noise; the evening cut-off and the fixed wording are there because a lock screen is
+public. Permission is asked only by its own switch, and no logging path knows it exists: see
+`docs/backend.md` § Session reminder.
 
 **The interval timer keeps the screen on instead of trying to alarm through a lock.** It is the one
 signal a locked phone cannot miss, because it never locks. There is no pause — an EMOM you pause is
@@ -156,11 +166,21 @@ done, and four fields on screen all the time slow down the two that matter. Each
 and goes away. Neither is ever filled in: tapping Log without looking would record a stale score and
 hide a rise, while an empty one honestly reads as no reading.
 
-**Circuits keep all of their function** — five kinds (rounds, AMRAP, EMOM, for-time, ladder) ×
-three modes (quick / details / final). Roughly one exercise per session needs it. Losing modes
-would be a downgrade dressed as a simplification. What differs from ordinary work is only *form*:
-a large round counter or a single result field, rather than a three-numeral readout with two of
-them meaningless.
+**A circuit has one screen, and nothing to choose before logging.** The prescription already says
+which question to ask: "4 rounds" is four things that happen, so each is tapped off; an AMRAP, an
+EMOM or a for-time piece is one outcome, so it gets one box. A choice of logging mode asks a
+breathless athlete to decide how to record before recording, and makes detail something to commit to
+in advance. Detail belongs to the round it is about: tap it, and its time, load, effort and note are
+there; leave it, and one tap per round is a complete log.
+
+**Effort and pain are asked once for a circuit, not once a round.** A question between rounds
+interrupts the work it is measuring. A round that stood out can still carry its own. The coach's
+headline is then the athlete's answer for the whole circuit, or the hardest round if there is none;
+for pain it is the worst score given anywhere, so a good overall answer cannot hide a bad round.
+
+**Add a round and Reopen are different buttons because they mean different things.** Reopen says the
+plan was not finished; Add says it was, and there is more. Only one is ever true of a finished circuit,
+so it shows only that one.
 
 ## Why some settings follow the account and some stay on the phone
 

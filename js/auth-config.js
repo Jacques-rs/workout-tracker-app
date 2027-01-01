@@ -12,11 +12,15 @@
 
   const HOSTED = Object.freeze({
     url: "https://oaogomaucuzaelxhogce.supabase.co",
-    publishableKey: "sb_publishable_bmQuu7TkYRQEkisolej0Bg_n3MTdibJ"
+    publishableKey: "sb_publishable_bmQuu7TkYRQEkisolej0Bg_n3MTdibJ",
+    /* The public half of the key that signs notifications. Blank means the session reminder is
+       not set up, and its row is not shown: docs/private-beta-runbook.md. */
+    pushPublicKey: ""
   });
   const LOCAL = Object.freeze({
     url: "http://127.0.0.1:54321",
-    publishableKey: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
+    publishableKey: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH",
+    pushPublicKey: ""
   });
   const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 

@@ -88,6 +88,7 @@
     const storage = deps.storage;
     const captured = authReturn(deps.location);
     const listeners = new Set();
+    const leaving = [];
     let owner = storage && config.ownerKey ? safeOwner(storage, config.ownerKey) : null;
     let currentSession = null;
     let conflict = null;
@@ -340,7 +341,16 @@
       }
     }
 
+    /* Work that needs the account, such as taking this phone's address off it. Bounded, so no
+       signal or a fault there can hold up signing out. */
+    function finishBeforeSignOut() {
+      const work = leaving.map(fn => Promise.resolve().then(fn).catch(() => {}));
+      return Promise.race([Promise.all(work),
+        new Promise(resolve => setTimeout(resolve, deps.signOutWaitMs || 3000))]);
+    }
+
     async function signOutLocal() {
+      if (leaving.length && currentSession) await finishBeforeSignOut();
       if (owner) saveOwner({ ...owner, signedOut: true, pendingFlow: null });
       conflict = null;
       currentSession = null;
@@ -425,6 +435,7 @@
       requestRecovery,
       updatePassword,
       signOutLocal,
+      beforeSignOut(fn) { leaving.push(fn); },
       reauthenticate,
       forgetInstallation,
       canImport() {

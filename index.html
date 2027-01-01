@@ -257,7 +257,7 @@
 
   .homesection{margin-top:var(--s5)}
   /* The strip's title is its way into the calendar, so the whole line is the target. */
-  .hs-link{display:flex;justify-content:space-between;align-items:center;width:100%;
+  .hs-link,.hs-label{display:flex;justify-content:space-between;align-items:center;width:100%;
     min-height:var(--h-tap);padding:0 2px;border:0;background:transparent;border-radius:0;
     font-size:var(--t-xs);font-weight:800;letter-spacing:.12em;text-transform:uppercase;
     color:var(--muted);text-align:left}
@@ -436,7 +436,7 @@
 
   /* ---------- header ----------
      The date view's own two rows: a way back to the hub and a context line on row 1, the
-     Overview/Log toggle and the done count on row 2. Nothing is decided here — week and
+     progress bar or pips and the done count on row 2. Nothing is decided here — week and
      day are a claim made in one picker, the date is the calendar, the check-in is at the
      top of the date view, and settings live on the Account screen. */
   header{position:sticky;top:var(--unsaved-h,0px);z-index:20;background:var(--bg);padding:var(--s4) 0 var(--s2)}
@@ -463,18 +463,10 @@
   .ctx-2{display:block;color:var(--muted);font-size:var(--t-sm);font-weight:400;
     margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-  /* progress row: the view toggle (worded, not iconic) and the done count */
-  .prog-wrap{margin-top:var(--s3)}
-  .prog-top{display:flex;justify-content:space-between;align-items:center;gap:var(--s2);
-    margin-bottom:7px}
-  .prog-top .count{color:var(--ink);font-weight:700;font-size:var(--t-sm);flex:0 0 auto}
-  .viewseg{flex:0 0 auto;display:flex;gap:2px;padding:3px;background:var(--well);
-    border:1px solid var(--line-soft);border-radius:999px}
-  .viewseg button{border:0;background:transparent;color:var(--muted);border-radius:999px;
-    padding:8px 15px;font-size:var(--t-sm);font-weight:700}
-  .viewseg button[aria-pressed="true"]{background:var(--panel-hi);color:var(--ink);
-    box-shadow:0 1px 3px var(--tab-shadow)}
-  .pbar{position:relative;height:6px;border-radius:999px;background:var(--well);
+  /* progress row: the bar or the pips, and the done count */
+  .prog-wrap{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s3)}
+  .prog-wrap .count{color:var(--ink);font-weight:700;font-size:var(--t-sm);flex:0 0 auto}
+  .pbar{flex:1 1 auto;position:relative;height:6px;border-radius:999px;background:var(--well);
     overflow:hidden;box-shadow:inset 0 0 0 1px var(--line-soft)}
   .pbar[hidden]{display:none}
   /* Two layers, one bar: how much is finished, and — dimmer, behind it — how much is
@@ -483,10 +475,10 @@
     background:var(--accent);transition:width .35s cubic-bezier(.2,.8,.2,1)}
   .pbar i.part{background:var(--accent-soft)}
 
-  /* Log view only: the bar becomes numbered pips, which say the same thing about
+  /* On an exercise: the bar becomes numbered pips, which say the same thing about
      progress and also where you are and what you can jump to. Sticky with the header,
      so a long card never hides the way out of it. */
-  .pips{display:flex;gap:var(--s1);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .pips{flex:1 1 auto;min-width:0;display:flex;gap:var(--s1);overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   .pips::-webkit-scrollbar{display:none}
   .pips[hidden]{display:none}
   .pip{flex:0 0 auto;min-width:30px;height:28px;padding:0 7px;border-radius:999px;
@@ -592,7 +584,7 @@
     white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
 
   /* ---------- overview card (read-only) ---------- */
-  /* The whole card is a button to the Log view at this exercise. No inputs live here —
+  /* The whole card is a button that opens this exercise. No inputs live here —
      that is the entire point of splitting the two surfaces. */
   .card.ov{cursor:pointer;text-align:left;width:100%}
   .card.ov:active{transform:scale(.99)}
@@ -709,33 +701,9 @@
     white-space:pre-wrap}
 
   /* ---------- set editor (Log view, one set at a time) ----------
-     Chips show every set already logged plus the one in progress; the fields below are
-     always exactly one set's worth, which is what keeps this usable one-handed and
-     keeps a keystroke from ever having to rebuild the row it is happening in. */
+     A row for every set or round. The fields are always exactly one set's worth, which is
+     what keeps this usable one-handed. */
   .setblock{margin-top:var(--s4)}
-  /* What has actually been recorded, in words; see buildSetEditor(). Scrolls rather than
-     wraps, so a long run of sets cannot push the fields down. */
-  .setrecap{display:flex;gap:var(--s2);align-items:baseline;margin-bottom:var(--s2);
-    font-size:var(--t-sm);white-space:nowrap;overflow-x:auto;scrollbar-width:none}
-  .setrecap::-webkit-scrollbar{display:none}
-  .setrecap .rl{flex:0 0 auto;color:var(--muted);font-size:var(--t-xs);font-weight:700;
-    text-transform:uppercase;letter-spacing:.6px}
-  .setrecap .rv{color:var(--good);font-weight:700}
-  .setchips{display:flex;gap:var(--s1);overflow-x:auto;scrollbar-width:none;
-    padding-bottom:2px;margin-bottom:var(--s3)}
-  .setchips::-webkit-scrollbar{display:none}
-  /* grid + place-items, not the button default: half of these are <span> placeholders now
-     and a span would otherwise leave its digit in the top-left corner. */
-  .setchip{flex:0 0 auto;min-width:32px;height:30px;padding:0 8px;border-radius:999px;
-    display:grid;place-items:center;
-    border:1px solid var(--line-soft);background:var(--well);color:var(--muted);
-    font-size:var(--t-xs);font-weight:700;font-variant-numeric:tabular-nums}
-  .setchip[data-state="done"]{color:var(--good);border-color:var(--good-line);background:var(--good-soft)}
-  .setchip[data-state="current"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-  /* Dashed and quiet, because an upcoming set is a plan rather than a destination. It is
-     a <span>, never a control — see buildSetEditor(). */
-  .setchip[data-state="todo"]{opacity:.55;border-style:dashed;color:var(--placeholder);
-    background:transparent}
   /* The set that just landed. The one bit of motion in the app, and it earns its place:
      it is the acknowledgement that a tap did something. */
   @keyframes chippop{
@@ -743,9 +711,8 @@
     55%{transform:scale(1.14)}
     100%{transform:scale(1)}
   }
-  /* Remove sits outside the scrolling strip, so a long plan cannot push it out of reach. */
-  .setstrip{display:flex;align-items:flex-start;gap:var(--s2)}
-  .setstrip .setchips{min-width:0}
+  .setstrip{display:flex;align-items:center;gap:var(--s2)}
+  .setstrip .setrow{flex:1 1 auto}
   .setstrip .quietaction{flex:0 0 auto;white-space:nowrap}
   .setlabelrow{display:flex;align-items:center;gap:var(--s2);margin-bottom:var(--s2)}
   .setlabel{flex:1 1 auto;min-width:0;font-size:var(--t-sm);color:var(--muted);font-weight:700}
@@ -767,12 +734,17 @@
   .setrow[data-state="todo"] .sr-v{font-size:var(--t-sm);font-weight:500}
   .setrow[data-state="current"]{display:block;padding:var(--s2) var(--s3) var(--s3);
     border:1px solid var(--accent)}
+  /* A round waiting for its tap has no fields, so it is one line. */
+  .setrow.round{display:flex;min-height:var(--h-primary);padding:0 var(--s3)}
+  /* "Round done" keeps its line; its details wrap instead. */
+  .setrow.rounddone .sr-v{flex-shrink:0}
+  .setrow[data-state="whole"]{min-height:var(--h-tap);border-bottom:1px solid var(--line-soft);border-radius:0}
   .setrow.just{animation:chippop .42s cubic-bezier(.2,.8,.2,1)}
   .addnote+.addnote{margin-left:var(--s4)}
   .srcnote{margin-top:3px;text-align:center;color:var(--muted);font-size:var(--t-xs);line-height:1.3}
   .setask{padding:var(--s2) var(--s2) var(--s3)}
   .setask .setlabelrow{margin-bottom:0}
-  .setask .quietaction{min-height:var(--h-tap);padding:0 var(--s2)}
+  .setask .quietaction{flex:0 0 auto;min-height:var(--h-tap);padding:0 var(--s2)}
   /* Clear of the header above, and of the main button and the toast below: see showQuestion(). */
   .setask{scroll-margin:176px 0 calc(190px + env(safe-area-inset-bottom))}
   .askgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:6px}
@@ -822,7 +794,7 @@
   .setactions.subrow:empty{display:none}
 
   /* ---------- mobile action sheet ----------
-     RPE, set-count changes and circuit logging choices are finite decisions. Keeping
+     RPE and set-count changes are finite decisions. Keeping
      them in one reusable bottom sheet avoids opening a keyboard and keeps secondary
      controls out of the set-by-set path. */
   .sheet-wrap{position:fixed;inset:0;z-index:90;display:none;align-items:flex-end}
@@ -879,17 +851,7 @@
   .adjustvalue strong{display:block;font-size:var(--t-lg);font-variant-numeric:tabular-nums}
   .adjustvalue span{display:block;color:var(--muted);font-size:var(--t-xs);margin-top:2px}
 
-  /* ---------- circuits ----------
-     Its own composition: one large round counter instead of a three-numeral readout with
-     two of them meaningless. */
-  .roundcount{display:flex;align-items:baseline;gap:var(--s2);margin-bottom:var(--s3)}
-  .rn-value{font-size:1.75rem;font-weight:800;letter-spacing:-.03em;line-height:1;
-    color:var(--accent-ink)}
-  .rn-label{font-size:var(--t-xs);font-weight:800;text-transform:uppercase;
-    letter-spacing:.1em;color:var(--muted);min-width:0;overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
-
-  /* ---------- circuit logger ---------- */
+  /* ---------- conditioning ---------- */
   .circuitplan{margin-top:var(--s3);padding:var(--s3);background:var(--well);
     border:1px solid var(--line-soft);border-radius:var(--r-sm)}
   .circuitplan .cp-title{font-size:var(--t-xs);font-weight:800;color:var(--muted);
@@ -901,21 +863,9 @@
     border-radius:50%;background:var(--accent-soft);color:var(--accent-ink);
     font-size:var(--t-xs);font-weight:800}
   .circuitload{margin-top:var(--s2);color:var(--muted);font-size:var(--t-xs)}
-  .modeline{display:flex;justify-content:space-between;align-items:center;gap:var(--s3);
-    margin-top:var(--s3);padding-bottom:var(--s2);border-bottom:1px solid var(--line-soft)}
-  .modeline .modehint{font-size:var(--t-xs);color:var(--muted)}
-  .modeline button{white-space:nowrap}
-  .modechoices{display:flex;flex-direction:column;gap:var(--s2)}
-  .modechoice{text-align:left;padding:var(--s3);background:var(--well)}
-  .modechoice[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
-  .modechoice strong{display:block;font-size:var(--t-base)}
-  .modechoice span{display:block;color:var(--muted);font-size:var(--t-sm);font-weight:400;
-    line-height:1.4;margin-top:2px}
-  .circuitresult{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);
-    margin-top:var(--s3)}
+  .circuitresult{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
   .circuitresult .full{grid-column:1/-1}
   .circuitresult input,.circuitresult textarea{width:100%;min-height:var(--h-field)}
-  .circuit-primary{width:100%;min-height:var(--h-primary);margin-top:var(--s3)}
   .toast.action{pointer-events:auto;display:flex;align-items:center;gap:var(--s3);
     padding:7px 8px 7px 14px}
   .toast.action button{border:0;background:transparent;color:var(--toast-ink);
@@ -1087,9 +1037,7 @@
     .withlast .platesbtn{grid-column:1/-1;justify-self:end}}
 
   /* ---------- footer / misc ----------
-     One bar, two contents: the export actions in Overview, and prev/next in Log, where
-     the thumb needs them far more than it needs Export. Export also sits on the date view
-     as well, so swapping never strands it. */
+     Prev and next, on an exercise only. */
   .footer-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;
     background:var(--footer-bg);backdrop-filter:blur(12px);border-top:1px solid var(--line);
     padding:var(--s2) var(--s3) calc(var(--s2) + env(safe-area-inset-bottom));
@@ -1215,7 +1163,7 @@
 <header>
   <div class="demo-banner" id="demoBanner" hidden>Sample programme · demo activity is kept separate</div>
   <div class="row">
-    <button class="iconbtn" id="backBtn" aria-label="Back to home">
+    <button class="iconbtn" id="backBtn" aria-label="Back">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <button class="ctx" id="ctxBtn" aria-label="Train a different week or day">
@@ -1224,21 +1172,15 @@
     </button>
   </div>
   <div class="prog-wrap">
-    <div class="prog-top">
-      <div class="viewseg" role="group" aria-label="Session view">
-        <button id="viewOverview" aria-pressed="true">Overview</button>
-        <button id="viewLog" aria-pressed="false">Log</button>
-      </div>
-      <span class="count tnum" id="progCount">—</span>
-    </div>
     <div class="pbar" id="pbar"><i class="part" id="pbarPart"></i><i id="pbarDone"></i></div>
     <div class="pips" id="pips" hidden></div>
+    <span class="count tnum" id="progCount">—</span>
   </div>
 </header>
 
 <main id="main"></main>
 
-<!-- Log only. Overview has no bar: sync carries the session, and Save a copy is a quiet
+<!-- On an exercise only. The list has no bar: sync carries the session, and Save a copy is a quiet
      link on a finished day. -->
 <div class="footer-bar" id="footerBar" hidden>
   <div class="fgroup" id="fNav">
@@ -1291,6 +1233,7 @@
 <script src="./js/session-store.js"></script>
 <script src="./js/settings-store.js"></script>
 <script src="./js/consent-store.js"></script>
+<script src="./js/push-store.js"></script>
 <script src="./js/account-data.js"></script>
 <script src="./js/coach-store.js"></script>
 <script src="./js/profile-ui.js"></script>
@@ -1315,6 +1258,8 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
   sessPrefix:"tp_sess_v1::", demoSessPrefix:"tp_demo_sess_v1::",
   /* What is typed on a date before its session starts — see earlyKey(). */
   early:"tp_early_v1::", demoEarly:"tp_demo_early_v1::",
+  /* {key, id}: the exercise last on screen, and in which session — see resetFocus(). */
+  on:"tp_on_v1",
   sess:(d,day)=>`tp_sess_v1::${d}::${day}`,
   demoSess:(d,day)=>`tp_demo_sess_v1::${d}::${day}` };
 /* `date` is the primary axis and always starts at TODAY — the app never opens another date,
@@ -1324,8 +1269,7 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
    schedule's suggestion. Nothing about the position is
    stored separately: a stored position can disagree with the claim, and when it does it
    shows the wrong week's prescriptions. `focus` is the index of the exercise
-   shown in the Log view, derived on a cold start from what is already ticked off, which
-   lands you on the first exercise you haven't done. `setEdit` is the index of a
+   shown in the Log view, set by resetFocus(). `setEdit` is the index of a
    committed set being re-edited from its chip, or null while typing the next new one —
    always in-memory, reset by every navigation function below. The Overview scroll
    position is runtime-only too: it survives a trip into Log, but resets when the
@@ -1432,6 +1376,7 @@ const ACCOUNT_SUBS={
   fields:{title:"Tracked fields",info:"Follows your account. Which fields you track, and what you call them, follow you to any device you sign in on. If you change one on two devices, the latest change wins."},
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
+  reminder:{title:"Session reminder",info:"Stays on this phone. It reminds you only about workouts logged on this phone, so turn it on wherever you train."},
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
   data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
@@ -1443,6 +1388,8 @@ function showRoute(route,sub){
   APP.route=known.indexOf(route)>=0?route:"entry";
   APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:APP.route==="programme"?programmeSub(sub):null;
   if(APP.route!=="clients")APP.coach={athlete:null,session:null,week:0,day:""};
+  /* Every way into a session goes through its list. */
+  if(APP.route!=="date")VIEW="list";
   /* Derived, not stored: the import and clear paths ask whether we came from a page or
      from the date view, and this is the one place that answer is computed. */
   APP.surface=APP.route==="date"?"workout":"profile";
@@ -1477,6 +1424,7 @@ function showRoute(route,sub){
   if(APP.route==="account")renderAccountPage();
   if(APP.route==="clients")renderClientsPage();
   syncCoachWatch();
+  syncBack();
 }
 /* Surface-level entry point: "workout" is the date view, anything else resolves to the
    hub for a known owner and the sign-in gate otherwise. The gate is not the home. */
@@ -1516,6 +1464,8 @@ function backFromDate(){
   const to=APP.from==="calendar"||APP.from==="programme"?APP.from:APP.source==="sample"?"entry":"home";
   showRoute(to,"session");scrollTop();
 }
+/* One step back from the date view: an exercise goes back to its session. */
+function leaveDate(){if(viewMode()==="focus")setView("list");else backFromDate();}
 function openWorkout(source){
   APP.source=source;
   $("#demoBanner").hidden=source!=="sample";
@@ -1530,6 +1480,44 @@ function gotoDate(iso,from){
   adoptDate(iso);
   showRoute("date");
   renderAll();resetViewScroll();
+}
+/* ---------- the phone's Back ----------
+   Back does what the button on screen does: closes the sheet, then the exercise, then the
+   session, then the page, and only leaves the app from Home. History holds nothing but how
+   deep we are (backDepth()), so it can never disagree with what is on screen. Each step down
+   is pushed after a tap and never while answering Back itself: Chrome skips an entry added
+   without a tap, and the next Back would close the app. */
+const BACK={at:0,moving:false,timer:null};
+function sheetUp(sel){return $(sel).classList.contains("in");}
+function backDepth(){
+  const c=APP.coach,over=(sheetUp("#sheetWrap")?1:0)+(sheetUp("#authWrap")?1:0);
+  if(APP.route==="clients")return over+1+(c.session||c.day?1:0)+(c.athlete&&coachClients().length>1?1:0);
+  if(APP.route==="date")return over+1+(viewMode()==="focus"?1:0)+
+    (APP.from==="calendar"?1:APP.from==="programme"?(programmeSub("session")?2:1):0);
+  return over+(PAGE_TITLES[APP.route]?1:0)+(APP.sub?1:0);
+}
+function stepBack(){
+  if(sheetUp("#authWrap"))$("#authClose").click();
+  else if(sheetUp("#sheetWrap"))sheetClose();
+  else if(APP.route==="date")leaveDate();
+  else if(!$("#pageBack").hidden)$("#pageBack").click();
+  else if(PAGE_TITLES[APP.route])openHome();
+}
+function syncBack(){
+  if(BACK.moving||BACK.timer||!window.history||!window.history.pushState)return;
+  BACK.timer=setTimeout(()=>{
+    BACK.timer=null;
+    const to=backDepth();
+    while(BACK.at<to)window.history.pushState({depth:++BACK.at},"");
+    if(BACK.at>to){BACK.moving=true;window.history.go(to-BACK.at);}
+  },0);
+}
+function onPopState(ev){
+  const at=Number(ev.state&&ev.state.depth)||0,was=BACK.at;
+  BACK.at=at;
+  if(BACK.moving)BACK.moving=false;            /* our own step, catching up with the screen */
+  else for(let n=was-at;n>0&&backDepth()>0;n--)stepBack();
+  syncBack();
 }
 function openCachedWorkout(){
   if(!cachedAccess()){showSurface("profile");if(window.TPAuthUI)TPAuthUI.open("sign-in");return;}
@@ -1562,6 +1550,7 @@ function sheetOpen(title,copy,body,onclose){
   if(body)host.append(body);$("#sheetWrap").classList.add("in");
   $("#sheetWrap").setAttribute("aria-hidden","false");document.body.classList.add("noscroll");
   $("#sheetWrap")._onclose=onclose||null;setTimeout(()=>$("#sheetClose").focus(),0);
+  syncBack();
 }
 /* The glyph comes from CSS, so the button's own text is empty and its label carries the topic. */
 function infoBtn(title,copy,body){
@@ -1573,6 +1562,7 @@ function infoBtn(title,copy,body){
 function sheetClose(){const w=$("#sheetWrap");if(!w.classList.contains("in"))return;
   w.classList.remove("in");w.setAttribute("aria-hidden","true");document.body.classList.remove("noscroll");
   const cb=w._onclose;w._onclose=null;if(cb)cb();
+  syncBack();
   if(SHEET_RETURN&&SHEET_RETURN.focus)SHEET_RETURN.focus();SHEET_RETURN=null;
 }
 function sheetActions(primaryLabel,onprimary,secondaryLabel="Cancel"){
@@ -1604,7 +1594,7 @@ function rpeButton(value,prescribed,onpick,label="RPE"){
    issues turns them off once.
 
    TWO SCOPES, one read model: tracked fields and their labels follow the ACCOUNT, while
-   appearance and the opening view stay on the DEVICE. ACCOUNT_KEYS/DEVICE_KEYS below is
+   appearance stays on the DEVICE. ACCOUNT_KEYS/DEVICE_KEYS below is
    the only place that split is decided. See docs/design-rationale.md for why it falls
    there. */
 const FIELD_DEFS=[
@@ -1619,20 +1609,20 @@ const FIELD_DEFS=[
   {key:"bodyweight",name:"Bodyweight",health:true,desc:"Logged in kg at check-in."},
   {key:"hrvNote",name:"HRV / notes",health:true,desc:"Free text for HRV and anything else about recovery."}
 ];
-/* palette + accent + mode + view are cosmetic and deliberately NOT part of the session export —
+/* palette + accent + mode are cosmetic and deliberately NOT part of the session export —
    the `tracking` block is built from FIELD_DEFS and painLabel alone, so nothing here can
    leak into a log. `sv` is a one-shot settings-migration marker — see loadSettings(). */
 /* The athlete's bar and the plates they own, for the plate calculator (see the
    set editor section). An Olympic default so the screen isn't empty on
    day one; equipment, not a tracked field, so it is not in FIELD_DEFS. */
-const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",view:"focus",sv:2,restCue:false,
+const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",sv:2,restCue:false,
   plateConfig:{barKg:20,plates:[25,20,15,10,5,2.5,1.25]}};
 FIELD_DEFS.forEach(f=>SET_DEFAULTS[f.key]=true);
 let SETTINGS={...SET_DEFAULTS};
 /* Which store owns a key is decided HERE and nowhere else, so a new setting cannot end
    up in the wrong scope by accident. */
 const ACCOUNT_KEYS=["painLabel","plateConfig"].concat(FIELD_DEFS.filter(f=>!f.fixed).map(f=>f.key));
-const DEVICE_KEYS=["palette","accent","mode","view","sv","restCue"];
+const DEVICE_KEYS=["palette","accent","mode","sv","restCue"];
 /* Whether a programme runs in order: one account key per programme, so a choice made for
    one never overwrites another's. See runsInOrder(). */
 const ORDER_PREFIX="runInOrder:";
@@ -1648,11 +1638,6 @@ function loadSettings(){
     if(raw)stored=JSON.parse(raw);
   }catch(e){}
   SETTINGS={...SET_DEFAULTS,...(stored||{})};
-  /* An install predating Log-as-default has no `sv` and a stored `view` of "list", which
-     would open straight onto the read-only Overview and look like logging had vanished.
-     One-shot fix-up. */
-  const needsView=!stored||!stored.sv;
-  if(needsView)SETTINGS.view="focus";
   /* `sv` 1 is an install from before programmes could run in order. */
   const needsOrder=!stored||!(stored.sv>=2);
   SETTINGS.sv=2;
@@ -1670,7 +1655,7 @@ function loadSettings(){
     migrated=true;
   });
   applyAccountSettings();
-  if(needsView||needsOrder)saveSettings();
+  if(needsOrder)saveSettings();
   if(migrated)writeAccountSettings(true);
   if(needsOrder)keepFixedDays();
 }
@@ -1919,6 +1904,34 @@ function restCueRow(){
     el("div",{className:"tl"},el("div",{className:"tn"},["Rest-over cue"," ",infoBtn("Rest-over cue",
       "A short beep and buzz when the prescribed rest is up, and at each change of an interval timer. Only while the app is open on screen — a locked phone stays silent — and the beep follows the media volume.")])),
     sw]);
+}
+/* The reminder for an unfinished session. TPPush owns the switch, because the phone can refuse
+   or withdraw it; the words on the notification itself are in sw.js. */
+function reminderState(){return window.TPPush?TPPush.getState():{support:"off",on:false,busy:false,error:null};}
+const NO_REMINDER={
+  "home-screen":"On an iPhone or iPad this works only from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open the app from there and turn it on here.",
+  blocked:"Notifications are blocked for this app. Allow them in your phone’s settings, then come back here.",
+  unsupported:"This browser can’t show notifications. On an iPhone or iPad it needs iOS 16.4 or later."
+};
+function renderReminder(host){
+  const st=reminderState();
+  host.append(el("p",{className:"dnote"},"If a workout is still open two hours after your last set, this phone reminds you once. Nothing comes between 21:00 and 07:00, and it never says what you trained."));
+  if(NO_REMINDER[st.support]){host.append(el("p",{className:"dnote"},NO_REMINDER[st.support]));return;}
+  const sw=el("button",{className:"sw",disabled:st.busy,attrs:{role:"switch","aria-checked":String(st.on),
+    "aria-label":"Session reminder"}});
+  sw.onclick=()=>{if(reminderState().on)TPPush.turnOff();else TPPush.turnOn();};
+  host.append(el("div",{className:"togrow",style:"margin-top:var(--s3)"},[el("div",{className:"tl"},el("div",{className:"tn"},"Session reminder")),sw]));
+  if(st.error)host.append(el("p",{className:"dnote",attrs:{role:"status"}},st.error.message));
+  host.append(el("p",{className:"dnote"},"It needs a signal while you train: it only works once a workout is saved to your account."));
+}
+/* The session with the latest logged set on this phone. */
+function latestSet(){
+  let best=null;
+  readPersonalSessions().forEach(({key,session})=>{
+    const at=txt(session.lastSetAt);
+    if(at&&(!best||at>best.lastSetAt))best={key,lastSetAt:at,open:session.status!=="sealed"};
+  });
+  return best;
 }
 function renderFields(host){
   host.innerHTML="";
@@ -2185,6 +2198,8 @@ function progVersion(program){
   const v=p&&p.meta?Number(p.meta.version):NaN;
   return Number.isFinite(v)&&v>0?Math.floor(v):0;
 }
+/* The most sets, or rounds, a plan can show. */
+function planMax(ex){return /^\d+\s+rounds?\b/i.test(txt(ex&&ex.sets))?60:12;}
 /* Prescribed set count, when the generator gave a plain number or a plain range —
    the set-at-a-time editor materialises this many chips before the athlete has logged
    anything. "3-4" or "AMRAP" are legitimate prose values, so anything else just means
@@ -2192,7 +2207,7 @@ function progVersion(program){
    "Log another set"); prose collapses to a single Set 1 of 1. */
 function prescribedSets(ex){
   const s=String(ex.sets??"").trim();
-  const clamp=n=>Math.min(Math.max(n,1),12);
+  const clamp=n=>Math.min(Math.max(n,1),planMax(ex));
   const plain=/^(\d+)$/.exec(s);
   if(plain)return clamp(parseInt(plain[1],10));
   const range=/^(\d+)\s*[-–—]\s*(\d+)$/.exec(s);
@@ -2222,12 +2237,12 @@ function shrinkPlan(ex,e){
   if(n<plan)setPlan(ex,e,n);
 }
 
-/* Circuits need a different question from a strength set. The format already tells us
-   whether a live round counter or one final result is the lower-friction default. */
+/* Circuits need a different question from a strength set, and the format says which: a round
+   count is tapped off, anything else is one result. */
 function circuitOf(ex){
   const s=txt(ex&&ex.sets);let m;
-  if((m=/^(\d+)\s+rounds?\b/i.exec(s)))return {kind:"rounds",target:Math.min(12,Math.max(1,+m[1])),
-    defaultMode:/for\s+time/i.test(s)?"final":"quick",label:/for\s+time/i.test(s)?"Rounds for time":"Rounds"};
+  if((m=/^(\d+)\s+rounds?\b/i.exec(s)))return {kind:"rounds",target:prescribedSets(ex),
+    defaultMode:"quick",label:/for\s+time/i.test(s)?"Rounds for time":"Rounds"};
   if(/\bamrap\b/i.test(s)){m=/^(\d+)\s*(?:min(?:ute)?s?)?\s+amrap\b/i.exec(s)||/\bamrap\s*(\d+)?/i.exec(s);
     return {kind:"amrap",minutes:m&&m[1]?+m[1]:0,defaultMode:"final",label:"AMRAP"};}
   if(/\bemom\b/i.test(s)){m=/^(\d+)\s*(?:min(?:ute)?s?)?\s+emom\b/i.exec(s)||/\bemom\s*(\d+)?/i.exec(s);
@@ -2237,29 +2252,52 @@ function circuitOf(ex){
   return null;
 }
 function circuitParts(ex){return txt(ex&&ex.reps).split(/\s*(?:\+|;|,)\s*/).map(x=>x.trim()).filter(Boolean);}
-function blankCircuit(){return {mode:"",rounds:"",extra:"",time:"",result:"",minutes:"",load:"",note:"",touched:false};}
+/* `time`, `load`, `rpe` and `painDuring` are what the athlete said about the circuit as a
+   whole; `edit` is their working copy, as on a logged row. App-local, never exported. */
+const CIRCUIT_KEYS=["time","rounds","extra","result","minutes"];
+function blankCircuit(){return {mode:"",rounds:"",extra:"",time:"",result:"",minutes:"",load:"",rpe:"",painDuring:"",note:""};}
+/* One whole-circuit value. Its working copy follows, unless something else is typed there. */
+function setCircuit(c,k,v){
+  if(c.edit&&k in c.edit&&txt(c.edit[k])===txt(c[k]))c.edit[k]=v;
+  else if(c.edit&&k==="note")c.edit.both=true;
+  c[k]=v;
+}
+/* The note a Save will leave. One also typed in Summary since keeps its words beside it. */
+function editedNote(c){
+  const mine=txt(c.edit.note),other=c.edit.both?txt(c.note):"";
+  return mine.includes(other)?mine:other.includes(mine)?other:other+" · "+mine;
+}
+/* The flat fields are the record: Summary and older builds write only there. What they say
+   beyond the rounds is taken as the whole-circuit answer, and they are never changed here,
+   so reading a log cannot alter it. */
+function fillCircuit(e){
+  const c=e.circuit,blank=blankCircuit();
+  Object.keys(blank).forEach(k=>{if(!(k in c))c[k]=blank[k];});
+  const says=circuitSums(e);
+  Object.keys(says).forEach(k=>{if(txt(e[k])!==says[k])setCircuit(c,k,txt(e[k]));});
+  if(txt(e.notes)!==txt(c.note))setCircuit(c,"note",txt(e.notes));
+}
 function circuitState(e,ex){
-  /* Keep the object identity stable while fields are being edited. Replacing this
-     object here leaves the other inputs in the same rendered form closing over a stale
-     reference (typing rounds and then extra reps would silently lose the second value). */
-  const fresh=!e.circuit||typeof e.circuit!=="object";
-  if(fresh)e.circuit=blankCircuit();
-  const c=e.circuit,defaults=blankCircuit();
-  Object.keys(defaults).forEach(k=>{if(!(k in c))c[k]=defaults[k];});
-  const spec=circuitOf(ex);if(!c.mode)c.mode=spec?spec.defaultMode:"final";
-  if(!c.rounds&&e.sets&&e.sets.length)c.rounds=e.sets.length;
-  /* A circuit logged before this UI existed has only the public flat headline. Keep it
-     as a final-result fallback so opening Edit result can never blank old training data. */
-  if(fresh&&c.mode==="final"&&(txt(e.reps)||txt(e.load)||txt(e.notes))){
-    c.result=txt(e.reps);c.load=txt(e.load);c.note=txt(e.notes);c.touched=true;
-  }
+  /* Keep the object identity stable while fields are being edited: every input on screen
+     writes into this one. */
+  const fresh=!e.circuit||typeof e.circuit!=="object",rows=e.sets,said=txt(e.reps);
+  if(fresh)e.circuit={};
+  const c=e.circuit,spec=circuitOf(ex);
+  fillCircuit(e);
+  /* A circuit logged before circuits had a screen has only the flat headline, which
+     normalizeEntry() may have turned into one row. It opens as that result. */
+  if(fresh&&said&&(!rows.length||(rows.length===1&&txt(rows[0].reps)===said))){
+    c.mode="final";c.result=said;c.load=txt(e.load);c.rpe=txt(e.rpe);c.painDuring=txt(e.painDuring);
+  }else if(!c.mode||!circuitHasData(e))c.mode=rows.length?"quick":spec?spec.defaultMode:"final";
+  if(c.mode!=="final"&&rows.length)c.rounds=rows.length;
   return c;
 }
+/* Anything logged or typed, for a circuit. A note alone is not. */
 function circuitHasData(e){const c=e&&e.circuit;
-  return !!((e&&e.sets&&e.sets.length)||draftDirty(e)||(c&&(c.touched||c.rounds||txt(c.extra)||txt(c.time)||
-    txt(c.result)||txt(c.minutes)||txt(c.load)||txt(c.note))));
+  return !!((e&&e.sets&&e.sets.length)||draftDirty(e)||(c&&(editPending(c)||
+    hasResult({...c,rounds:txt(c.rounds)==="0"?"":c.rounds}))));
 }
-function circuitModeName(mode){return mode==="quick"?"Quick rounds":mode==="details"?"Round details":"Final result";}
+function hasResult(c){return CIRCUIT_KEYS.concat("load","rpe","painDuring").some(k=>txt(c[k]));}
 
 /* ---------- what the "reps" field actually measures ----------
    `reps` is prose, and in a real block roughly two rows in five prescribe something
@@ -3183,6 +3221,11 @@ async function boot(){
     buildPayload:(session,program)=>buildSessionPayload(session,program),
     onRemoved:droppedElsewhere
   });
+  /* After the sessions it listens to. Its screen has no field, so a change may rebuild it. */
+  if(window.TPPush){
+    TPPush.init({latestSet});
+    TPPush.subscribe(()=>{if(APP.route==="account"&&(!APP.sub||APP.sub==="reminder"))renderAccountPage();});
+  }
   if(window.TPProfileUI)TPProfileUI.init({
     getCachedProgram:cachedProgram,
     infoButton:infoBtn,
@@ -3349,12 +3392,12 @@ function blankEntry(){return {done:false,name:"",load:"",reps:"",rpe:"",painDuri
 function renumber(e){(e.sets||[]).forEach((r,i)=>{r.set=i+1;});return e.sets;}
 /* Editing a logged row works on a copy kept on the row as `edit`: autosaved like a draft,
    never exported (exportSets names its keys), and only a Save tap writes it back. */
-const ROW_KEYS=["load","reps","rpe","painDuring","note"];
-function openRowEdit(r){
-  if(!r.edit){r.edit={};ROW_KEYS.forEach(k=>{r.edit[k]=txt(r[k]);});}
+const ROW_KEYS=["load","reps","rpe","painDuring","note"],EDIT_KEYS=ROW_KEYS.concat(CIRCUIT_KEYS);
+function openRowEdit(r,keys){
+  if(!r.edit){r.edit={};(keys||EDIT_KEYS).forEach(k=>{if(k in r)r.edit[k]=txt(r[k]);});}
   return r.edit;
 }
-function editedKeys(r){return r&&r.edit?ROW_KEYS.filter(k=>txt(r.edit[k])!==txt(r[k])):[];}
+function editedKeys(r){return r&&r.edit?EDIT_KEYS.filter(k=>k in r.edit&&txt(r.edit[k])!==txt(r[k])):[];}
 function editPending(r){return editedKeys(r).length>0;}
 function saveRowEdit(r){editedKeys(r).forEach(k=>{r[k]=txt(r.edit[k]);});delete r.edit;}
 /* Saves only when there was something to drop, a running stopwatch included: a session
@@ -3379,8 +3422,7 @@ function entryPrint(ex,e){
   return JSON.stringify([targetSets(ex,e),
     e.sets.map(r=>[ROW_KEYS.map(k=>txt(r[k])),busy(r.edit,editPending(r))]),
     busy(e.draft,draftDirty(e)),
-    circuitOf(ex)?["rounds","extra","time","result","minutes","load","note"].map(k=>txt(c[k]))
-      .concat(txt(e.rpe),txt(e.painDuring),txt(e.notes)):0]);
+    circuitOf(ex)?EDIT_KEYS.map(k=>txt(c[k])).concat(editPending(c),txt(e.reps),txt(e.notes)):0]);
 }
 function reopenExercise(ex,e){REOPENED={key:sessionKey(),ex,was:entryPrint(ex,e)};}
 function isReopened(ex){return !!(REOPENED&&ex&&REOPENED.key===sessionKey()&&REOPENED.ex.id===ex.id);}
@@ -3501,14 +3543,13 @@ function normalizeEntry(e,stored){
   if(!painOk(e.draft.painDuring))e.draft.painDuring="";
   e.sets.forEach(r=>{if(r&&r.edit&&!painOk(r.edit.painDuring))r.edit.painDuring=txt(r.painDuring);});
   if(e.circuit&&typeof e.circuit==="object"){
-    const normalized={...blankCircuit(),...e.circuit};
-    if(JSON.stringify(normalized)!==JSON.stringify(e.circuit)){e.circuit=normalized;changed=true;}
+    const had=JSON.stringify(e.circuit);
+    fillCircuit(e);
+    if(e.circuit.edit&&!painOk(e.circuit.edit.painDuring))e.circuit.edit.painDuring=txt(e.circuit.painDuring);
+    if(JSON.stringify(e.circuit)!==had)changed=true;
   }else if(e.circuit!=null){e.circuit=null;changed=true;}
   if(typeof e.summaryAuto!=="boolean"){e.summaryAuto=true;changed=true;}
-  if(changed){
-    if(e.circuit&&e.circuit.mode!=="final")syncCircuitSummary(e);
-    else if(!(e.circuit&&e.circuit.mode==="final"))applyDerivedSummary(e);
-  }
+  if(changed&&!e.circuit)applyDerivedSummary(e);
   return changed;
 }
 
@@ -3769,7 +3810,8 @@ function buildSessionIndex(){
     Object.keys(entries).forEach(id=>{
       const e=entries[id];
       const sets=(e&&Array.isArray(e.sets))?e.sets:[];
-      if(!sets.length)return;                 /* nothing was committed — nothing to show */
+      /* Nothing was committed, nothing to show; a circuit's result has no sets and is its headline. */
+      if(!sets.length&&!(e&&e.circuit&&e.done&&txt(e.reps)))return;
       logged.push({id,date,day:rec.day,week:rec.week,block:rec.block,name:txt(e.name),sets,entry:e});
     });
   }
@@ -3799,6 +3841,8 @@ function loggedById(ex){
   const name=exerciseName(ex);
   return (sessionIndex().byId.get(txt(ex.id))||[]).filter(r=>exerciseName(txt(r.name)?r:prescribedThen(r)||{})===name);
 }
+/* A circuit's result has no sets, so it says nothing to a lift of the same name. */
+function comparable(ex,r){return r.sets.length>0||!!circuitOf(ex);}
 /* The most recent committed sets for this exercise from a session STRICTLY BEFORE
    `date`. Id first, then the normalised name; null when there is genuinely nothing,
    because the logger prints nothing rather than an empty row. */
@@ -3807,7 +3851,7 @@ function lastLoggedFor(ex,date){
   const idx=sessionIndex();
   let best=null;
   /* Strictly greater, and ids are scanned first, so an id match wins a same-date tie. */
-  const consider=r=>{if(r.date<date&&(!best||r.date>best.date))best=r;};
+  const consider=r=>{if(r.date<date&&comparable(ex,r)&&(!best||r.date>best.date))best=r;};
   loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
   return best;
@@ -3819,7 +3863,7 @@ function previousFor(ex,date,at){
   if(!ex||!parseISO(date))return null;
   const c=at||STATE,idx=sessionIndex(),week=Number(c.week)-1;
   let best=null;
-  const consider=r=>{if(r.date<date&&r.block===txt(c.block)&&r.day===txt(c.day)&&
+  const consider=r=>{if(r.date<date&&comparable(ex,r)&&r.block===txt(c.block)&&r.day===txt(c.day)&&
     r.week===week&&(!best||r.date>best.date))best=r;};
   loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
@@ -3942,42 +3986,46 @@ function deleteSet(e,idx,unit,ex){
     e.draft=e.sets.length?seedDraft(e.sets[e.sets.length-1]):blankDraft();
   applyDerivedSummary(e,unit);
 }
-/* syncCircuitSummary() keeps any flat value it cannot re-derive, so what came from the
-   rounds is cleared first — or a deleted round lives on in the exported headline. */
 function deleteRound(e,idx,ex){
   shrinkPlan(ex,e);
-  const was=deriveSummary(e.sets),c=e.circuit;
-  e.sets.splice(idx,1);renumber(e);c.rounds=e.sets.length;
-  ["load","rpe","painDuring"].forEach(k=>{if(txt(e[k])===was[k])e[k]="";});
-  if(!e.sets.length){
-    if(e.reps==="1 round")e.reps="";
-    c.touched=!!(txt(e.rpe)||txt(e.painDuring));
-  }
-  syncCircuitSummary(e);
+  changeCircuit(ex,e,()=>{e.sets.splice(idx,1);renumber(e);e.circuit.rounds=e.sets.length||"";});
+  /* With no round left there is nothing for a total time or an effort to be about. */
+  if(!e.sets.length)clearCircuit(e);
+}
+/* Back to nothing logged. The note stays: it is the athlete's, not the result's. */
+function clearCircuit(e){
+  e.sets=[];e.circuit={...blankCircuit(),mode:e.circuit.mode,note:txt(e.notes)};
+  e.load=e.reps=e.rpe=e.painDuring="";e.summaryAuto=true;delete e.ask;
 }
 /* For the End exercise sheet, whose confirmation already counts the typed set. Only
    *dirty* — a draft still showing the previous set's values is not a set that happened. */
 function commitDraftIfDirty(e,unit,s){
   return draftDirty(e)?commitSet(e,unit,s):false;
 }
-function commitCircuitRound(e,s){
-  if(!draftDirty(e))return false;
-  e.sets.push({set:e.sets.length+1,load:txt(e.draft.load),
-    reps:txt(e.draft.reps)||"As prescribed",rpe:txt(e.draft.rpe),
-    painDuring:txt(e.draft.painDuring),note:txt(e.draft.note)});
-  const c=e.circuit;c.rounds=e.sets.length;c.touched=true;e.draft=blankDraft();
-  syncCircuitSummary(e);stampLastSet(s);return true;
+/* One tap is one round done as prescribed. Older builds had fields for the round in progress;
+   one typed there is logged as typed. */
+function commitCircuitRound(ex,e,s){
+  const d=draftDirty(e)?e.draft:blankDraft();
+  changeCircuit(ex,e,()=>{
+    e.sets.push({set:e.sets.length+1,load:txt(d.load),reps:txt(d.reps)||AS_PRESCRIBED,rpe:txt(d.rpe),
+      painDuring:txt(d.painDuring),note:txt(d.note)});
+    e.circuit.rounds=e.sets.length;e.draft=blankDraft();
+  },txt(d.painDuring)?["painDuring"]:[]);
+  stampLastSet(s);
 }
 /* Every typed-but-unlogged set or round on the open session, plus every unsaved edit of a
-   logged one (`row`). A done exercise has no open editor, and only Round details mode
-   keeps a circuit draft. */
+   logged one (`row`) or of a whole circuit (`whole`). A done exercise has no open editor.
+   `fresh` is a result that has never been saved; a note on its own is not one. */
 function typedDrafts(s){
   const list=[];
   dayExercises().forEach(ex=>{
     const e=s.entries[ex.id],spec=circuitOf(ex);
     if(!e)return;
     e.sets.forEach(row=>{if(editPending(row))list.push({ex,e,spec,row});});
-    if(e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode!=="details"))return;
+    if(spec&&e.circuit&&editPending(e.circuit))
+      list.push({ex,e,spec,row:e.circuit,whole:true,
+        fresh:!e.done&&circuitState(e,ex).mode==="final"&&hasResult(e.circuit.edit)});
+    if(e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode==="final"))return;
     list.push({ex,e,spec});
   });
   return list;
@@ -4007,25 +4055,34 @@ function confirmTypedDrafts(then,after){
   });
   const list=typedDrafts(s);
   if(!list.length){then();return;}
-  const n=list.length,edits=list.filter(x=>x.row).length,body=el("div");
-  list.forEach(({ex,e,spec,row})=>{
-    const names={load:"Load",reps:spec?"Result":metricOf(ex).label,rpe:"RPE",painDuring:painLbl(),note:"Note"};
+  const n=list.length,edits=list.filter(x=>x.row&&!x.fresh).length,body=el("div");
+  const said=v=>txt(v)===AS_PRESCRIBED?"–":txt(v)||"–";
+  list.forEach(({ex,e,spec,row,whole,fresh})=>{
+    const names={load:"Load",reps:spec?"Time":metricOf(ex).label,rpe:"RPE",painDuring:painLbl(),note:"Note",
+      time:"Time",rounds:"Rounds",extra:"Extra reps",result:"Result",minutes:"Minutes"};
     body.append(el("div",{className:"sheet-copy"},
-      `${ex.name} · ${spec?"round":"set"} ${row?row.set:e.sets.length+1} · `+
-      (row?editedKeys(row).map(k=>`${names[k]} ${txt(row[k])||"–"} → ${txt(row.edit[k])||"–"}`).join(", ")
+      `${ex.name} · ${whole?(fresh?"result":"whole circuit"):`${spec?"round":"set"} ${row?row.set:e.sets.length+1}`} · `+
+      (fresh?[resultAfter(ex,e),setSays({load:row.edit.load})].concat(setExtras(row.edit)).filter(Boolean).join(" · "):
+       row?editedKeys(row).map(k=>`${names[k]} ${said(row[k])} → ${said(whole&&k==="note"?editedNote(row):row.edit[k])}`).join(", ")
           :setRecap(e.draft,spec?"":metricOf(ex).unit))));
   });
   const resolve=log=>{
     const undo=undoPoint(s);
-    list.forEach(({ex,e,spec,row})=>{
+    list.forEach(({ex,e,spec,row,whole,fresh})=>{
       if(row){
         if(!log){delete row.edit;return;}
-        saveRowEdit(row);
-        if(spec)syncCircuitSummary(e);else applyDerivedSummary(e,metricOf(ex).unit);
-      }else if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
+        if(whole){saveWhole(ex,e);if(fresh)markDone(e);return;}
+        if(spec&&e.circuit)saveRound(ex,e,row);
+        else{
+          /* A lift the programme has since made a circuit: its reps are not in today's unit. */
+          const reps=spec&&!editedKeys(row).includes("reps")?e.reps:null;
+          saveRowEdit(row);applyDerivedSummary(e,spec?"":metricOf(ex).unit);
+          if(reps!=null)e.reps=reps;
+        }
+      }else if(log){if(spec)commitCircuitRound(ex,e,s);else commitSet(e,metricOf(ex).unit,s);}
       else e.draft=spec||!e.sets.length?blankDraft():seedDraft(e.sets[e.sets.length-1]);
     });
-    STATE.setEdit=null;
+    STATE.setEdit=null;WHOLE_OPEN="";
     /* Discard goes on regardless: Save a copy is the way out of a phone that is full. */
     if(!saveSession(s)&&log){undo();renderMain();toast(edits===n?"Changes not saved":"Not logged");return;}
     renderMain();then();
@@ -4038,7 +4095,7 @@ function confirmTypedDrafts(then,after){
   log.onclick=()=>{sheetClose();resolve(true);};
   row.append(discard,log);body.append(row);
   sheetOpen(edits===n?`${n} change${n>1?"s":""} typed but not saved`:
-    `${n} ${edits?"entries":"set"+(n>1?"s":"")} typed but not logged`,after,body);
+    `${n} ${edits||list.some(x=>x.fresh)?(n>1?"entries":"entry"):"set"+(n>1?"s":"")} typed but not logged`,after,body);
 }
 
 /* ---------- rendering ---------- */
@@ -4158,24 +4215,24 @@ function fmtDateShort(iso){
 }
 
 /* ---------- view mode ----------
-   "list"  — Overview: every exercise for the day, read-only, tap one to open it.
-   "focus" — Log: one exercise, with prev/next and one pip per exercise in the header.
-   Internal values kept as "list"/"focus" from the previous layout; only the on-screen
-   wording changed to Overview/Log. */
-function viewMode(){return SETTINGS.view==="focus"?"focus":"list";}
+   "list"  — the session: every exercise for the day, read-only, tap one to open it.
+   "focus" — one exercise, with prev/next and one pip per exercise in the header.
+   In memory only: showRoute() puts it back to the list whenever the date view is left. */
+let VIEW="list";
+function viewMode(){return VIEW;}
 function setView(v){
   const next=v==="focus"?"focus":"list";
   const current=viewMode();
   if(next===current)return;
   if(current==="list")OVERVIEW_SCROLL=currentScrollY();
   /* renderHeader() reads the view, so it has to run again — see its own note. */
-  setSetting("view",next);renderHeader();renderMain();
+  VIEW=next;renderHeader();renderMain();
   if(next==="list")restoreOverviewScroll();else scrollTop();
+  syncBack();
 }
 function syncView(){
   const focus=viewMode()==="focus";
-  $("#viewOverview").setAttribute("aria-pressed",String(!focus));
-  $("#viewLog").setAttribute("aria-pressed",String(focus));
+  $("#backBtn").setAttribute("aria-label",focus?"Back to the session":"Back");
   $("#footerBar").hidden=!focus;
   document.body.classList.toggle("bar-off",!focus);
   $("#pbar").hidden=focus;
@@ -4193,7 +4250,19 @@ function firstUndone(){
   const i=exs.findIndex(e=>!(s.entries[e.id]&&s.entries[e.id].done));
   return i<0?exs.length-1:i;
 }
-function resetFocus(){STATE.focus=firstUndone();STATE.setEdit=null;}
+/* An unfinished session opens at the exercise last on screen, a finished one at what is left.
+   That is only a place to open at, never the claim: an id this week does not have is ignored. */
+function resetFocus(){
+  let on=null;
+  try{on=JSON.parse(localStorage.getItem(LS.on)||"null");}catch(e){}
+  const at=on&&on.key===sessionKey()&&openState()==="resume"?dayExercises().findIndex(ex=>ex.id===on.id):-1;
+  STATE.focus=at<0?firstUndone():at;STATE.setEdit=null;
+}
+/* In its own key, because looking at an exercise must not rewrite the session. */
+function rememberExercise(s,ex){
+  if(!sessionStored()||sealed(s))return;
+  try{localStorage.setItem(LS.on,JSON.stringify({key:sessionKey(),id:ex.id}));}catch(e){}
+}
 function clampFocus(){
   const n=dayExercises().length,i=Math.floor(Number(STATE.focus));
   STATE.focus=n?Math.max(0,Math.min(Number.isFinite(i)?i:0,n-1)):0;
@@ -4246,9 +4315,13 @@ function renderMain(){
     `${orphans.length} exercise${orphans.length>1?"s":""} on this day (${orphans.map(o=>o.name).join("; ")}) cannot be shown: no week set. Ask your coach to check the programme.`));
   clampFocus();
   if(!isReopened(list?null:exs[STATE.focus]))REOPENED=null;
+  if(list||!exs.length||WHOLE_OPEN!==exs[STATE.focus].id)WHOLE_OPEN="";
   let checkinHost=null;
   if(!list){
-    if(exs.length)m.append(logCard(exs[STATE.focus],s,STATE.focus));
+    if(exs.length){
+      rememberExercise(s,exs[STATE.focus]);
+      m.append(logCard(exs[STATE.focus],s,STATE.focus));
+    }
   }else{
     /* The check-in is above the exercise list and below the primary action: the data is
        worth asking for, but it must never stand between the athlete and a warm-up. */
@@ -4631,8 +4704,11 @@ function openClaimPicker(){
               :`${fmtDate(STATE.date)} is ${blockFinished(STATE.date)?"after the end of this block":"a rest day on the schedule"}. ${effect}`,
     wrap);
 }
-function finishSession(){const done=sealSession();renderMain();
-  toast(done?"Session finished":"Session not finished");}
+function finishSession(){
+  const done=sealSession();
+  if(done&&viewMode()==="focus"){setView("list");scrollTop();}else renderMain();
+  toast(done?"Session finished":"Session not finished");
+}
 function confirmFinish(){
   stopHolds(getSession());
   if(typedDrafts(getSession()).length){
@@ -4692,7 +4768,8 @@ function dateHead(s){
     quiet.append(claim);
   }else if(st==="resume"){
     box.append(el("div",{className:"dh-status",attrs:{"data-tone":"part"}},sessionProgressLine(s)));
-    const go=el("button",{className:"primary"},"Resume logging");
+    const begun=dayExercises().some(ex=>entryState(s.entries[ex.id])!=="todo");
+    const go=el("button",{className:"primary"},begun?"Resume logging":"Start logging");
     go.onclick=()=>setView("focus");
     action.append(go);
     quiet.append(claim);
@@ -4847,8 +4924,41 @@ function homeToday(today){
   }
   const label=d.kind==="start"?"Start session":d.kind==="resume"?"Resume":"Review";
   const go=el("button",{className:d.kind==="review"?"ghost":"primary"},label);
-  go.onclick=()=>gotoDate(today,"home");
+  go.onclick=()=>{
+    gotoDate(today,"home");
+    /* Past midnight gotoDate() redraws Home instead, and nothing was opened. */
+    if(APP.route!=="date"||openState()!==d.kind)return;
+    if(d.kind==="start")startSession();
+    else if(d.kind==="resume")setView("focus");
+  };
   box.append(el("div",{className:"ht-action"},go));
+  return box;
+}
+/* Sessions from earlier days still open, newest first. Only a stored "open" counts: a record
+   from before sessions could be finished carries no status and is not known to be unfinished. */
+function unfinishedBefore(today){
+  const out=[];
+  sessionIndex().byDate.forEach((list,date)=>{
+    if(date<today)list.forEach(r=>{if(r.record.status==="open")out.push(r);});
+  });
+  return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+}
+/* They stay until finished or removed, both of which are at the end of the session's list.
+   Three at a time, so a backlog cannot push this week off the screen. */
+function homeUnfinished(today){
+  const list=unfinishedBefore(today);
+  if(!list.length)return null;
+  const box=el("div",{className:"homesection"},el("div",{className:"hs-label"},"Not finished"));
+  const rows=el("div",{className:"actlist"});
+  list.slice(0,3).forEach(r=>{
+    const p=recordProgress(r);
+    const b=el("button",{className:"actrow"},[
+      el("span",{className:"act-main"},[el("strong",{},fmtDateLong(r.date))," · "+dayTheme(r.day,r.date)]),
+      el("span",{className:"act-note"},(p.touched?progressWords(p):"nothing logged yet")+" · Open ›")]);
+    b.onclick=()=>openLogged(r,"home");
+    rows.append(b);
+  });
+  box.append(rows);
   return box;
 }
 /* This week, Monday to Sunday, one cell per day with the calendar's own marks — so the
@@ -4909,6 +5019,8 @@ function renderHome(){
   host.append(el("div",{className:"home-kicker"},
     (PROGRAM&&txt(PROGRAM.meta.block))||"Training Tracker"));
   host.append(homeToday(today));
+  const open=PROGRAM?homeUnfinished(today):null;
+  if(open)host.append(open);
   if(PROGRAM)host.append(weekStrip(today));
 }
 
@@ -5307,7 +5419,8 @@ function renderPlanSession(host){
   const add=(className,label,onclick)=>{const x=el("button",{className},label);x.onclick=onclick;acts.append(x);};
   const here=mine.filter(r=>!r.away).reverse();
   here.forEach(r=>{const done=r.status==="sealed";
-    add(done?"ghost":"primary",r.date!==today?"Open "+fmtDateLong(r.date):done?"Review":"Resume",()=>openLogged(r));});
+    add(done?"ghost":"primary",r.date!==today?"Open "+fmtDateLong(r.date):done?"Review":"Resume",
+      ()=>{openLogged(r);if(r.date===today&&!done&&APP.route==="date")setView("focus");});});
   if(exs.length&&(b.active||b===planBlock())&&!mine.some(r=>r.date===today)){
     add(mine.length?"quietaction":"primary",mine.length?"Do it again today":"Do this today",()=>doToday(b,week,day));
     const other=sessionsOn(today).find(r=>r.day!==day);
@@ -5340,8 +5453,8 @@ function planCard(ex,entries){
   return c;
 }
 /* A stored session on its own date. Its week is its own, so the claim moves nothing. */
-function openLogged(r){
-  gotoDate(r.date,"programme");
+function openLogged(r,from){
+  gotoDate(r.date,from||"programme");
   /* Past midnight gotoDate() redraws the plan instead, and STATE is still another date's. */
   if(APP.route==="date"&&STATE.day!==r.day)applyClaim(r.week,r.day);
 }
@@ -5368,7 +5481,7 @@ function doToday(b,week,day,again){
   applyClaim(week,day,false,b.key);
   /* Typed text that has no place in this week is asked about first, and nothing is claimed. */
   if(STATE.week!==week||STATE.day!==day||STATE.block!==b.key)return;
-  startSession();setView("focus");
+  startSession();
 }
 /* ---------- the account screen ----------
    A menu: who you are and the sync line, then one row per setting showing its current
@@ -5400,6 +5513,7 @@ function accountValues(){
     fields:FIELD_DEFS.filter(f=>SETTINGS[f.key]).length+" on",
     appearance:pal.name+" · "+mode,
     rest:SETTINGS.restCue?"Beep on":"Off",
+    reminder:reminderState().on?"On":"Off",
     plates:fmtKg(plate.barKg)+"kg bar · "+plate.plates.length+" plate"+(plate.plates.length===1?"":"s")
   };
 }
@@ -5423,6 +5537,7 @@ function renderAccountPage(){
     menuRow("Tracked fields",v.fields,()=>openAccountSub("fields")),
     menuRow("Appearance",v.appearance,()=>openAccountSub("appearance")),
     menuRow("Rest clock",v.rest,()=>openAccountSub("rest")),
+    ...(reminderState().support==="off"?[]:[menuRow("Session reminder",v.reminder,()=>openAccountSub("reminder"))]),
     menuRow("Plate calculator",v.plates,()=>openAccountSub("plates")));
   /* A Google sign-in may never have set a password, and deletion re-authenticates with one. */
   if(authed)rows.append(menuRow("Password","",()=>{if(window.TPAuthUI)TPAuthUI.open("set-password");}));
@@ -5451,6 +5566,7 @@ function renderAccountSub(host,sub){
   }
   else if(sub==="appearance")renderAppearance(body);
   else if(sub==="rest")body.append(restCueRow());
+  else if(sub==="reminder")renderReminder(body);
   else if(sub==="plates")renderPlates(body);
   host.append(body);
 }
@@ -5838,17 +5954,16 @@ function statusLine(ex,e){
   /* No tick in the text either — the badge beside it carries that, and the line is better
      spent on what was actually logged. */
   const spec=circuitOf(ex),edited=(e.sets||[]).find(editPending);
-  const unsaved=edited?` · ${spec?"round":"set"} ${edited.set} changed, not saved`:"";
+  const unsaved=!edited&&spec&&editPending(e.circuit)?" · change not saved":edited?` · ${spec?"round":"set"} ${edited.set} changed, not saved`:"";
   if(st==="done")return (summaryText(e)||"Skipped — no sets logged")+unsaved;
   if(st==="todo")return "Not started";
   if(spec){
-    const c=circuitState(e,ex),rounds=Math.max(Number(c.rounds)||0,n);
-    if(c.mode==="final")return summaryText(e)||"Result in progress";
+    if(circuitState(e,ex).mode==="final")
+      return editPending(e.circuit)?"Result typed, not logged":summaryText(e)||"Result in progress";
     const typed=draftDirty(e)?` · round ${n+1} typed, not logged`:"";
-    if(rounds)return (spec.target?`${rounds} of ${roundPlan(ex,e,spec)} rounds completed`:
-      `${rounds} round${rounds===1?"":"s"} completed`)+typed+unsaved;
-    return typed?`Round 1 typed, not logged`:!circuitHasData(e)?"Summary filled in, no rounds logged"
-      :"Round in progress — not logged yet";
+    if(n)return (spec.target?`${n} of ${roundPlan(ex,e,spec)} rounds completed`:
+      `${n} round${n===1?"":"s"} completed`)+typed+unsaved;
+    return typed?"Round 1 typed, not logged":"Summary filled in, no rounds logged";
   }
   if(!n)return draftDirty(e)?`Set 1 typed, not logged`:"Summary filled in, no sets logged";
   return `${n} of ${targetSets(ex,e)} sets logged`
@@ -5858,13 +5973,13 @@ const STATE_BADGE={done:"✓",part:"◐",todo:"○"};
 
 /* ---------- overview card (read-only) ----------
    Zero inputs — that is the whole point of it being separate from the Log card. Tap
-   anywhere on it to open the exercise in Log view. */
+   anywhere on it to open the exercise. */
 function overviewCard(ex,s,idx){
   const e=entryFor(s,ex);
   const cat=catOf(ex);
   const st=entryState(e),line=statusLine(ex,e);
   const c=el("div",{className:"card ov"+(e.done?" done":""),
-    attrs:{role:"button",tabindex:"0","aria-label":`Open ${ex.name} in Log view — ${line}`}});
+    attrs:{role:"button",tabindex:"0","aria-label":`Open ${ex.name} — ${line}`}});
   if(cat)c.style.setProperty("--cat",cat.color);
   c.append(el("span",{className:"rail"}));
   const body=el("div",{className:"grow"});
@@ -5906,9 +6021,10 @@ let JUST=null,NOTE_OPEN=null,LOAD_OPEN="";
 
 /* What is still to be asked about the set just logged: effort, then pain where this
    exercise tracks it. `e.ask` is stored so a locked phone comes back to the question, and
-   never exported. An answer given by editing the set settles it too. */
+   never exported. An answer given by editing the set settles it too. Set 0 is a whole circuit,
+   asked about once it is finished. */
 function openQuestion(ex,e){
-  const a=e.ask,row=a&&e.sets[a.n-1];
+  const a=e.ask,row=a&&(a.n?e.sets[a.n-1]:e.circuit);
   if(row&&a.key==="rpe"&&txt(row.rpe))a.key="pain";
   if(row&&(a.key==="rpe"||(painAsked(ex)&&SETTINGS.painPerExercise&&!txt(row.painDuring))))return a;
   delete e.ask;return null;
@@ -5919,13 +6035,15 @@ function questionNode(ex,e,s,onchange){
   const rpe=a.key==="rpe",planned=/RPE\s*(\d+)/i.exec(txt(ex.rpe));
   const answer=v=>{
     const undo=undoPoint(s);
-    if(v){e.sets[a.n-1][rpe?"rpe":"painDuring"]=v;applyDerivedSummary(e,metricOf(ex).unit);}
+    const k=rpe?"rpe":"painDuring";
+    if(v&&!a.n)setWhole(ex,e,k,v);
+    else if(v){e.sets[a.n-1][k]=v;applyDerivedSummary(e,metricOf(ex).unit);}
     if(rpe)a.key="pain";else delete e.ask;
     openQuestion(ex,e);
     if(!saveSession(s)){undo();toast("Answer not saved");}
     onchange("");
   };
-  const title=`${rpe?"How hard was":painLbl()+" in"} set ${a.n}?`;
+  const title=`${rpe?"How hard was":painLbl()+" in"} ${a.n?"set "+a.n:"the whole circuit"}?`;
   const skip=el("button",{className:"quietaction",attrs:{"aria-label":"Skip: "+title}},"Skip");
   skip.onclick=()=>answer("");
   const grid=el("div",{className:"askgrid"});
@@ -5953,18 +6071,24 @@ function nextExercise(s,idx){
   return dayExercises().findIndex((x,i)=>i>idx&&!(s.entries[x.id]&&s.entries[x.id].done));
 }
 
+/* The main button of a finished exercise: the next one, or the end of the session. */
+function onwardLabel(s,to){
+  return to>=0?`Next: ${dayExercises()[to].name}`:sealed(s)?"Back to the session":"Finish session";
+}
+function goOnward(s,to){if(to>=0)goFocus(to);else if(sealed(s))setView("list");else confirmFinish();}
+
 /* Adding a set or round, and taking it back. On a finished exercise with planned sets
    still unlogged, Add only opens it at the next one: raising the plan there would leave
    two empty sets for one tap. Nor does work with no round count have a plan to raise. */
 function addSetButton(ex,e,s,onchange,className){
   const spec=circuitOf(ex),b=el("button",{className},`Add a ${spec?"round":"set"}`);
   b.onclick=()=>{
-    const n=Math.max(targetSets(ex,e),loggedCount(e)),finished=e.done;
+    const n=Math.max(targetSets(ex,e),loggedCount(e)),finished=e.done&&!isReopened(ex);
     if(finished)reopenExercise(ex,e);
-    if((!spec||spec.target)&&(!finished||loggedCount(e)>=targetSets(ex,e))){setPlan(ex,e,Math.min(12,n+1));saveSession(s);}
+    if((!spec||spec.target)&&(!finished||loggedCount(e)>=targetSets(ex,e))){setPlan(ex,e,Math.min(planMax(ex),n+1));saveSession(s);}
     onchange("");
   };
-  b.hidden=Math.max(targetSets(ex,e),loggedCount(e))>=12;
+  b.hidden=!(spec&&!spec.target)&&Math.max(targetSets(ex,e),loggedCount(e))>=planMax(ex);
   return b;
 }
 /* Remove, while the last set, number `n`, is an extra one not logged yet; else null. A set
@@ -5985,14 +6109,6 @@ function removeSetButton(ex,e,s,n,onchange){
   };
   return b;
 }
-function chipStrip(chips,ex,e,s,n,onchange){
-  const b=removeSetButton(ex,e,s,n,onchange);
-  if(!b)return chips;
-  /* On a narrow screen the extra set is the one that would be scrolled out of sight. */
-  setTimeout(()=>{chips.scrollLeft=chips.scrollWidth;});
-  return el("div",{className:"setstrip"},[chips,b]);
-}
-
 function openAdjustSets(ex,e,s,onchange){
   const prescribed=prescribedSets(ex),floor=Math.max(e.sets.length+1,1);
   const wrap=el("div"),box=el("div",{className:"adjustbox"});
@@ -6013,21 +6129,24 @@ function openAdjustSets(ex,e,s,onchange){
 function confirmEndExercise(ex,e,s,idx,onchange,metric){
   const spec=circuitOf(ex);
   const before=e.sets.length+(draftDirty(e)?1:0),target=targetSets(ex,e);
-  const none=spec?!circuitHasData(e):before===0,title=none?"Skip this exercise?":spec?"End this circuit?":"End this exercise?";
-  const copy=none?"It will show as skipped.":spec?"":
-    `${before} of ${target} planned sets will be recorded. Your original prescription is not changed.`;
-  const primary=none?"Skip exercise":spec?"End circuit":`End after ${before} set${before===1?"":"s"}`;
+  const none=before===0,title=none?"Skip this exercise?":spec?"End this circuit?":"End this exercise?";
+  const word=spec?"round":"set",count=`${word}${before===1?"":"s"}`;
+  const copy=none?"It will show as skipped.":spec&&!spec.target?`${before} ${count} will be recorded.`:
+    `${before} of ${spec?roundPlan(ex,e,spec):target} planned ${word}s will be recorded. Your original prescription is not changed.`;
+  const primary=none?"Skip exercise":`End after ${before} ${count}`;
   const body=el("div");body.append(sheetActions(primary,()=>{
     const undo=undoPoint(s);
-    if(spec&&circuitState(e,ex).mode==="details")commitCircuitRound(e,s);
-    else if(!spec)commitDraftIfDirty(e,metric.unit,s);
-    markDone(e);if(spec){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}
+    if(!spec)commitDraftIfDirty(e,metric.unit,s);
+    else if(draftDirty(e))commitCircuitRound(ex,e,s);
+    /* Skipped, so its box was left empty, or cleared: that is saved too. */
+    if(spec&&none&&e.circuit&&editPending(e.circuit))saveWhole(ex,e);
+    if(spec&&!none)finishCircuit(e);else markDone(e);
     if(!saveSession(s)){undo();onchange("");
       toast(none?"Exercise not skipped":spec?"Circuit not ended":"Exercise not ended");return;}
-    if((none||spec)&&viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
+    if(none&&viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
       STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
     }else onchange("");
-    toast(none?"Exercise skipped":spec?"Circuit ended":`Exercise ended after ${e.sets.length} set${e.sets.length===1?"":"s"}`);
+    toast(none?"Exercise skipped":`${spec?"Circuit":"Exercise"} ended after ${before} ${count}`);
   },"Keep logging"));
   sheetOpen(title,copy,body);
 }
@@ -6302,20 +6421,19 @@ function agoWords(n){
   return weeks<9?weeks+" weeks ago":Math.round(n/30)+" months ago";
 }
 function lastTimeNode(ex,e){
-  const rec=previousFor(ex,STATE.date);
-  if(!rec||!rec.sets.length)return null;
+  const rec=previousFor(ex,STATE.date),round=!!circuitOf(ex);
+  if(!rec||!(round?txt(rec.entry.reps):rec.sets.length))return null;
   const n=((e&&Array.isArray(e.sets))?e.sets.length:0)+1;
   const same=rec.sets[n-1];
   const row=same||heaviestSet(rec.sets);
-  if(!row)return null;
-  const value=[txt(row.load),withUnit(txt(row.reps),metricOf(ex).unit)]
+  const value=round?txt(rec.entry.reps):[txt(row.load),withUnit(txt(row.reps),metricOf(ex).unit)]
     .filter(Boolean).join(" × ");
   if(!value)return null;
-  const label=same?`Set ${n} last time`:"Top set last time";
+  const label=round?"Last time":same?`Set ${n} last time`:"Top set last time";
   const ago=agoWords(daysBetween(rec.date,STATE.date));
   /* A button only so the whole session is one tap away — it still reads as a fact. */
   const node=el("button",{className:"lasttime",
-    attrs:{"aria-label":`${label}: ${value}, ${ago}. Show every set.`}},[
+    attrs:{"aria-label":`${label}: ${value}, ${ago}. Show ${round?"all of it":"every set"}.`}},[
     el("span",{className:"lt-label"},label),
     el("span",{className:"lt-value tnum"},value),
     el("span",{className:"lt-ago"},ago+" ›")]);
@@ -6339,7 +6457,9 @@ function openPreviousSheet(ex,rec){
     cells.forEach(v=>grid.append(el("span",{className:"pg-c tnum"},v||"–")));
     if(txt(r.note))grid.append(el("span",{className:"pg-n"},txt(r.note)));
   });
-  body.append(grid);
+  if(round&&txt(e.reps))body.append(el("div",{className:"rx"},
+    [txt(e.reps)].concat(setExtras({rpe:e.rpe,painDuring:pain&&e.painDuring})).join(" · ")));
+  if(rec.sets.length)body.append(grid);
   if(txt(e.notes))body.append(el("div",{className:"pg-notes"},txt(e.notes)));
   const close=el("button",{className:"ghost"},"Close");close.onclick=sheetClose;
   body.append(el("div",{className:"sheet-actions"},close));
@@ -6480,11 +6600,11 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       `All ${rows.length} planned sets logged`));
     /* The screen stays put after the last set; only this tap moves on. */
     const to=nextExercise(s,idx),next=el("button",{className:"primary"},
-      to>=0?`Next: ${dayExercises()[to].name}`:finished?"Back to Overview":"Finish exercise");
+      to>=0||finished?onwardLabel(s,to):"Finish exercise");
     next.onclick=()=>{
       if(!finished){const undo=undoPoint(s);markDone(e);
         if(!saveSession(s)){undo();onchange("");toast("Exercise not finished");return;}}
-      if(to>=0)goFocus(to);else if(finished)setView("list");else onchange("");
+      if(to>=0||finished)goOnward(s,to);else onchange("");
     };
     const subrow=el("div",{className:"setactions subrow"});
     if(finished)subrow.append(reopenBtn());
@@ -6669,13 +6789,16 @@ function greedyPlateBreakdown(perSide,plates){
 /* Trims float noise (40.00000000000001) without hardcoding a decimal count the plates
    themselves don't need. */
 function fmtKg(n){return String(Math.round(Number(n)*100)/100);}
-/* The load on screen: an open edit, the draft, or a circuit's own load field. With no load
-   field showing (finished, or Quick rounds) it is what the exercise was logged at. */
+/* The load on screen: an open edit, the draft, or a circuit's own load. With no load field
+   showing it is what the exercise was logged at. */
 function currentLoad(ex,e){
   const row=STATE.setEdit==null?null:e.sets[STATE.setEdit];
   if(row)return txt((row.edit||row).load);
-  const spec=circuitOf(ex),fields=!(e.done&&!isReopened(ex))&&(!spec||circuitState(e,ex).mode==="details");
-  return txt(fields?e.draft.load:e.load);
+  if(circuitOf(ex)){
+    const c=e.circuit||{};
+    return txt((c.edit||c).load)||(draftDirty(e)?txt(e.draft.load):"")||txt(e.load);
+  }
+  return txt(e.done&&!isReopened(ex)?e.load:e.draft.load);
 }
 /* Reads the load at the tap, so typing never has to repaint the button. */
 function plateButton(ex,e){
@@ -6739,9 +6862,14 @@ function openPlateSheet(ex,load){
 function buildSummaryPanel(host,ex,e,s){
   host.innerHTML="";
   const wrap=el("div",{className:"log tight"+(SETTINGS.painPerExercise?"":" nopain")});
+  /* A circuit's load, effort and pain are its whole-circuit answers, the ones its screen shows. */
+  const write=(k,v)=>{e.summaryAuto=false;
+    if(circuitOf(ex)&&k!=="reps"){setWhole(ex,e,k,v);}else e[k]=v;
+    if(BOX)BOX(k);
+    saveSession(s);};
   const mk=(k,label,type,attrs,unit)=>{
     const inp=el("input",{type,value:e[k]??"",attrs});
-    inp.oninput=()=>{e[k]=inp.value;e.summaryAuto=false;saveSession(s);};
+    inp.oninput=()=>write(k,inp.value);
     return {inp,node:field(label,inp,unit)};
   };
   const metric=metricOf(ex);
@@ -6750,21 +6878,21 @@ function buildSummaryPanel(host,ex,e,s){
      value of "3x45s" was its own small lie. */
   const reps=mk("reps",metric.label==="Result"?"Result":"Sets × "+metric.label.toLowerCase(),
     "text",{placeholder:"4×"+metric.placeholder});
-  const rpeBtn=rpeButton(e.rpe,ex.rpe,v=>{e.rpe=v;e.summaryAuto=false;saveSession(s);buildSummaryPanel(host,ex,e,s);},"Summary RPE");
+  const rpeBtn=rpeButton(e.rpe,ex.rpe,v=>{write("rpe",v);buildSummaryPanel(host,ex,e,s);},"Summary RPE");
   const rpe={inp:rpeBtn,node:field("RPE",rpeBtn)};
   wrap.append(load.node,reps.node,rpe.node);
   let pain=null;
   if(SETTINGS.painPerExercise){
     pain=mk("painDuring",painLbl(),"number",{min:0,max:10,placeholder:"0"},"/10");
-    wrap.append(pain.node,guardPain(pain.inp,v=>{e.painDuring=v;e.summaryAuto=false;saveSession(s);}));
+    wrap.append(pain.node,guardPain(pain.inp,v=>write("painDuring",v)));
   }
   host.append(wrap);
   const nt=el("textarea",{value:e.notes||"",attrs:{placeholder:"Notes…"}});
-  nt.oninput=()=>{e.notes=nt.value;saveSession(s);};
+  nt.oninput=()=>{e.notes=nt.value;if(circuitOf(ex)){setWhole(ex,e,"note",nt.value);if(BOX)BOX("note");}saveSession(s);};
   host.append(el("div",{className:"full"},[el("label",{className:"lbl"},"Notes"),nt]));
   host._refresh=()=>{
     load.inp.value=e.load??"";reps.inp.value=e.reps??"";
-    rpe.inp._setValue(e.rpe);
+    rpe.inp._setValue(e.rpe);nt.value=e.notes||"";
     if(pain){pain.inp.value=e.painDuring??"";pain.inp._check();}
   };
 }
@@ -6782,6 +6910,98 @@ function hintChips(hints){
   return wrap;
 }
 
+/* ---------- conditioning ----------
+   One screen for every circuit. Work with a round count is a row per round, tapped off one
+   at a time; AMRAP, EMOM, for-time work and ladders are one result box. `circuit.mode` says
+   which: "final" is the box, anything else the rounds, so what older builds stored in any of
+   their three modes opens as what it is. Every field here types into a working copy
+   (openRowEdit), a round's or the circuit's own, and only a tap writes it to the log. */
+const AS_PRESCRIBED="As prescribed";
+/* Whose whole-circuit fields are open, and whose result box shows load and note. In memory only. */
+let WHOLE_OPEN="",RESULT_MORE="";
+/* Repaints one field of the whole-circuit fields on screen, for Summary to call. */
+let BOX=null;
+function wholeOpen(ex,e){return WHOLE_OPEN===ex.id||editPending(e.circuit);}
+
+/* The headline a coach reads first. A round count tapped off in an older build can carry
+   extra reps and a result too. */
+function roundsSays(e){
+  const n=loggedCount(e),c=e.circuit||{},extra=txt(c.extra)?`${txt(c.extra)} reps`:"";
+  return [[n?`${n} round${n===1?"":"s"}`:"",extra].filter(Boolean).join(" + "),txt(c.time),txt(c.result)].filter(Boolean).join(" · ");
+}
+function resultSays(ex,c){
+  const kind=circuitOf(ex).kind,n=txt(c.rounds),extra=txt(c.extra),time=txt(c.time),result=txt(c.result);
+  const rounds=n?`${n} round${n==="1"?"":"s"}`:"",and=(...parts)=>parts.filter(Boolean).join(" · ");
+  if(kind==="amrap")return [rounds,extra?`${extra} reps`:""].filter(Boolean).join(" + ")||result;
+  if(kind==="emom")return and(txt(c.minutes)?`${txt(c.minutes)} min completed`:"",result);
+  if(kind==="rounds")return and(rounds,time)||result;
+  return and(time?`Time ${time}`:"",result);
+}
+/* What the athlete said about the whole circuit outranks its rounds, except pain: the worst
+   score given anywhere is the headline, so a bad round is never hidden. */
+function circuitSums(e){
+  const c=e.circuit,d=deriveSummary(c.mode==="final"?[]:e.sets);
+  return {load:txt(c.load)||d.load,rpe:txt(c.rpe)||d.rpe,
+    painDuring:pickMax([txt(c.painDuring),d.painDuring].filter(Boolean))};
+}
+function circuitSays(ex,e){
+  return {...circuitSums(e),reps:e.circuit.mode==="final"?resultSays(ex,e.circuit):roundsSays(e)};
+}
+/* Every change to a circuit goes through here. A flat field follows it while the field still
+   says what the circuit says. One that was corrected is kept until the athlete answers the
+   same thing again (`said`); a blank headline is filled once there is a new one. */
+function changeCircuit(ex,e,change,said){
+  const was=circuitSays(ex,e);
+  change();
+  const now=circuitSays(ex,e);
+  Object.keys(now).forEach(k=>{
+    if((said||[]).includes(k)||txt(e[k])===was[k]||(k==="reps"&&!txt(e.reps)&&now.reps!==was.reps))e[k]=now[k];
+  });
+}
+/* One whole-circuit value, written from outside its own fields. */
+function setWhole(ex,e,k,v){
+  const c=circuitState(e,ex);
+  if(k==="note"){e.notes=v;setCircuit(c,k,v);}
+  else changeCircuit(ex,e,()=>setCircuit(c,k,v),[k]);
+}
+/* The headline a Save of the result box will leave: what the box says, unless one was typed
+   in Summary and the result has not been changed since. */
+function resultAfter(ex,e){
+  const c=e.circuit,same=!editedKeys(c).some(k=>CIRCUIT_KEYS.includes(k));
+  return same&&txt(e.reps)||resultSays(ex,c.edit||c);
+}
+/* A typed headline with its total time changed. The old time is replaced where it stands as a
+   value of its own: a bare number only between separators, since "15 cal" is not a time. */
+function retime(head,was,now){
+  const own=v=>{
+    const s=v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+    return /^[\d.,]+$/.test(v)?new RegExp("(^|\\s*[·;(]\\s*|,\\s+)"+s+"(?=\\s*(?:$|[·;)]|,(?!\\d)))","g")
+      :new RegExp("(^|\\s*[·;,]\\s*|[^\\w:.,])"+s+"(?![\\w:]|[.,]\\d)","g");
+  };
+  if(was&&own(was).test(head))
+    return head.replace(own(was),(m,gap)=>now?gap+now:gap.includes("(")?"(":"")
+      .replace(/\s*\(\s*\)/g,"").replace(/(^|\()\s*[·;,]\s*/g,"$1").trim();
+  return now&&!own(now).test(head)?head+" · "+now:head;
+}
+/* Writes the whole-circuit fields to the log. */
+function saveWhole(ex,e){
+  const c=circuitState(e,ex),keys=editedKeys(c),time=txt(c.time),head=txt(e.reps);
+  if(c.mode==="final"){
+    const reps=resultAfter(ex,e);
+    if(keys.includes("note"))c.edit.note=e.notes=editedNote(c);
+    changeCircuit(ex,e,()=>saveRowEdit(c),keys);
+    e.reps=reps;return;
+  }
+  const typed=keys.includes("time")&&head&&head!==roundsSays(e);
+  changeCircuit(ex,e,()=>saveRowEdit(c),keys);
+  if(typed)e.reps=retime(head,time,txt(c.time))||roundsSays(e);
+}
+/* A round's `reps` is its own time, not the headline. */
+function saveRound(ex,e,row){
+  changeCircuit(ex,e,()=>saveRowEdit(row),editedKeys(row).filter(k=>k!=="reps"));
+}
+function finishCircuit(e){markDone(e);e.ask={n:0,key:"rpe"};}
+
 function circuitPlan(ex,spec){
   const box=el("div",{className:"circuitplan"});
   box.append(el("div",{className:"cp-title"},spec.kind==="rounds"?spec.label+" · each round":spec.label+" · workout"));
@@ -6791,247 +7011,222 @@ function circuitPlan(ex,spec){
   if(ex.load)box.append(el("div",{className:"circuitload"},"Equipment / load · "+ex.load));
   return box;
 }
-
-function clearCircuitLog(e,mode){
-  e.done=false;e.load="";e.reps="";e.rpe="";e.painDuring="";e.notes="";e.sets=[];
-  e.draft=blankDraft();e.summaryAuto=true;e.setTarget=null;e.circuit={...blankCircuit(),mode};
-}
-function openCircuitModeSheet(ex,e,s,onchange){
-  const c=circuitState(e,ex),wrap=el("div",{className:"modechoices"});
-  const options=[
-    ["quick","Quick rounds","One large tap records each completed round. Finish details are collected once at the end."],
-    ["details","Round details","Record a time, split, RPE or changed load for each round."],
-    ["final","Final result","Skip live round tracking and record only the completed result."]];
-  options.forEach(([mode,name,desc])=>{const b=el("button",{className:"modechoice",
-      attrs:{"aria-pressed":String(c.mode===mode)}},[el("strong",{},name),el("span",{},desc)]);
-    b.onclick=()=>{
-      if(mode===c.mode){sheetClose();return;}
-      if(!circuitHasData(e)){c.mode=mode;saveSession(s);sheetClose();onchange("");return;}
-      sheetClose();const confirm=el("div");
-      confirm.append(sheetActions("Reset and change",()=>{clearCircuitLog(e,mode);saveSession(s);onchange("");},"Keep current log"));
-      sheetOpen("Start this circuit over?","Changing mode after logging has started resets this exercise only. Nothing changes unless you confirm.",confirm);
-    };wrap.append(b);});
-  sheetOpen("Choose how to log",`Recommended here: ${circuitModeName(circuitOf(ex).defaultMode)}.`,wrap);
-}
-
-function circuitModeLine(ex,e,s,onchange){
-  const c=circuitState(e,ex),line=el("div",{className:"modeline"});
-  line.append(el("div",{},[el("div",{className:"modehint"},"Logging mode"),
-    el("strong",{},circuitModeName(c.mode))]));
-  const change=el("button",{className:"quietaction"},circuitHasData(e)?"Change / reset ›":"Change ›");
-  change.onclick=()=>openCircuitModeSheet(ex,e,s,onchange);line.append(change);return line;
-}
-
-function syncCircuitSummary(e){
-  const c=e.circuit||blankCircuit(),rows=e.sets||[],n=Math.max(Number(c.rounds)||0,rows.length);
-  if(rows.length){
-    e.load=pickMode(rows.map(r=>txt(r.load)).filter(Boolean))||txt(c.load);
-    e.rpe=pickMax(rows.map(r=>txt(r.rpe)).filter(Boolean))||txt(e.rpe);
-    e.painDuring=pickMax(rows.map(r=>txt(r.painDuring)).filter(Boolean))||txt(e.painDuring);
-  }else if(c.load)e.load=txt(c.load);
-  const count=n?`${n} round${n===1?"":"s"}`:"";
-  const extra=txt(c.extra)?` + ${txt(c.extra)} reps`:"";
-  const time=txt(c.time)?` · ${txt(c.time)}`:"";
-  const result=txt(c.result)?` · ${txt(c.result)}`:"";
-  const mins=txt(c.minutes)?`${txt(c.minutes)} min completed`:"";
-  e.reps=mins||((count||extra||time||result)?count+extra+time+result:e.reps);
-}
-
-function finishCircuit(ex,e,s,idx,onchange,message){
-  const undo=undoPoint(s);
-  markDone(e);
-  if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);
-  else syncCircuitSummary(e);
-  if(!saveSession(s)){undo();onchange("");toast("Result not saved");return false;}
-  if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
-    STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
-  }else onchange("");
-  toast(message||"Circuit complete");
-  return true;
-}
-
-function openCircuitFinish(ex,e,s,idx,onchange){
-  const c=circuitState(e,ex),spec=circuitOf(ex),wrap=el("div");
-  const grid=el("div",{className:"circuitresult"});
-  const time=el("input",{type:"text",value:c.time,attrs:{placeholder:"e.g. 12:34",
-    inputmode:"text","aria-label":"Final time or result"}});
-  time.oninput=()=>{c.time=time.value;c.touched=true;syncCircuitSummary(e);saveSession(s);};
-  grid.append(field(/for\s+time/i.test(txt(ex.sets))?"Finish time":"Time / result",time));
-  const rpe=rpeButton(e.rpe,ex.rpe,v=>{e.rpe=v;c.touched=true;saveSession(s);openCircuitFinish(ex,e,s,idx,onchange);},"Final RPE");
-  grid.append(field("Final RPE",rpe));
-  if(SETTINGS.painPerExercise){const pain=el("input",{type:"number",value:e.painDuring,
-      attrs:{min:0,max:10,placeholder:"0","aria-label":painLbl()}});
-    const why=guardPain(pain,v=>{e.painDuring=v;c.touched=true;saveSession(s);});
-    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);}
-  const note=el("input",{type:"text",value:c.note,attrs:{placeholder:"Optional finish note"}});
-  note.oninput=()=>{c.note=note.value;e.notes=txt(note.value);c.touched=true;saveSession(s);};
-  grid.append(el("div",{className:"full"},field("Note",note)));
-  /* Not saved: the sheet comes back holding what was typed in it. */
-  const finish=message=>{if(!finishCircuit(ex,e,s,idx,onchange,message))openCircuitFinish(ex,e,s,idx,onchange);};
-  const actions=sheetActions("Save & next",()=>finish(
-    `${spec.kind==="rounds"?c.rounds+" rounds":"Circuit"} logged`),"Skip details");
-  wrap.append(grid,actions);
-  /* Skip details still means finish; it is a valid quick-count path, not Cancel. */
-  const skip=actions.children[0];
-  if(skip)skip.onclick=()=>{sheetClose();finish("Circuit complete");};
-  sheetOpen("Finish circuit",`${c.rounds||e.sets.length} round${(c.rounds||e.sets.length)===1?"":"s"} completed. Add only what is useful.`,wrap);
-}
-
-/* A circuit's own composition. A strength set asks for three numerals; a circuit asks
-   "which round am I on", and rendering that as the same three-field row left two of them
-   meaningless. All five kinds × three modes keep every bit of their function — losing a
-   mode would be a downgrade dressed as a simplification. */
-function roundCounter(done,target,label){
-  const box=el("div",{className:"roundcount"});
-  box.append(el("span",{className:"rn-value tnum"},
-    target?`${done}/${target}`:String(done)));
-  box.append(el("span",{className:"rn-label"},label||"rounds"));
-  return box;
-}
 /* Rounds planned today, or 0 for work with no round count. */
 function roundPlan(ex,e,spec){return spec.target?Math.max(spec.target,targetSets(ex,e)):0;}
-function buildQuickCircuit(host,ex,e,s,idx,onchange){
-  const c=circuitState(e,ex),spec=circuitOf(ex),n=Math.max(c.rounds,e.sets.length);
-  const target=roundPlan(ex,e,spec)||Math.max(n+1,1),chips=el("div",{className:"setchips"});
-  const total=Math.max(target,n);
-  host.append(roundCounter(n,spec.target?target:0,spec.label||"rounds"));
-  for(let i=0;i<total;i++)chips.append(el("span",{className:"setchip",attrs:{"data-state":i<n?"done":i===n?"current":"todo"}},String(i+1)));
-  if(total>1)host.append(spec.target?chipStrip(chips,ex,e,s,total,onchange):chips);
-  host.append(el("div",{className:"setlabel"},spec.target&&n<target?`Round ${n+1} of ${target}`:
-    spec.target?`${n} rounds completed · ${spec.target} prescribed`:`${n} round${n===1?"":"s"} completed`));
-  const done=el("button",{className:"primary circuit-primary"},spec.target&&n<target?
-    (n===target-1?"Complete final round":`Complete round ${n+1} of ${target}`):"Complete another round");
-  done.onclick=()=>{const undo=undoPoint(s),row={set:e.sets.length+1,load:"",reps:"As prescribed",rpe:"",painDuring:"",note:""};
-    e.sets.push(row);c.rounds=e.sets.length;c.touched=true;syncCircuitSummary(e);stampLastSet(s);
-    if(!saveSession(s)){undo();onchange("");toast(`Round ${n+1} not logged`);return;}
-    if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}
-    if(spec.target&&c.rounds>=target){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
-    else{toast(`Round ${c.rounds} logged`);onchange("");}};
-  host.append(done);
-  if(spec.target&&n<target)host.append(addRound(ex,e,s,onchange));
-  if(n){const end=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},"Finish circuit now");
-    end.onclick=()=>openCircuitFinish(ex,e,s,idx,onchange);host.append(end);}
+/* A round or the whole circuit beyond what its row already says. */
+function roundExtras(r){
+  const time=txt(r.reps);
+  return [time===AS_PRESCRIBED?"":time,setSays({load:r.load})].concat(setExtras(r)).filter(Boolean);
+}
+function circuitRow(value,extra,label,onopen,state,num){
+  const row=el("button",{className:"setrow",attrs:{"data-state":state,"aria-label":label}},[
+    num?el("span",{className:"sr-n tnum"},String(num)):null,
+    el("span",{className:"sr-v tnum"},value),el("span",{className:"sr-x"},extra)]);
+  row.onclick=onopen;return row;
+}
+/* The fields of a round or of the whole circuit, over its working copy. `list` is
+   [key, label, placeholder, keyboard]; RPE, pain and note draw their own. */
+function circuitFields(ex,data,list,onchange,changed){
+  const grid=el("div",{className:"circuitresult"}),show={};
+  grid._show=k=>{if(show[k])show[k]();};
+  list.forEach(([k,label,placeholder,mode])=>{
+    if(k==="rpe"){
+      const btn=rpeButton(data.rpe,ex.rpe,v=>{data.rpe=v;changed();onchange("");});
+      show.rpe=()=>btn._setValue(data.rpe);
+      grid.append(field("RPE",btn));return;}
+    if(k==="painDuring"){
+      if(!SETTINGS.painPerExercise)return;
+      const pain=el("input",{type:"number",value:txt(data.painDuring),attrs:{min:0,max:10,placeholder:"0","aria-label":painLbl()}});
+      const why=guardPain(pain,v=>{data.painDuring=v;changed();});
+      show.painDuring=()=>{if(txt(pain.value)!==txt(data.painDuring)){pain.value=txt(data.painDuring);pain._check();}};
+      grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);return;}
+    const asDone=k==="reps"&&txt(data.reps)===AS_PRESCRIBED;
+    const inp=el("input",{type:"text",value:asDone?"":txt(data[k]),
+      attrs:{placeholder:placeholder||"optional",inputmode:mode||"text","aria-label":label}});
+    inp.oninput=()=>{data[k]=k==="reps"?txt(inp.value)||AS_PRESCRIBED:inp.value;changed();};
+    if(k!=="reps")show[k]=()=>{inp.value=txt(data[k]);};
+    const node=field(label,inp);
+    grid.append(k==="note"?el("div",{className:"full"},node):node);
+  });
+  return grid;
+}
+const LOAD_FIELD=["load","Load, if changed","as planned","decimal"];
+const ROUND_FIELDS=[["reps","Time or split","e.g. 1:42"],LOAD_FIELD,["rpe"],["painDuring"],["note","Note"]];
+const WHOLE_FIELDS=[["time","Total time","e.g. 12:34"],["rpe"],["painDuring"]];
+function resultFields(spec){
+  return spec.kind==="amrap"?[["rounds","Rounds","e.g. 4","numeric"],["extra","Extra reps","e.g. 12","numeric"]]:
+    spec.kind==="emom"?[["minutes","Minutes completed",spec.minutes?String(spec.minutes):"minutes","numeric"],["result","Result"]]:
+    spec.kind==="rounds"?[["rounds","Rounds",String(spec.target),"numeric"],["time","Finish time","e.g. 12:34"]]:
+    [["time","Finish time","e.g. 12:34"],["result","Completed work","where you stopped"]];
+}
+/* Two taps, like deleting a set. */
+function removeButton(label,onremove){
+  const b=el("button",{className:"ghost danger"},label);let armed=false;
+  b.onclick=()=>{
+    if(!armed){armed=true;b.textContent="Tap again to remove";b.classList.add("armed");
+      setTimeout(()=>{armed=false;},4000);return;}
+    onremove();
+  };
+  return b;
+}
+function cancelButton(data,s,onchange){
+  const b=el("button",{className:"ghost"},"Cancel");
+  b.onclick=()=>{cancelRowEdit(data,s);STATE.setEdit=null;WHOLE_OPEN="";onchange("");};return b;
+}
+function circuitActions(host,primary,...rest){
+  host.append(el("div",{className:"setactions mainrow stick"},primary),el("div",{className:"setactions subrow"},rest));
+}
+/* The main button of a finished circuit, and the way back into it. */
+function circuitDone(host,ex,e,s,idx,onchange,...rest){
+  const to=nextExercise(s,idx),next=el("button",{className:"primary"},onwardLabel(s,to));
+  next.onclick=()=>goOnward(s,to);circuitActions(host,next,...rest);
+}
+function reopenCircuit(ex,e,onchange){
+  const b=el("button",{className:"ghost"},"Reopen circuit");
+  b.onclick=()=>{reopenExercise(ex,e);onchange("");};return b;
+}
+function skipCircuit(ex,e,s,idx,onchange,label){
+  const b=el("button",{className:"quietaction"},label);
+  b.onclick=()=>confirmEndExercise(ex,e,s,idx,onchange,{unit:""});return b;
 }
 
-function addRound(ex,e,s,onchange){const b=addSetButton(ex,e,s,onchange,"quietaction");
-  b.style="width:100%;margin-top:8px";return b;}
-function circuitResultLabel(ex){const h=txt(ex.logHint);
-  return /split/i.test(h)?"Time / split":/time/i.test(h)?"Round time":"Round result";}
-
-function buildDetailedCircuit(host,ex,e,s,idx,onchange){
-  const c=circuitState(e,ex),spec=circuitOf(ex),rows=e.sets;
-  const edit=editIndex(rows);
-  const cur=edit==null?rows.length:edit,data=edit==null?e.draft:openRowEdit(rows[edit]);
-  const target=roundPlan(ex,e,spec)||Math.max(rows.length+1,1),chips=el("div",{className:"setchips"});
-  const total=Math.max(target,rows.length+(draftDirty(e)?1:0));
+function buildRounds(host,ex,e,s,idx,onchange){
+  const c=e.circuit,spec=circuitOf(ex),rows=e.sets,n=rows.length,plan=roundPlan(ex,e,spec);
+  const edit=WHOLE_OPEN===ex.id?null:editIndex(rows),whole=edit==null&&wholeOpen(ex,e);
+  const finished=e.done&&!isReopened(ex),typed=!finished&&draftDirty(e);
+  const reached=finished||(plan>0&&n>=plan&&!typed),total=reached?n:Math.max(plan,n+1);
+  const just=JUST&&JUST.id===ex.id?JUST.n:0;JUST=null;
+  const pick=i=>()=>{WHOLE_OPEN=i==null?ex.id:"";STATE.setEdit=i;onchange("");};
+  const list=el("div",{className:"setrows"});
+  const open=(title,data,fields)=>{
+    const tag=unsavedTag(data),grid=circuitFields(ex,data.edit,fields,onchange,()=>{tag.hidden=!editPending(data);saveSession(s);});
+    list.append(el("div",{className:"setrow",attrs:{"data-state":"current"}},[
+      el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},title),tag]),grid]));
+    if(data===c)BOX=k=>{grid._show(k);tag.hidden=!editPending(c);};
+  };
+  const remove=plan&&!reached&&edit==null&&!whole?removeSetButton(ex,e,s,total,onchange):null;
   for(let i=0;i<total;i++){
-    if(i<rows.length){const b=el("button",{className:"setchip",attrs:{"data-state":i===edit?"current":"done","aria-label":`Round ${i+1}, tap to edit`}},String(i+1));
-      b.onclick=()=>{STATE.setEdit=i;onchange("");};chips.append(b);}
-    else chips.append(el("span",{className:"setchip",attrs:{"data-state":i===rows.length?"current":"todo"}},String(i+1)));
+    if(i===edit){openRowEdit(rows[i]);open(`Round ${i+1}`,rows[i],ROUND_FIELDS);}
+    else if(i<n){
+      const more=roundExtras(rows[i]),row=circuitRow("✓ Round done",more.join(" · ")||"add details",
+        `Round ${i+1}, done${more.length?": "+more.join(", "):""}. Tap to change.`,pick(i),"done",i+1);
+      row.classList.add("rounddone");if(i+1===just)row.classList.add("just");
+      list.append(row);
+    }else{
+      const now=i===n&&edit==null&&!whole;
+      const row=el("span",{className:"setrow"+(now?" round":""),attrs:{"data-state":now?"current":"todo"}},[
+        el("span",{className:"sr-n tnum"},String(i+1)),el("span",{className:"sr-v"},`Round ${i+1}`),
+        now&&remove&&i===total-1?remove:null]);
+      list.append(!now&&remove&&i===total-1?el("div",{className:"setstrip"},[row,remove]):row);
+    }
   }
-  host.append(roundCounter(rows.length,spec.target?target:0,spec.label||"rounds"));
-  if(total>1)host.append(spec.target&&edit==null?chipStrip(chips,ex,e,s,total,onchange):chips);
-  const roundLabel=edit!=null?`Edit round ${cur+1}${spec.target?` of ${target}`:""}`:
-    spec.target&&rows.length>=target?`${rows.length} rounds completed · ${spec.target} prescribed`:
-    `Round ${cur+1}${spec.target?` of ${target}`:""}`;
-  const labelRow=el("div",{className:"setlabelrow"},el("div",{className:"setlabel"},roundLabel));
-  const unsaved=edit==null?null:unsavedTag(rows[edit]);
-  if(unsaved)labelRow.append(unsaved);
-  host.append(labelRow);
-  const grid=el("div",{className:"circuitresult"});
-  const changed=()=>{if(edit==null)e.draft.dirty=true;else unsaved.hidden=!editPending(rows[edit]);saveSession(s);};
-  const result=el("input",{type:"text",value:data.reps,attrs:{placeholder:"e.g. 1:42 or as prescribed"}});
-  result.oninput=()=>{data.reps=result.value;changed();};
-  grid.append(field(circuitResultLabel(ex),result));
-  const rpe=rpeButton(data.rpe,ex.rpe,v=>{data.rpe=v;changed();onchange("");});
-  grid.append(field("RPE",rpe));
-  const load=el("input",{type:"text",value:data.load,attrs:{placeholder:"Only if changed"}});
-  load.oninput=()=>{data.load=load.value;changed();};
-  grid.append(field("Changed load",load));
-  if(SETTINGS.painPerExercise){const pain=el("input",{type:"number",value:data.painDuring,
-      attrs:{min:0,max:10,placeholder:"0"}});const why=guardPain(pain,v=>{data.painDuring=v;changed();});
-    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);}
-  const note=el("input",{type:"text",value:data.note,attrs:{placeholder:"Optional round note"}});
-  note.oninput=()=>{data.note=note.value;changed();};grid.append(el("div",{className:"full"},field("Note",note)));
-  host.append(grid);
-  const actions=el("div",{className:"setactions mainrow"}),subrow=el("div",{className:"setactions subrow"});
-  if(edit!=null){const save=el("button",{className:"primary"},`Save round ${cur+1}`);
-    save.onclick=()=>{const undo=undoPoint(s);
-      saveRowEdit(rows[edit]);syncCircuitSummary(e);
-      if(!saveSession(s)){undo();onchange("");toast(`Change to round ${cur+1} not saved`);return;}
-      STATE.setEdit=null;onchange("");};
-    const cancel=el("button",{className:"ghost"},"Cancel");
-    cancel.onclick=()=>{cancelRowEdit(rows[edit],s);STATE.setEdit=null;onchange("");};
-    const del=el("button",{className:"ghost danger"},"Delete round");let armed=false;
-    del.onclick=()=>{if(!armed){armed=true;del.textContent="Tap again to delete";del.classList.add("armed");
-        setTimeout(()=>{armed=false;},4000);return;}
-      deleteRound(e,edit,ex);STATE.setEdit=null;saveSession(s);onchange("");};
-    actions.append(save);subrow.append(cancel,del);
-  }else{const final=!!spec.target&&rows.length===target-1;
-    const log=el("button",{className:"primary"},final?"Log final round":
-      spec.target&&rows.length>=target?"Log another round":`Log round ${rows.length+1}`);
-    log.onclick=()=>{const undo=undoPoint(s);e.draft.dirty=!draftEmpty(e.draft);
-      if(!commitCircuitRound(e,s)){/* A round tap itself confirms prescribed work. */
-        e.draft.reps="As prescribed";e.draft.dirty=true;commitCircuitRound(e,s);}
-      if(!saveSession(s)){undo();onchange("");toast(`Round ${cur+1} not logged`);return;}
-      if(final){onchange("");openCircuitFinish(ex,e,s,idx,onchange);}
-      else{toast(`Round ${rows.length} logged`);onchange("");}};
-    actions.append(log);
-  }host.append(actions,subrow);
-  if(edit==null&&spec.target&&rows.length<target)host.append(addRound(ex,e,s,onchange));
-  if(edit==null&&rows.length){const finish=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},"Finish circuit now");
-    finish.onclick=()=>openCircuitFinish(ex,e,s,idx,onchange);host.append(finish);}
+  const question=edit==null&&!whole&&finished?questionNode(ex,e,s,onchange):null;
+  /* Only the answers about the whole circuit: the count is the rounds' own. */
+  if(whole){openRowEdit(c,WHOLE_FIELDS.map(f=>f[0]));open("Whole circuit",c,WHOLE_FIELDS);}
+  else if(n){
+    list.append(circuitRow("Total time",txt(c.time)||"add",`Total time${txt(c.time)?": "+txt(c.time):""}. Tap to change.`,pick(null),"whole"));
+    const felt=setExtras({rpe:c.rpe,painDuring:c.painDuring}).join(" · ");
+    if(question)list.append(question);
+    else if(finished||felt)list.append(circuitRow("Effort",felt||"add",`Effort for the whole circuit${felt?": "+felt:""}. Tap to change.`,pick(null),"whole"));
+  }
+  if(!n&&finished)host.append(el("div",{className:"setlabel"},summaryText(e)||"Circuit skipped — no rounds logged"));
+  host.append(list);
+
+  if(edit!=null||whole){
+    const save=el("button",{className:"primary"},whole?"Save":`Save round ${edit+1}`);
+    save.onclick=()=>{
+      const undo=undoPoint(s);
+      if(whole)saveWhole(ex,e);else saveRound(ex,e,rows[edit]);
+      if(!saveSession(s)){undo();onchange("");toast(whole?"Change not saved":`Change to round ${edit+1} not saved`);return;}
+      STATE.setEdit=null;WHOLE_OPEN="";onchange("");
+    };
+    circuitActions(host,save,cancelButton(whole?c:rows[edit],s,onchange),whole?null:removeButton("Remove round",()=>{
+      const was=e.done,about=rows.length===1&&(editPending(c)||WHOLE_FIELDS.some(f=>txt(c[f[0]])));
+      if(was)reopenExercise(ex,e);
+      deleteRound(e,edit,ex);
+      /* An extra round taken off still leaves every planned one done. */
+      if(was&&e.sets.length&&e.sets.length>=roundPlan(ex,e,spec))markDone(e);
+      STATE.setEdit=null;
+      if(saveSession(s)&&about)toast("Round removed, with the circuit's time and effort");
+      onchange("");
+    }));
+    return;
+  }
+  /* Reopen brings back the planned rounds not done yet; Add a round is one more than the
+     plan. Only one of them is ever true of a finished circuit. */
+  const add=addSetButton(ex,e,s,onchange,reached?"ghost":"quietaction");
+  if(finished){circuitDone(host,ex,e,s,idx,onchange,!n||n<plan?reopenCircuit(ex,e,onchange):add);return;}
+  const main=el("button",{className:"primary"},reached?"Finish circuit":
+    [`Round ${n+1}${plan?" of "+plan:""} done`].concat(typed?roundExtras(e.draft):[]).join(" · "));
+  main.onclick=()=>{
+    const undo=undoPoint(s),last=reached||(plan>0&&n+1>=plan);
+    if(!reached){delete e.ask;commitCircuitRound(ex,e,s);}
+    if(last)finishCircuit(e);
+    if(!saveSession(s)){undo();onchange("");toast(reached?"Circuit not finished":`Round ${n+1} not logged`);return;}
+    if(!reached){JUST={id:ex.id,n:n+1};if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}}
+    toast(last?`Circuit complete · ${e.sets.length} round${e.sets.length===1?"":"s"} logged`:`Round ${n+1} logged`);
+    onchange("");
+  };
+  if(reached){circuitActions(host,main,add);return;}
+  circuitActions(host,main);
+  host.append(el("div",{className:"setsecondary"},[plan?add:null,
+    skipCircuit(ex,e,s,idx,onchange,n?`End after ${plan?`${n} of ${plan}`:`${n} round${n===1?"":"s"}`}`:"Skip exercise")]));
 }
 
-function syncFinalCircuit(ex,e){
-  const c=circuitState(e,ex),spec=circuitOf(ex),n=txt(c.rounds),extra=txt(c.extra),time=txt(c.time),result=txt(c.result);
-  if(spec.kind==="amrap")e.reps=n?`${n} round${n==="1"?"":"s"}${extra?` + ${extra} reps`:""}`:result;
-  else if(spec.kind==="emom")e.reps=txt(c.minutes)?`${txt(c.minutes)} min completed${result?` · ${result}`:""}`:result;
-  else if(spec.kind==="rounds")e.reps=n?`${n} round${n==="1"?"":"s"}${time?` · ${time}`:""}`:time||result;
-  else e.reps=time?`Time ${time}${result?` · ${result}`:""}`:result;
-  e.load=txt(c.load);e.notes=txt(c.note);
-}
-
-function buildFinalCircuit(host,ex,e,s,idx,onchange){
-  const c=circuitState(e,ex),spec=circuitOf(ex),grid=el("div",{className:"circuitresult"});
-  let end;
-  const mk=(key,label,placeholder,mode="text")=>{const input=el("input",{type:"text",value:c[key],attrs:{placeholder,inputmode:mode}});
-    input.oninput=()=>{c[key]=input.value;c.touched=true;syncFinalCircuit(ex,e);saveSession(s);
-      if(end)end.textContent="End circuit now";};grid.append(field(label,input));return input;};
-  if(spec.kind==="amrap"){mk("rounds","Rounds","e.g. 4","numeric");mk("extra","Extra reps","e.g. 12","numeric");}
-  else if(spec.kind==="emom"){mk("minutes","Minutes completed",spec.minutes?String(spec.minutes):"minutes","numeric");mk("result","Result / notes","optional");}
-  else if(spec.kind==="rounds"){mk("rounds","Rounds completed",String(spec.target),"numeric");mk("time","Time / result","e.g. 12:34");}
-  else{mk("time","Finish time","e.g. 12:34");mk("result","Completed work","as prescribed or where you stopped");}
-  const rpe=rpeButton(e.rpe,ex.rpe,v=>{e.rpe=v;c.touched=true;syncFinalCircuit(ex,e);saveSession(s);onchange("");},"Final RPE");grid.append(field("Final RPE",rpe));
-  if(SETTINGS.painPerExercise){const pain=el("input",{type:"number",value:e.painDuring,attrs:{min:0,max:10,placeholder:"0"}});
-    const why=guardPain(pain,v=>{e.painDuring=v;c.touched=true;saveSession(s);if(end)end.textContent="End circuit now";});
-    grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);}
-  mk("load","Changed load","Only if different");
-  const note=el("input",{type:"text",value:c.note,attrs:{placeholder:"Optional finish note"}});
-  note.oninput=()=>{c.note=note.value;c.touched=true;syncFinalCircuit(ex,e);saveSession(s);
-    if(end)end.textContent="End circuit now";};
-  grid.append(el("div",{className:"full"},field("Note",note)));
-  host.append(grid);const save=el("button",{className:"primary circuit-primary"},"Save result & next");
-  save.onclick=()=>{syncFinalCircuit(ex,e);if(!circuitHasData(e)&&!txt(e.rpe)&&!txt(e.painDuring)){toast("Add a result or use Skip exercise");return;}
-    finishCircuit(ex,e,s,idx,onchange,"Circuit result saved");};host.append(save);
-  end=el("button",{className:"quietaction",style:"width:100%;margin-top:8px"},circuitHasData(e)?"End circuit now":"Skip exercise");
-  end.onclick=()=>confirmEndExercise(ex,e,s,idx,onchange,{unit:""});host.append(end);
+function buildResult(host,ex,e,s,idx,onchange){
+  const c=e.circuit,spec=circuitOf(ex),finished=e.done&&!isReopened(ex);
+  if(finished&&!wholeOpen(ex,e)){
+    const says=e.reps||summaryText(e),more=[e.reps?setSays({load:c.load}):""]
+      .concat(setExtras({rpe:e.reps&&c.rpe,painDuring:e.reps&&c.painDuring,note:e.notes})).filter(Boolean).join(" · ");
+    if(!says){
+      host.append(el("div",{className:"setlabel"},"Circuit skipped — no result logged"));
+      circuitDone(host,ex,e,s,idx,onchange,reopenCircuit(ex,e,onchange));return;
+    }
+    const question=questionNode(ex,e,s,onchange);
+    host.append(el("div",{className:"setrows"},[circuitRow("✓ "+says,more||"change",
+      `Result: ${[says,more].filter(Boolean).join(", ")}. Tap to change.`,()=>{WHOLE_OPEN=ex.id;onchange("");},"done"),question]));
+    circuitDone(host,ex,e,s,idx,onchange);return;
+  }
+  const data=openRowEdit(c),all=finished||RESULT_MORE===ex.id||["load","rpe","painDuring","note"].some(k=>txt(data[k]));
+  const save=el("button",{className:"primary"}),tag=unsavedTag(c);tag.hidden=tag.hidden||!finished;
+  const filled=()=>!!resultAfter(ex,e)||hasResult(data);
+  const skip=finished?null:skipCircuit(ex,e,s,idx,onchange,"Skip exercise");
+  const paint=()=>{
+    save.textContent=["Save result",resultAfter(ex,e),setSays({load:data.load})].concat(setExtras(data)).filter(Boolean).join(" · ");
+    if(finished)tag.hidden=!editPending(c);else skip.hidden=filled();
+  };
+  const rated=k=>finished||txt(data[k]);
+  const fields=resultFields(spec).concat(rated("rpe")?[["rpe"]]:[],rated("painDuring")?[["painDuring"]]:[],
+    all?[LOAD_FIELD,["note","Note"]]:[]);
+  const grid=circuitFields(ex,data,fields,onchange,()=>{paint();saveSession(s);});
+  host.append(el("div",{className:"setrow",attrs:{"data-state":"current"}},[
+    el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},spec.label+" result"),tag]),grid]));
+  paint();BOX=k=>{grid._show(k);paint();};
+  save.onclick=()=>{
+    if(!filled()){toast(finished?"Add a result or remove it":"Add a result or use Skip exercise");return;}
+    const undo=undoPoint(s),first=!e.done;
+    saveWhole(ex,e);if(first)finishCircuit(e);else markDone(e);
+    if(!saveSession(s)){undo();onchange("");toast("Result not saved");return;}
+    WHOLE_OPEN="";toast("Result saved");onchange("");
+  };
+  if(finished){
+    circuitActions(host,save,cancelButton(c,s,onchange),removeButton("Remove result",()=>{
+      reopenExercise(ex,e);clearCircuit(e);
+      WHOLE_OPEN="";saveSession(s);onchange("");
+    }));
+    return;
+  }
+  const more=el("button",{className:"quietaction"},"+ load or note");
+  more.onclick=()=>{RESULT_MORE=ex.id;onchange("");};
+  circuitActions(host,save);
+  host.append(el("div",{className:"setsecondary"},[all?null:more,skip]));
 }
 
 function buildCircuitEditor(host,ex,e,s,idx,onchange){
-  const c=circuitState(e,ex);host.append(circuitPlan(ex,circuitOf(ex)),circuitModeLine(ex,e,s,onchange));
-  if(e.done&&!isReopened(ex)){const body=el("div",{className:"setblock"});
-    body.append(el("div",{className:"setrecap"},[el("span",{className:"rl"},"Completed"),
-      el("span",{className:"rv tnum"},summaryText(e)||"No result logged")]));
-    const actions=el("div",{className:"setactions mainrow"});
-    const edit=el("button",{className:c.mode==="final"?"primary":"ghost"},c.mode==="final"?"Edit result":"Reopen circuit");
-    edit.onclick=()=>{reopenExercise(ex,e);onchange("");};actions.append(edit);
-    if(c.mode!=="final")actions.append(addSetButton(ex,e,s,onchange,"primary"));
-    body.append(actions);host.append(body);return;}
-  const body=el("div",{className:"setblock"});host.append(body);
-  if(c.mode==="quick")buildQuickCircuit(body,ex,e,s,idx,onchange);
-  else if(c.mode==="details")buildDetailedCircuit(body,ex,e,s,idx,onchange);
-  else buildFinalCircuit(body,ex,e,s,idx,onchange);
+  const c=circuitState(e,ex),body=el("div",{className:"setblock"});
+  BOX=null;
+  host.append(circuitPlan(ex,circuitOf(ex)),body);
+  (c.mode==="final"?buildResult:buildRounds)(body,ex,e,s,idx,onchange);
 }
 
 /* ---------- log card ----------
@@ -7206,7 +7401,7 @@ function exportSession(){
    Everything wired here is markup present for the whole life of the page. Week, day and
    date are not standing widgets — they are the claim picker and the calendar, built on
    demand — so nothing below wires them. */
-$("#backBtn").onclick=backFromDate;
+$("#backBtn").onclick=leaveDate;
 $("#tabHome").onclick=openHome;
 $("#tabCalendar").onclick=openCalendarPage;
 $("#tabProgramme").onclick=openProgrammePage;
@@ -7214,6 +7409,13 @@ $("#tabClients").onclick=openClientsPage;
 $("#tabAccount").onclick=openAccountPage;
 $("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();
   else if(APP.route==="programme")backToPlan();else openAccountPage();};
+if(window.addEventListener)window.addEventListener("popstate",onPopState);
+/* The sign-in dialog belongs to another module, so its opening and closing is read after the tap. */
+if(document.addEventListener)document.addEventListener("click",syncBack);
+/* A reload starts on Home but keeps the history it had. */
+BACK.at=Number(window.history&&window.history.state&&window.history.state.depth)||0;
+/* Each screen sets its own scroll, and the browser's would land on top of it. */
+if(window.history&&"scrollRestoration" in window.history)window.history.scrollRestoration="manual";
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
 /* All three, because an installed iPhone app can resume without a visibility change. */
@@ -7222,8 +7424,6 @@ if(window.addEventListener)["pageshow","focus"].forEach(type=>window.addEventLis
 $("#ctxBtn").onclick=openClaimPicker;
 $("#sheetClose").onclick=sheetClose;
 $("#sheetBg").onclick=sheetClose;
-$("#viewOverview").onclick=()=>setView("list");
-$("#viewLog").onclick=()=>setView("focus");
 $("#prevBtn").onclick=()=>stepFocus(-1);
 $("#nextBtn").onclick=()=>stepFocus(1);
 $("#fileInp").onchange=async e=>{
@@ -7238,7 +7438,7 @@ $("#fileInp").onchange=async e=>{
   catch(err){toast("Import failed: "+err.message);}
   e.target.value="";
 };
-/* Escape closes the action sheet; arrow keys step through Log view. Both are desktop
+/* Escape closes the action sheet; arrow keys step through the exercises. Both are desktop
    conveniences — guarded, because the headless test harness has no event target.
    Suppressed while editing a set: an arrow key while STATE.setEdit is set would jump
    exercises with a chip (not an INPUT) focused mid-edit. */

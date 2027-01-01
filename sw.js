@@ -1,5 +1,5 @@
 /* Training Tracker service worker — offline app shell */
-const CACHE = "tp-tracker-v40";
+const CACHE = "tp-tracker-v41";
 const SHELL = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const SHELL = [
   "./js/session-store.js",
   "./js/settings-store.js",
   "./js/consent-store.js",
+  "./js/push-store.js",
   "./js/account-data.js",
   "./js/coach-store.js",
   "./js/profile-ui.js",
@@ -64,4 +65,27 @@ self.addEventListener("fetch", (e) => {
       return r;
     }).catch(() => caches.match("./index.html")))
   );
+});
+
+/* Notifications. The server sends only a kind, and the words live here, so what a lock screen
+   shows is fixed and can never name a workout. An unknown kind still shows something: a phone
+   withdraws the permission from an app that receives a push and shows nothing. */
+const NOTICES = {
+  "session-open": { title: "Your workout is still open",
+    body: "Tap to finish it. Already finished? Opening the app saves it." }
+};
+self.addEventListener("push", (e) => {
+  let kind = "";
+  try { kind = String(e.data.json().kind || ""); } catch (_) {}
+  const note = NOTICES[kind] || { title: "Training Tracker", body: "Tap to open the app." };
+  e.waitUntil(self.registration.showNotification(note.title,
+    { body: note.body, tag: kind || "app", icon: "./icon-192.png" }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const home = self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => c.url.startsWith(home));
+    return open ? open.focus() : self.clients.openWindow(home);
+  }));
 });

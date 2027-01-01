@@ -13,6 +13,7 @@ const values = new Map(Object.entries({
     decidedAt: "2026-08-15T00:00:00.000Z", synced: false }] }),
   "tp_sess_v1::2026-08-16::Day 1": JSON.stringify({ private: "local-only" }),
   tp_session_sync_v1: JSON.stringify({ queued: true }), tp_supabase_auth_v1: "secret-token",
+  tp_push_v1: JSON.stringify({ on: true, id: "phone-row", drop: [] }),
   tp_auth_owner_v1: JSON.stringify({ userId: "owner-marker" }),
   "tp_demo_sess_v1::2026-08-16::Day 1": JSON.stringify({ demo: true })
 }));
@@ -21,6 +22,7 @@ const storage = { get length() { return values.size; }, key(i) { return [...valu
 let rpcResult = { data: { account: { id: "user-one", email: "one@example.invalid" },
   settings: { values: { painLabel: "Achilles" }, fieldUpdatedAt: { painLabel: "2026-08-15T00:00:00.000Z" }, revision: 2 },
   healthConsents: [{ id: "synced", action: "given", consentVersion: 1 }],
+  notifications: { phones: [{ createdAt: "2026-08-15" }], reminders: [{ sessionId: "canonical", sentAt: null }] },
   programmes: [{ id: "live" }, { id: "deleted", deletedAt: "2026-01-01" }], sessions: [{ id: "canonical" }, { id: "conflict", conflictOf: "canonical" }] } };
 let reauth = { ok: true }, forgotten = 0;
 const auth = { getState: () => ({ status: "authenticated", online: true }), getSession: () => ({ user: { id: "user-one" } }),
@@ -46,6 +48,7 @@ const api = account.createAccountData({ auth, storage, now: () => "2026-08-16T00
   assert.equal(output.healthConsents[0].id, "synced", "consent decisions are portable");
   assert.equal(output.device.healthConsent.decisions[0].id, "unsent",
     "including one still queued on this device");
+  assert.equal(output.notifications.reminders[0].sessionId, "canonical", "reminders are portable");
   assert.equal(output.device.schedule.anchorMonday, "2026-08-10", "and the block anchor is included");
   assert.equal(JSON.stringify(output).includes("secret-token"), false, "tokens are excluded");
   assert.equal(JSON.stringify(output).includes("owner-marker"), false, "owner marker is excluded");
