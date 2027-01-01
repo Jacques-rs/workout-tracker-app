@@ -28,12 +28,14 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  /* The opt-in reminder for an unfinished session, and the only caller of its tables and
-     functions. It sits beside logging, never in front of it: it listens to what the session
-     store has already saved, and a failure here is never shown while the athlete trains.
+  /* This phone's two opt-in notifications, the reminder for an unfinished session and the one
+     for a programme the coach changed, and the only caller of their tables and functions. It
+     sits beside logging, never in front of it: it listens to what the session store has already
+     saved, and a failure here is never shown while the athlete trains.
 
-     The switch belongs to the phone, because permission and the address do. The phone works
-     out the send time itself, so the account never holds a time zone. */
+     The switches belong to the phone, because permission and the address do. Both share one
+     address, which leaves the account only when neither is on. The phone works out a reminder's
+     send time itself, so the account never holds a time zone. */
   const LOCAL_KEY = "tp_push_v1";
   const AFTER = 2 * 3600 * 1000;
   const LATE = 3600 * 1000;
@@ -77,26 +79,37 @@
     let tail = Promise.resolve();
     let busy = false, error = null;
     /* Held apart from storage, which deleting the account clears before this hears of it. */
-    let on = read().on;
+    let on = read().on, updates = read().updates;
+    /* Whether the account can send programme updates yet, and what it holds for each phone: a
+       new row is off, and null is an answer that never came back. */
+    let available = false;
+    const told = new Map();
     let savedEndpoint = "", scheduled = "", seenSync = "";
 
     function read() {
       let raw = null;
       try { raw = JSON.parse(storage && storage.getItem(LOCAL_KEY) || "null"); } catch (_) {}
       raw = raw && typeof raw === "object" ? raw : {};
-      return { on: raw.on === true, id: text(raw.id),
+      return { on: raw.on === true, updates: raw.updates === true, id: text(raw.id),
+        clear: raw.clear === true,
         drop: (Array.isArray(raw.drop) ? raw.drop : []).map(text).filter(Boolean) };
     }
 
-    /* `drop` lists rows that still have to leave the account. Nothing left, nothing kept. */
+    /* `drop` lists rows that still have to leave the account, and `clear` says this phone's
+       waiting reminders do. Nothing left, nothing kept. */
     function write(change) {
       const next = { ...read(), ...change };
-      on = next.on;
+      on = next.on; updates = next.updates;
+      const kept = { on, id: next.id, drop: next.drop };
+      if (updates) kept.updates = true;
+      if (next.clear) kept.clear = true;
       try {
-        if (next.on || next.drop.length) storage.setItem(LOCAL_KEY, JSON.stringify(next));
+        if (anyOn() || next.drop.length) storage.setItem(LOCAL_KEY, JSON.stringify(kept));
         else storage.removeItem(LOCAL_KEY);
       } catch (_) {}
     }
+
+    function anyOn() { return on || updates; }
 
     function authState() {
       return auth && auth.getState ? auth.getState() : { status: "unavailable" };
@@ -115,7 +128,8 @@
     }
 
     function publicState() {
-      return { support: support(), on, busy, error: error ? { ...error } : null };
+      return { support: support(), on, busy, error: error ? { ...error } : null,
+        updates: { available: available || updates, on: updates } };
     }
     function emit() {
       const snapshot = publicState();
@@ -156,7 +170,7 @@
       const id = text(await call(auth._client.rpc("save_push_subscription", {
         phone_endpoint: current.endpoint, phone_key: current.keys.p256dh, phone_secret: current.keys.auth })));
       savedEndpoint = current.endpoint;
-      if (on) write({ on: true, id });
+      if (anyOn()) write({ on, updates, id });
       else write({ drop: read().drop.concat([id]) });
     }
 
@@ -182,10 +196,47 @@
       scheduled = stamp;
     }
 
+    async function clearReminders() {
+      const record = read();
+      if (!record.clear) return;
+      if (record.id) await call(auth._client.from("session_reminders").delete().eq("subscription_id", record.id));
+      scheduled = "";
+      write({ clear: false });
+    }
+
+    async function tellUpdates(again) {
+      const id = read().id;
+      if (!available || !id || (told.has(id) ? told.get(id) : false) === updates) return;
+      const wanted = updates;
+      told.set(id, null);
+      const rows = await call(auth._client.from("push_subscriptions")
+        .update({ programme_updates: wanted }).eq("id", id).select("id"));
+      if (rows && rows.length) { told.set(id, wanted); return; }
+      if (!wanted) return;
+      /* The server removed this phone's address after a failed send. */
+      if (again) throw new Error("The phone could not be saved.");
+      savedEndpoint = "";
+      await saveAddress();
+      await tellUpdates(true);
+    }
+
+    /* Asked each time the account is reached, until it says yes: an app can be ahead of the
+       server. The answer also shows a choice this phone has changed since without a signal. */
+    async function checkUpdates() {
+      if (available || !publicKey || !signedIn()) return;
+      try {
+        const rows = await call(auth._client.from("push_subscriptions").select("id,programme_updates"));
+        (rows || []).forEach(row => told.set(text(row.id), row.programme_updates === true));
+        available = true;
+        emit();
+        await tellUpdates();
+      } catch (_) {}
+    }
+
     function switchOff() {
       const record = read();
       error = null;
-      write({ on: false, id: "", drop: record.id ? record.drop.concat([record.id]) : record.drop });
+      write({ on: false, updates: false, clear: false, id: "", drop: record.id ? record.drop.concat([record.id]) : record.drop });
       emit();
     }
 
@@ -194,26 +245,36 @@
     async function settle() {
       if (!signedIn()) return;
       try {
-        if (on && support() !== "ready") { switchOff(); await unsubscribe(); }
+        if (anyOn() && support() !== "ready") { switchOff(); await unsubscribe(); }
         await dropRows();
-        if (!on) return;
+        if (!anyOn()) return;
         await saveAddress();
-        try { await schedule(); }
-        catch (failure) {
-          /* The server removed this phone's address after a failed send. */
-          if (text(failure && failure.code) !== "23503") throw failure;
-          savedEndpoint = "";
-          await saveAddress();
-          await schedule();
-        }
-      } catch (_) {}
+      } catch (_) { return; }
+      /* Apart, so a fault in one never costs the other. */
+      try { await (on ? remind() : clearReminders()); } catch (_) {}
+      try { await tellUpdates(); } catch (_) {}
     }
 
-    function turnOn() {
+    async function remind() {
+      try { await schedule(); }
+      catch (failure) {
+        /* The server removed this phone's address after a failed send. */
+        if (text(failure && failure.code) !== "23503") throw failure;
+        savedEndpoint = "";
+        await saveAddress();
+        await schedule();
+      }
+    }
+
+    /* `which` is "updates" for programme updates; anything else is the session reminder. */
+    function turnOn(which) {
+      const forUpdates = which === "updates";
       if (busy) return Promise.resolve({ ok: false });
-      const refuse = message => { error = { message }; emit(); return Promise.resolve({ ok: false }); };
+      const refuse = message => { error = { message, which: forUpdates ? "updates" : "reminder" }; emit();
+        return Promise.resolve({ ok: false }); };
       if (support() !== "ready") { emit(); return Promise.resolve({ ok: false }); }
       if (!signedIn()) return refuse("You appear to be offline. Try again when you have a signal.");
+      if (forUpdates && !available) return refuse("Programme updates are not available yet. Try again later.");
       busy = true; error = null;
       /* Asked before anything else waits: the phone accepts it only as part of the tap. */
       const asked = device.requestPermission();
@@ -221,15 +282,17 @@
       return enqueue(async () => {
         try {
           if (await asked !== "granted") return { ok: false };
-          on = true;
+          if (forUpdates) updates = true; else on = true;
           await saveAddress();
+          write(forUpdates ? { on, updates } : { on, updates, clear: false });
+          if (forUpdates) await tellUpdates();
         } catch (failure) {
-          on = false;
-          await unsubscribe();
-          write({ on: false, id: "" });
-          error = { message: isNetworkError(failure)
+          if (forUpdates) updates = false; else on = false;
+          if (anyOn()) write({ on, updates });
+          else { switchOff(); await unsubscribe(); }
+          error = { which: forUpdates ? "updates" : "reminder", message: isNetworkError(failure)
             ? "You appear to be offline. Try again when you have a signal."
-            : "The reminder could not be turned on. Try again later." };
+            : (forUpdates ? "Programme updates" : "The reminder") + " could not be turned on. Try again later." };
           return { ok: false };
         } finally {
           busy = false;
@@ -240,24 +303,34 @@
       });
     }
 
-    /* Off on the phone at once, signal or not; the account's row follows when it can. */
-    function turnOff() {
+    /* Off on the phone at once, signal or not; the account follows when it can. */
+    function turnOff(which) {
+      const forUpdates = which === "updates";
+      if (!(forUpdates ? on : updates)) return stop();
+      error = null;
+      write(forUpdates ? { updates: false } : { on: false, clear: true });
+      emit();
+      return enqueue(async () => { await settle(); return { ok: true }; });
+    }
+
+    /* Neither is on any more, so the address goes too. */
+    function stop() {
       switchOff();
       return enqueue(async () => { await unsubscribe(); await settle(); return { ok: true }; });
     }
 
     function handleAuth(next) {
       const status = next && next.status;
-      if (status === "authenticated") { enqueue(settle); return; }
+      if (status === "authenticated") { enqueue(settle); enqueue(checkUpdates); return; }
       /* Signed out on purpose, or the account is gone. A session that only needs signing in
-         again keeps its owner, and keeps its reminder. */
-      if (status === "guest" && on && (!next.owner || next.owner.signedOut)) turnOff();
+         again keeps its owner, and keeps its notifications. */
+      if (status === "guest" && anyOn() && (!next.owner || next.owner.signedOut)) stop();
     }
 
     function handleSessions(next) {
       if (!next || next.syncing || next.lastSyncedAt === seenSync) return;
       seenSync = next.lastSyncedAt;
-      if (on) enqueue(settle);
+      if (anyOn()) enqueue(settle);
     }
 
     return {
@@ -266,7 +339,7 @@
         if (initialized) return;
         initialized = true;
         if (sessions && sessions.subscribe) { seenSync = text(sessions.getState().lastSyncedAt); sessions.subscribe(handleSessions); }
-        if (auth && auth.beforeSignOut) auth.beforeSignOut(() => on ? turnOff() : null);
+        if (auth && auth.beforeSignOut) auth.beforeSignOut(() => anyOn() ? stop() : null);
         if (auth && auth.subscribe) auth.subscribe(handleAuth);
       },
       turnOn,

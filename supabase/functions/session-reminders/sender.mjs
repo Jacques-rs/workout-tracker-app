@@ -1,10 +1,18 @@
-/* Claims what is due and sends it. The database decides what is due and marks it before this
-   sends anything, so this never retries. It answers only the scheduled job, which holds the
-   token, and it says counts and nothing else: an address is never logged or returned. */
+/* Claims what is due and sends it: session reminders, or programme updates when the job that
+   calls it says so. The two are never mixed, so neither can hold up the other. The database
+   decides what is due and marks it before this sends anything, so this never retries. It answers
+   only the scheduled jobs, which hold the token, and it says counts and nothing else: an address
+   is never logged or returned. */
 import { sendPush } from "../_shared/web-push.mjs";
 
 /* The words are in sw.js, on the phone. The push service and this function see only a kind. */
-const MESSAGE = JSON.stringify({ kind: "session-open" });
+const REMINDER = { kind: "session-open", claim: "claim_session_reminders" };
+const UPDATE = { kind: "programme-update", claim: "claim_programme_updates" };
+
+async function jobFor(request) {
+  const asked = await request.json().catch(() => null);
+  return asked && asked.kind === UPDATE.kind ? UPDATE : REMINDER;
+}
 
 async function sameToken(given, expected) {
   if (!given || !expected) return false;
@@ -25,8 +33,9 @@ export function createSender({ env, fetch, now = Date.now, log = console.log }) 
     if (!await sameToken(request.headers.get("x-push-sender-token"), env.PUSH_SENDER_TOKEN))
       return Response.json({ error: "token" }, { status: 401 });
 
+    const job = await jobFor(request);
     const api = env.SUPABASE_URL + "/rest/v1", headers = databaseHeaders(env);
-    const claim = await fetch(api + "/rpc/claim_session_reminders", { method: "POST",
+    const claim = await fetch(api + "/rpc/" + job.claim, { method: "POST",
       headers: { ...headers, "Content-Type": "application/json" }, body: "{}" });
     if (!claim.ok) {
       log("claim failed: " + claim.status);
@@ -35,7 +44,7 @@ export function createSender({ env, fetch, now = Date.now, log = console.log }) 
     const due = await claim.json();
     const results = await Promise.all(due.map(row => sendPush({
       phone: { endpoint: row.endpoint, p256dh: row.phone_key, auth: row.phone_secret },
-      message: MESSAGE, seconds: row.seconds_left, keys: env, now: now(), fetch
+      message: JSON.stringify({ kind: job.kind }), seconds: row.seconds_left, keys: env, now: now(), fetch
     }).catch(() => "failed")));
 
     const gone = due.filter((_, i) => results[i] === "gone").map(row => row.subscription_id);

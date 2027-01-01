@@ -87,7 +87,7 @@ node samples/settingsstoretest.js
 echo "==> Running health-data consent tests"
 node samples/consentstoretest.js
 
-echo "==> Running session reminder tests"
+echo "==> Running notification tests"
 node samples/pushstoretest.js
 node samples/pushsendertest.mjs
 

@@ -6042,6 +6042,110 @@ console.log("\nthe session reminder is a switch in Account, off until it is tapp
   app.showRoute("home");
 }
 
+console.log("\nprogramme updates have a switch of their own in Account");
+{
+  const P = sandbox.TPPush, page = stubFor("#pageBody"), BASE = { support: "ready", on: false, busy: false, error: null };
+  const show = (updates, sub, rest) => { P.state = { ...BASE, updates, ...rest }; app.showRoute("account", sub); return page; };
+  const row = label => page.findAll(n => n.classList.contains("mrow"))
+    .find(r => r.find(n => n.classList.contains("mrow-l")).text === label);
+  const value = label => row(label).find(n => n.classList.contains("mrow-v")).text;
+  const sw = () => page.findAll(n => n.getAttribute("role") === "switch")[0];
+  const READY = { available: true, on: false }, ON = { available: true, on: true };
+  const turn = { on: P.turnOn, off: P.turnOff };
+  P.tapped = [];
+  P.turnOn = which => { P.tapped.push("on " + which); }; P.turnOff = which => { P.tapped.push("off " + which); };
+  show(undefined);
+  is([!!row("Session reminder"), row("Programme updates")], [true, undefined], "no row while the account cannot send them");
+  show({ available: false, on: false });
+  is(row("Programme updates"), undefined, "nor when the account has said so");
+  show({ available: false, on: false }, "updates");
+  assert(!sw() && /Not available yet/.test(page.text), "and its screen says so plainly");
+  show(READY, undefined, { support: "off" });
+  is(row("Programme updates"), undefined, "nor while the app has no key");
+  show(READY);
+  is([value("Programme updates"), value("Session reminder")], ["Off", "Off"], "off by default");
+  show(ON);
+  is([value("Programme updates"), value("Session reminder")], ["On", "Off"], "on without the reminder");
+  show(READY, undefined, { on: true });
+  is([value("Programme updates"), value("Session reminder")], ["Off", "On"], "and the other way round");
+  show(READY); row("Programme updates").onclick();
+  is([app.APP.sub, P.tapped], ["updates", []], "opening its screen asks for nothing");
+  is([sw().getAttribute("aria-label"), sw().getAttribute("aria-checked")], ["Programme updates", "false"], "the switch says what it is");
+  assert(/ten minutes/.test(page.text) && /until you choose/.test(page.text) && /never says what changed/.test(page.text),
+    "the screen says when it comes and that nothing changes by itself");
+  sw().onclick(); show(ON, "updates"); sw().onclick();
+  show(ON, "reminder"); is(sw().getAttribute("aria-checked"), "false", "the reminder's switch is not the same one"); sw().onclick();
+  is(P.tapped, ["on updates", "off updates", "on reminder"], "each switch turns only its own");
+  const failed = { error: { which: "updates", message: "You appear to be offline." } };
+  show(READY, "updates", failed); assert(/appear to be offline/.test(page.text), "a failure is said on its own screen");
+  show(READY, "reminder", failed); assert(!/appear to be offline/.test(page.text), "and not on the other");
+  show(READY, "updates", { support: "home-screen" });
+  assert(!sw() && /Home Screen/.test(page.text), "an iPhone browser tab is told how to get it");
+  P.turnOn = turn.on; P.turnOff = turn.off; P.tapped = [];
+  P.state = { support: "off", on: false, busy: false, error: null };
+}
+
+console.log("\ntapping the programme notification opens the programme and changes nothing");
+{
+  const A = sandbox.TPAuth, up = () => stubFor("#sheetWrap").classList.contains("in");
+  const dump = () => JSON.stringify([...store.entries()].sort());
+  const programs = sandbox.TPPrograms, access = A.canAccessCached;
+  let refreshed = 0, activated = 0;
+  sandbox.TPPrograms = sandbox.window.TPPrograms = { getState: () => ({ status: "ready", items: [], activeId: "" }),
+    refresh(){ refreshed++; }, activate(){ activated++; }, subscribe(){ return () => {}; }, init(){} };
+  const prog = loadFixture("program.v2.sample.json");
+  app.sheetClose(); app.APP.source = "personal"; store.set("tp_program_v1", JSON.stringify(prog));
+  app.showRoute("home"); const before = dump();
+  app.openFromNotice();
+  is([app.APP.route, app.APP.sub, up(), refreshed], ["programme", null, false, 1], "from another screen it opens at once, and looks for the change");
+  is([dump() === before, activated], [true, 0], "with nothing stored or taken");
+  app.showRoute("date"); app.openFromNotice();
+  is([app.APP.route, up()], ["programme", false], "a date with nothing logged has nothing to keep");
+
+  /* Mid-workout, with a set typed and not logged. */
+  const ex = app.dayExercises()[0];
+  app.showRoute("date"); app.startSession();
+  const s = app.getSession(), e = s.entries[ex.id] = { ...app.blankEntry(), ...(s.entries[ex.id] || {}) };
+  e.draft.load = "61.5"; e.draft.dirty = true; e.draft.edited = { load: true }; app.saveSession(s); app.setView("focus");
+  const typed = () => app.getSession().entries[ex.id].draft.load;
+  const where = () => [app.APP.route, app.VIEW, app.STATE.date, app.STATE.day, app.STATE.week];
+  const at = where(), kept = dump();
+  app.openFromNotice();
+  is([where(), up()], [at, true], "mid-workout the screen stays, and it asks");
+  assert(/typed sets included/.test(stubFor("#sheetCopy").text), "saying what happens to what is typed");
+  sheetButton(/Stay here/).onclick();
+  is([where(), up(), app.APP.notice, dump() === kept, typed()], [at, false, false, true, "61.5"], "staying leaves everything as it was");
+  app.openFromNotice(); sheetButton(/See it/).onclick();
+  is([app.APP.route, up(), dump() === kept], ["programme", false, true], "going opens the programme and touches no set");
+  app.showRoute("date");
+  is([typed(), app.getSession().entries[ex.id].sets.length], ["61.5", 0], "and the typed set is there on coming back, still not logged");
+
+  /* A sheet in front is finished with first. */
+  app.sheetOpen("How hard was it?", "", null); app.openFromNotice();
+  is([stubFor("#sheetTitle").text, app.APP.notice, app.APP.route], ["How hard was it?", true, "date"], "an open sheet is not replaced");
+  stubFor("#sheetWrap").classList.remove("in"); app.followNotice();
+  is(stubFor("#sheetTitle").text, "Your coach has updated your programme", "the tap is followed once it closes");
+  sheetButton(/Stay here/).onclick();
+
+  /* Signed out, then in again. */
+  A.canAccessCached = () => false; app.forgetProgram(); app.showRoute("entry"); refreshed = 0;
+  app.openFromNotice();
+  is([app.APP.route, refreshed, app.APP.notice], ["entry", 0, true], "signed out it waits at sign-in, and asks the account for nothing");
+  A.canAccessCached = () => true; app.bootSurface();
+  is([app.APP.route, app.APP.notice, refreshed], ["programme", false, 1], "and opens the programme after signing in");
+  app.bootSurface();
+  is(app.APP.route, "home", "only once");
+
+  store.delete("tp_program_v1"); app.forgetProgram(); app.APP.notice = true; app.bootSurface();
+  is(app.APP.route, "programme", "an athlete with no programme on the phone yet still gets to the library");
+  store.set("tp_program_v1", JSON.stringify(prog)); app.PROGRAM = { ...prog, meta: { ...prog.meta, block: "The sample" } };
+  app.APP.source = "sample"; app.showRoute("account"); app.openFromNotice();
+  is([app.APP.route, app.APP.source, app.PROGRAM.meta.block], ["programme", "personal", prog.meta.block], "from the sample it opens their own");
+
+  A.canAccessCached = access; sandbox.TPPrograms = sandbox.window.TPPrograms = programs;
+  loadFixture("program.v2.sample.json"); app.showRoute("home");
+}
+
 console.log("\nProgramme: block start is a row, and editing it is one tap");
 {
   loadFixture("program.v2.sample.json");
@@ -6429,7 +6533,7 @@ console.log("\nno file-format or folder wording on screen");
   assert(!WORDS.test(stubFor("#homeBody").text), "nor the hub");
   app.renderProgrammePage();
   assert(!WORDS.test(stubFor("#pageBody").text), "nor the programme screen");
-  ["", "health", "fields", "appearance", "rest", "reminder", "plates"].forEach(sub => {
+  ["", "health", "fields", "appearance", "rest", "reminder", "updates", "plates"].forEach(sub => {
     app.showRoute("account", sub);
     assert(!WORDS.test(stubFor("#pageBody").text), `nor Account${sub ? " · " + sub : ""}`);
   });

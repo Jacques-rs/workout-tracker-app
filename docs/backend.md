@@ -77,7 +77,7 @@ logged. What it promises:
 
 ## Session reminder
 
-An opt-in notification for a workout left unfinished. What it promises:
+One of two opt-in notifications; the other is below. An opt-in notification for a workout left unfinished. What it promises:
 
 - **Off until the athlete turns it on**, on each phone, in Account → Session reminder. A phone
   reminds only about workouts logged on it.
@@ -92,8 +92,8 @@ An opt-in notification for a workout left unfinished. What it promises:
 
 | Table | Holds | Deleted |
 |---|---|---|
-| `push_subscriptions` | One row per phone with it on: the push service's address and the phone's keys | When it is switched off, on sign-out, when the push service says the address is dead, 60 days after the app last opened on that phone, and with the account |
-| `session_reminders` | One row per session: the two times and `sent_at`. No time zone: the phone works the times out | Unsent, a day after its time. Sent, with the session's row |
+| `push_subscriptions` | One row per phone with either notification on: the push service's address, the phone's keys, and whether it wants programme updates | When both are switched off, on sign-out, when the push service says the address is dead, 60 days after the app last opened on that phone, and with the account |
+| `session_reminders` | One row per session: the two times and `sent_at`. No time zone: the phone works the times out | Unsent, a day after its time or when the phone's reminder is switched off. Sent, with the session's row |
 
 **How it runs.** The `session-reminders` Cron job calls `private.run_session_reminders()` every five
 minutes, which calls the `session-reminders` Edge Function through `pg_net` only when something is
@@ -105,6 +105,36 @@ input, and logs counts only.
 signal may still be reminded about until the app is next opened, which the wording allows for. One
 due in the last minutes before 21:00 can miss the final check and is then not sent. Signing out with
 no signal leaves the address on the account until the next sign-in, a failed send, or the 60 days.
+Switching the reminder off with no signal while programme updates stay on keeps the address, so one
+already waiting can still come if the app is not opened again online first.
+
+## Programme updates
+
+An opt-in notification for a programme the athlete's coach published or revised. What it promises:
+
+- **Its own switch, off until the athlete turns it on**, on each phone, in Account → Programme
+  updates. It and the session reminder share the phone's address and nothing else.
+- **Only the athlete whose programme it is.** A trigger on `programs` notes a change written by
+  somebody signed in who is not the owner, which only the `coach_*` functions allow, and only when
+  one of the athlete's phones asked. An athlete's own import tells nobody.
+- **It never costs the coach their save.** The trigger only adds a row, so it has nothing to wait
+  for, and it swallows every failure. Sending happens later, in its own job.
+- **A run of changes is one notification**, sent once nothing has changed for ten minutes, which the
+  five-minute job makes ten to fifteen. Not sent for a programme since removed, or a day late.
+  `claim_programme_updates()` deletes the notices before anything is sent, so it is never sent twice
+  and a failed send is not retried: the app shows the update either way.
+- **It can come at any hour**, because the account holds no time zone. Between 21:00 and 07:00 by
+  the phone's own clock, `sw.js` asks for no sound; iOS before 16.6 ignores that.
+- **It says only that something changed**, and nothing on the phone changes: taking the update stays
+  the athlete's tap.
+
+Waiting changes sit in `private.programme_notices`, out of every account's reach, for a day at most.
+The `programme-updates` Cron job calls the same Edge Function as the reminder's, with a body saying
+which to claim, so a fault in one leaves the other alone.
+
+**The migration is what switches it on.** The app asks the account for `programme_updates` and shows
+the switch only when the column is there, so the sender has to be deployed before the migration is
+applied. An app or a server on its own shows nothing and breaks nothing.
 
 Add a table only when a demonstrated requirement cannot be expressed cleanly here, and do not
 prematurely normalize every exercise and set. Analytics can use Postgres JSON queries or derived
