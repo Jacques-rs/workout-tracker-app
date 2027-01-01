@@ -325,10 +325,14 @@
 
     /* One that cannot be saved stays on the phone and is tried again at the next refresh. */
     async function saveAdded() {
+      const who = owner();
       let error = null;
       for (const row of unsaved()) {
-        try { addRow(await insertRemote(row.id, row.payload)); }
-        catch (failure) { error = failure; }
+        try {
+          const saved = await insertRemote(row.id, row.payload);
+          if (owner() === who) addRow(saved);
+        } catch (failure) { error = failure; }
+        if (owner() !== who) return error;
       }
       writeLibrary();
       return error;
@@ -349,6 +353,8 @@
       }
       rows = [];
       listed = false;
+      /* No account on this phone: what is in memory must not outlive what was cleared from it. */
+      if (storage && !(next && next.owner)) { lastRead = null; active = safeActive(storage); }
       emit({ status: status === "loading" ? "loading" : "idle", error: null });
     }
 

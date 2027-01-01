@@ -11,7 +11,8 @@ const values = new Map(Object.entries({
   tp_schedule_v1: JSON.stringify({ programKey: "k", anchorMonday: "2026-08-10" }),
   tp_programme_records_v1: JSON.stringify({ sorted: true, records: { k: { startDate: "2026-08-10" } } }),
   tp_outline_v1: JSON.stringify([{ programId: "live", date: "2026-08-10", week: 1 }]),
-  tp_programme_undo_v1: JSON.stringify({ key: "k" }), tp_library_v1: JSON.stringify([{ id: "live" }]),
+  tp_programme_undo_v1: JSON.stringify({ key: "k" }), tp_library_v1: JSON.stringify([{ id: "live", payload: {} },
+    { id: "unsent", title: "Next", pending: true, payload: { meta: { block: "Next" } } }]),
   tp_health_consent_v1: JSON.stringify({ decisions: [{ id: "unsent", action: "given", version: 1,
     decidedAt: "2026-08-15T00:00:00.000Z", synced: false }] }),
   "tp_sess_v1::2026-08-16::Day 1": JSON.stringify({ private: "local-only" }),
@@ -56,6 +57,8 @@ const api = account.createAccountData({ auth, storage, now: () => "2026-08-16T00
   assert.equal(output.device.schedule.anchorMonday, "2026-08-10", "and the block anchor is included");
   assert.equal(output.programmeRecords[0].startDate, "2026-08-10", "programme dates are portable");
   assert.equal(output.device.programmeRecords.records.k.startDate, "2026-08-10", "including this device's copy");
+  assert.deepEqual(output.device.pendingProgrammes, [{ id: "unsent", title: "Next", payload: { meta: { block: "Next" } } }],
+    "a programme not in the account yet is included, and one that is there is not repeated");
   assert.equal(JSON.stringify(output).includes("secret-token"), false, "tokens are excluded");
   assert.equal(JSON.stringify(output).includes("owner-marker"), false, "owner marker is excluded");
   assert.equal(JSON.stringify(output).includes('"demo"'), false, "demo namespace is excluded");

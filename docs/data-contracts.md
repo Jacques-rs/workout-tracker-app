@@ -602,7 +602,8 @@ every `healthConsents` decision (`id`, `action`, `consentVersion`, `decidedAt`, 
 `programmeRecords` (`programmeId`, `startDate`, `endDate`, `stopReason` and their stamps; empty from a
 server without them), cloud `programmes` (including 30-day tombstones), cloud `sessions` (canonical and conflicts), and `device`
 state for the current installation (`activeProgram`, position, settings, `healthConsent` and
-`programmeRecords` as this device holds them, local sessions and dirty sync queue). It must not
+`programmeRecords` as this device holds them, `pendingProgrammes` not yet in the account as `id`, `title`
+and `payload`, local sessions and dirty sync queue). It must not
 contain Supabase sessions/tokens, the installation owner marker, credentials, a phone's notification
 address or keys, or any `tp_demo_*`
 data. Sanitized examples belong in `samples/`; real exports must never be committed.

@@ -248,6 +248,23 @@ function fakeAuth(client) {
     assert.deepEqual(s.library().map(r => r.id), ["mine"], "and the next person gets their own");
   }
 
+  {
+    console.log("\nan account deleted while an added programme is being saved");
+    const box = memoryStorage(), cloud = fakeClient([]), who = fakeAuth(cloud);
+    let owner = { userId: "user-one" }, ids = 0; const state = who.getState, set = who.setStatus;
+    who.getState = () => ({ ...state(), owner }); who.canAccessCached = () => !!owner;
+    const s = createProgramStore({ auth: { ...who, subscribe: l => who.subscribe(v => l({ ...v, owner })) }, storage: box, randomUUID: () => "p" + ++ids });
+    s.init({ getCachedProgram: () => null });
+    who.setStatus("offline-owner"); await s.addProgram(programme("One")); await s.addProgram(programme("Two"));
+    assert.equal(s.library().length, 2);
+    who.setStatus("authenticated"); const late = s.refresh();
+    box.removeItem(LIBRARY_KEY); owner = null; set("guest"); await late;
+    assert.equal(box.getItem(LIBRARY_KEY), null, "nothing is put back on the phone");
+    assert.ok(cloud.rows.length < 2, "and the rest are not sent");
+    cloud.rows.length = 0; owner = { userId: "user-two" }; set("authenticated"); await s.refresh();
+    assert.deepEqual([s.library(), cloud.rows], [[], []], "nor saved to the next person's account");
+  }
+
   console.log("\nall passed\n");
 })().catch(error => {
   console.error(error);
