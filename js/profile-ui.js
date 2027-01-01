@@ -47,8 +47,10 @@
     let unsubscribe = null;
     const $ = selector => document && document.querySelector(selector);
 
-    function button(label, className, onClick) {
-      const item = node(document, "button", { className: className || "ghost", textContent: label });
+    // `of` is what it acts on, for a name that makes sense away from the row it sits in.
+    function button(label, className, onClick, of) {
+      const item = node(document, "button", { className: className || "ghost", textContent: label,
+        attrs: of ? { "aria-label": `${label}: ${of}` } : {} });
       item.onclick = onClick;
       return item;
     }
@@ -213,11 +215,12 @@
         const progress = item.totalExercises
           ? `${item.completedExercises}/${item.totalExercises} exercises`
           : "Workout saved";
+        const day = options.dayLabel ? options.dayLabel(item.day, item.date) : item.day;
         const details = node(document, "details", { className: "profile-history-item" });
         details.append(node(document, "summary", {}, [
           node(document, "span", { className: "profile-history-date", textContent: item.date }),
           node(document, "span", { className: "profile-history-day",
-            textContent: options.dayLabel ? options.dayLabel(item.day, item.date) : item.day }),
+            textContent: day }),
           node(document, "span", { className: `profile-history-state ${item.syncState}`,
             textContent: `${stateLabel} · ${progress}` })
         ]));
@@ -226,10 +229,10 @@
         if (payload) details.append(actionRow([
           button("Save a copy", "ghost", run(async () => {
             if (options.onDownloadHistory) await options.onDownloadHistory(payload);
-          })),
+          }), `${day}, ${item.date}`),
           button("Copy", "ghost", run(async () => {
             if (options.onCopyHistory) await options.onCopyHistory(payload);
-          }))
+          }), `${day}, ${item.date}`)
         ]));
         children.push(details);
       });
@@ -365,12 +368,12 @@
         const itemActions = [
           button("Use on this device", "ghost", run(async () => {
             if (options.onActivateProgram) await options.onActivateProgram(item.id);
-          }))
+          }), item.title)
         ];
         if (state.status === "authenticated") itemActions.push(
           button("Remove", "quietaction", run(async () => {
             if (options.onRemoveProgram) await options.onRemoveProgram(item);
-          }))
+          }), item.title)
         );
         libraryChildren.push(node(document, "div", { className: "profile-programme" }, [
           node(document, "div", { className: "profile-programme-title", textContent: item.title }),
