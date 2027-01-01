@@ -84,7 +84,7 @@ revises the weeks ahead. Steps 1, 2 and 4 live under `athlete/` — see `athlete
 versioned JSON contracts are the whole interface — `program.json` in, `session-<date>-<day>.json`
 out — and `coach_sync.py` carries them through the account. **A coach reaches an athlete only
 through the link-checked `coach_*` functions, never a policy on the athlete's tables, and never
-activates or replaces a programme on a phone:** the athlete taps Activate or Update device.
+activates or replaces a programme on a phone:** the athlete taps Start or Use the update.
 
 **Implication for design decisions:** the app's job is to make *capturing decision-relevant data*
 fast and reliable under gym conditions. Every field exists because a coach needs it downstream.

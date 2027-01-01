@@ -302,7 +302,7 @@ convention on the coaching side (owned by the `review-workout-log` skill, not by
   and **why**, and the revision's own `meta.changeNote` and `meta.reviewedThrough` carry the
   athlete-facing summary and the last session reviewed.
 - `coach_sync.py revise` publishes it onto the athlete's existing library row, and the app
-  offers **Update device**; it never swaps the prescription without that tap. Without the
+  offers **Use the update**; it never swaps the prescription without that tap. Without the
   account, the athlete re-imports by hand. Until either happens the app is showing a superseded
   prescription and is not wrong to.
 
@@ -598,10 +598,12 @@ not here. This document owns the shape of the file; the skill owns the procedure
 This is deliberately not a coaching contract and cannot be imported or restored. It is an
 owner-access export with `schema`, `exportedAt`, an `account` identity, the account `settings`,
 every `healthConsents` decision (`id`, `action`, `consentVersion`, `decidedAt`, `recordedAt`), `notifications`
-(`phones`, each with `programmeUpdates`, and `reminders`; null from a server without them), cloud
-`programmes` (including 30-day tombstones), cloud `sessions` (canonical and conflicts), and `device`
-state for the current installation (`activeProgram`, position, settings, `healthConsent` as this
-device holds it, local sessions and dirty sync queue). It must not
+(`phones`, each with `programmeUpdates`, and `reminders`; null from a server without them),
+`programmeRecords` (`programmeId`, `startDate`, `endDate`, `stopReason` and their stamps; empty from a
+server without them), cloud `programmes` (including 30-day tombstones), cloud `sessions` (canonical and conflicts), and `device`
+state for the current installation (`activeProgram`, position, settings, `healthConsent` and
+`programmeRecords` as this device holds them, `pendingProgrammes` not yet in the account as `id`, `title`
+and `payload`, local sessions and dirty sync queue). It must not
 contain Supabase sessions/tokens, the installation owner marker, credentials, a phone's notification
 address or keys, or any `tp_demo_*`
 data. Sanitized examples belong in `samples/`; real exports must never be committed.

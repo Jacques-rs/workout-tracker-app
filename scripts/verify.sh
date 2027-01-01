@@ -72,11 +72,17 @@ node samples/authtest.js
 echo "==> Running account/profile UI tests"
 node samples/profiletest.js
 
+echo "==> Running Now, Next and Past screen tests"
+node samples/programmeuitest.js
+
 echo "==> Running account portability tests"
 node samples/accountdatatest.js
 
 echo "==> Running programme library tests"
 node samples/programstoretest.js
+
+echo "==> Running programme record tests"
+node samples/programmerecordstest.js
 
 echo "==> Running session synchronization tests"
 node samples/sessionstoretest.js

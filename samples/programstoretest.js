@@ -2,7 +2,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { createProgramStore, sessionMatches, ACTIVE_KEY } = require("../js/program-store.js");
+const { createProgramStore, sessionMatches, ACTIVE_KEY, LIBRARY_KEY } = require("../js/program-store.js");
 
 function memoryStorage() {
   const values = new Map();
@@ -28,6 +28,7 @@ function remoteRow(id, payload, revision = 1) {
     program_version: payload.meta.version,
     payload,
     revision,
+    created_at: "2026-08-15T00:00:00.000Z",
     updated_at: `2026-08-15T00:00:0${revision}.000Z`,
     deleted_at: null
   };
@@ -156,6 +157,31 @@ function fakeAuth(client) {
   assert.equal(store.getState().pending, false);
   assert.equal(store.getState().activeId, offlineId);
 
+  console.log("\nthe library is still readable with no signal");
+  assert.deepEqual(store.library().map(row => row.id).sort(), [firstId, importedId, offlineId].sort());
+  assert.equal(store.library().find(row => row.id === firstId).createdAt, "2026-08-15T00:00:00.000Z");
+  const reopened = createProgramStore({ auth, storage });
+  assert.equal(reopened.isListed(), false, "a restart has not read the account yet");
+  assert.deepEqual(reopened.library().map(row => row.payload.meta.block).sort(), ["Existing cloud block", "Imported block"],
+    "but has every programme except the active one, which the phone holds already");
+  assert.deepEqual(reopened.getState().items, [], "and what the library screen lists is unchanged");
+  auth.canAccessCached = () => false;
+  assert.deepEqual(reopened.library(), [], "nothing is shown while the account is hidden");
+  delete auth.canAccessCached;
+  let used = null;
+  reopened.init({ getCachedProgram: () => cached, onActivate(program) { used = program; }, onClearActive() {} });
+  auth.setStatus("offline-owner");
+  assert.equal(reopened.activate(firstId).ok, true, "one kept on the phone can be used with no signal");
+  assert.equal(used.meta.block, "Existing cloud block");
+  assert.match((await reopened.remove(firstId)).error.message, /Go online/, "but removing it waits for one, and says so");
+  store.activate(offlineId); auth.setStatus("authenticated"); await store.refresh();
+  const big = programme("Too big to keep"); big.notes = "x".repeat(700000);
+  client.rows.push(remoteRow("10000000-0000-4000-8000-000000000009", big));
+  await store.refresh();
+  assert.ok(storage.getItem(LIBRARY_KEY).length < 600100, "what is kept is bounded, so it cannot crowd out logged sets");
+  assert.equal(store.library().length, 4, "while the account's own list is whole");
+  client.rows.pop(); await store.refresh();
+
   console.log("\nremove is a revision-checked soft delete");
   const removed = await store.remove(offlineId);
   assert.equal(removed.ok, true);
@@ -173,6 +199,71 @@ function fakeAuth(client) {
   assert.equal(sessionMatches(matchable, { block: "Matching block", athlete: "Test Athlete",
     week: 1, day: "Day 1", entries: { another: {} } }), false,
   "an exercise-id mismatch blocks unsafe history backfill");
+
+  console.log("\nadding one without using it, and putting one away");
+  {
+    const made = ["n1", "n2", "n3"], box = memoryStorage(), cloud = fakeClient([remoteRow("r1", programme("In use"))]), who = fakeAuth(cloud);
+    let held = programme("In use"), refuse = false;
+    box.setItem(ACTIVE_KEY, JSON.stringify({ id: "r1", revision: 1, pending: false }));
+    const open = () => { const s = createProgramStore({ auth: who, storage: box, randomUUID: () => made.shift() });
+      s.init({ getCachedProgram: () => held, onClearActive() { held = null; },
+        onActivate(p) { if (refuse) throw new Error("QuotaExceededError"); held = p; } }); return s; };
+    cloud.setOffline(true); who.setStatus("offline-owner");
+    let s = open();
+    assert.deepEqual(await s.addProgram(programme("Next")), { ok: true, pending: true, id: "n1" });
+    assert.equal(held.meta.block, "In use", "the programme in use is left alone");
+    s = open();
+    assert.deepEqual([s.library().map(r => r.id), s.getState().pending], [["n1"], true], "one added offline survives a restart, and is known to be unsaved");
+    assert.equal(s.activate("n1").ok, true, "and can be started before it is saved");
+    assert.deepEqual([s.getActiveIdentity().pending, s.library().map(r => r.id)], [true, ["r1"]], "the one it replaces goes to the library, with no signal");
+    assert.equal(s.activate("r1", { payload: held = programme("In use"), revision: 1, pending: false }).ok, true);
+    assert.deepEqual(s.library().map(r => r.id), ["n1"], "and back again, still unsaved and not lost");
+    cloud.setOffline(false); who.setStatus("authenticated"); await s.refresh();
+    assert.deepEqual([cloud.rows.map(r => r.id), s.getState().pending], [["r1", "n1"], false], "the account gets it once, under the same id");
+    await s.refresh(); assert.equal(cloud.rows.length, 2);
+    assert.equal((await s.addProgram(programme("Third"))).pending, false, "online it is saved at once");
+    refuse = true;
+    assert.equal(s.activate("n1").ok, false, "one that does not fit is refused");
+    assert.equal(s.getActiveIdentity().id, "r1", "and the one in use stays marked"); refuse = false;
+    const mine = programme("In use", 1); s.activate("r1", { payload: mine, revision: 0, pending: false });
+    assert.equal(s.getState().items.find(i => i.id === "r1").current, false, "an older copy put back still has its update waiting");
+    s.release();
+    assert.deepEqual([s.getActiveIdentity(), s.library().length, cloud.rows.some(r => r.deleted_at)], [null, 3, false], "putting one away deletes nothing");
+    cloud.setOffline(true); who.setStatus("offline-owner"); s = open();
+    await s.addProgram(programme("Mistake"));
+    assert.equal((await s.remove("n3")).ok, true, "one never saved can be removed with no signal");
+  }
+
+  {
+    console.log("\nan account deleted while its library is being read");
+    const box = memoryStorage(), cloud = fakeClient([remoteRow("theirs", programme("Theirs"))]), who = fakeAuth(cloud);
+    let owner = "user-one"; const state = who.getState;
+    who.getState = () => ({ ...state(), owner: owner && { userId: owner } }); who.canAccessCached = () => !!owner;
+    const s = createProgramStore({ auth: who, storage: box }); s.init({ getCachedProgram: () => null });
+    who.setStatus("authenticated"); await s.refresh(); assert.equal(s.library().length, 1);
+    const late = s.refresh(); box.removeItem(LIBRARY_KEY); owner = ""; who.setStatus("guest"); await late;
+    assert.deepEqual([box.getItem(LIBRARY_KEY), s.library()], [null, []], "the late answer is not kept");
+    owner = "user-one"; who.setStatus("authenticated"); await s.refresh();
+    const swap = s.refresh(); box.removeItem(LIBRARY_KEY); cloud.rows.length = 0; cloud.rows.push(remoteRow("mine", programme("Mine"))); owner = "user-two"; await swap;
+    assert.deepEqual(s.library().map(r => r.id), ["mine"], "and the next person gets their own");
+  }
+
+  {
+    console.log("\nan account deleted while an added programme is being saved");
+    const box = memoryStorage(), cloud = fakeClient([]), who = fakeAuth(cloud);
+    let owner = { userId: "user-one" }, ids = 0; const state = who.getState, set = who.setStatus;
+    who.getState = () => ({ ...state(), owner }); who.canAccessCached = () => !!owner;
+    const s = createProgramStore({ auth: { ...who, subscribe: l => who.subscribe(v => l({ ...v, owner })) }, storage: box, randomUUID: () => "p" + ++ids });
+    s.init({ getCachedProgram: () => null });
+    who.setStatus("offline-owner"); await s.addProgram(programme("One")); await s.addProgram(programme("Two"));
+    assert.equal(s.library().length, 2);
+    who.setStatus("authenticated"); const late = s.refresh();
+    box.removeItem(LIBRARY_KEY); owner = null; set("guest"); await late;
+    assert.equal(box.getItem(LIBRARY_KEY), null, "nothing is put back on the phone");
+    assert.ok(cloud.rows.length < 2, "and the rest are not sent");
+    cloud.rows.length = 0; owner = { userId: "user-two" }; set("authenticated"); await s.refresh();
+    assert.deepEqual([s.library(), cloud.rows], [[], []], "nor saved to the next person's account");
+  }
 
   console.log("\nall passed\n");
 })().catch(error => {

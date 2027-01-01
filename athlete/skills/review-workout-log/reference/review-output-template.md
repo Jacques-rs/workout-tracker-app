@@ -27,7 +27,7 @@ If `programVersion` is behind the current `meta.version` (or, on an older log, t
 values disagree), say it **here**, before anything else:
 
 > ⚠️ This log is stamped v2; the programme is on v3. You trained off the older week — tap
-> Update device before the next session. The deviations below are read against what your app
+> “Use the update” before the next session. The deviations below are read against what your app
 > actually showed you, not against v3.
 
 ## 2. Against the prescription
@@ -94,7 +94,7 @@ card. Say that.
 Explicit, and explicit that nothing has been written.
 
 > Nothing's been changed yet. Say the word and I'll revise W5, snapshot the current version as
-> v2, log the reason in the changelog, and publish it — then you tap Update device in the app.
+> v2, log the reason in the changelog, and publish it — then you tap “Use the update” in the app.
 
 ---
 
@@ -106,7 +106,7 @@ Confirm in four lines or fewer:
 > front squat; knee 4→6/10 over three weeks". Snapshot of v2 in `revisions/program-v2.json`,
 > reason logged in `CHANGELOG.md`. Workbook rebuilt.
 >
-> **Tap Update device in the app** — it will keep showing the old W5 until you do.
+> **Tap “Use the update” in the app** — it will keep showing the old W5 until you do.
 
-The Update device instruction is the last line. Every time. If the publish could not run, the
+The “Use the update” instruction is the last line. Every time. If the publish could not run, the
 last line tells the athlete to re-import `program.json` instead.

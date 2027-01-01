@@ -17,7 +17,11 @@
   "use strict";
 
   const ACTIVE_KEY = "tp_active_program_v1";
-  const COLUMNS = "id,title,schema_version,program_version,payload,revision,updated_at";
+  /* The library as last read, so a programme that is not on the phone yet can still be shown with
+     no signal. Newest first and bounded, because logged sessions share this storage. */
+  const LIBRARY_KEY = "tp_library_v1";
+  const LIBRARY_MAX = 600000;
+  const COLUMNS = "id,title,schema_version,program_version,payload,revision,created_at,updated_at";
 
   function text(value) {
     return String(value == null ? "" : value).trim();
@@ -78,6 +82,7 @@
       schemaVersion: text(row.schema_version || meta.schema),
       programVersion: Number.isFinite(version) && version > 0 ? Math.floor(version) : 0,
       revision: Number.isFinite(revision) && revision > 0 ? Math.floor(revision) : 1,
+      createdAt: text(row.created_at),
       updatedAt: text(row.updated_at),
       athlete: text(meta.athlete),
       weeks: Math.max(1, Number(meta.weeks) || 1),
@@ -114,6 +119,8 @@
     let options = {};
     let active = safeActive(storage);
     let rows = [];
+    let listed = false;
+    let lastRead = null;
     let unsubscribe = null;
     let initialized = false;
     let run = null;
@@ -124,7 +131,7 @@
         status: state.status,
         error: state.error ? { ...state.error } : null,
         activeId: active && active.id || "",
-        pending: !!(active && active.pending),
+        pending: !!(active && active.pending) || unsaved().length > 0,
         items: rows.map(row => ({
           id: row.id,
           title: row.title,
@@ -162,6 +169,13 @@
 
     function authState() {
       return auth && auth.getState ? auth.getState() : { status: "unavailable" };
+    }
+
+    /* Whose data this phone may hold now. An answer that arrives after the account was deleted
+       from it must not be written back, where the next person would get it. */
+    function owner() {
+      if (auth && auth.canAccessCached && !auth.canAccessCached()) return "";
+      return text(((auth && auth.getState && auth.getState() || {}).owner || {}).userId);
     }
 
     function client() {
@@ -202,6 +216,63 @@
       return row;
     }
 
+    function readLibrary() {
+      if (lastRead) return lastRead;
+      try {
+        const value = JSON.parse(storage && storage.getItem(LIBRARY_KEY) || "null");
+        lastRead = Array.isArray(value) ? value.filter(row => row && text(row.id) && validProgram(row.payload)) : [];
+      } catch (_) { lastRead = []; }
+      return lastRead;
+    }
+
+    /* Added on this phone and not in the account yet. They live in the kept library alone, so
+       they are never dropped to save room. */
+    function unsaved() {
+      return readLibrary().filter(row => row.pending && !rows.some(known => known.id === row.id) &&
+        !(active && active.id === row.id));
+    }
+
+    /* The active programme is left out: the phone holds it already. False when it did not fit. */
+    function writeLibrary(more) {
+      const kept = [...(more || []), ...unsaved()];
+      let size = 2;
+      (listed ? rows : readLibrary()).forEach(row => {
+        if ((active && active.id === row.id) || kept.some(known => known.id === row.id)) return;
+        size += JSON.stringify(row).length + 1;
+        if (size <= LIBRARY_MAX) kept.push(row);
+      });
+      const was = lastRead;
+      lastRead = kept;
+      try { if (storage) storage.setItem(LIBRARY_KEY, JSON.stringify(kept)); return true; }
+      catch (_) {
+        if (kept.some(row => row.pending)) { lastRead = was; return false; }
+        try { storage.removeItem(LIBRARY_KEY); } catch (_) {}
+        return false;
+      }
+    }
+
+    function localRow(id, program, revision, pending) {
+      const stamp = new Date().toISOString();
+      return { ...normalizeRow({ ...recordFor(id, program), revision: 1, created_at: stamp, updated_at: stamp }),
+        revision: revision || 0, pending: !!pending };
+    }
+
+    /* The active programme as a row of the library, for when another takes its place: with no
+       signal the library does not hold it, and one not saved yet is nowhere else. */
+    function outgoing(nextId) {
+      const program = options.getCachedProgram && options.getCachedProgram();
+      if (!active || active.id === nextId || !validProgram(program)) return [];
+      return active.pending || !library().some(row => row.id === active.id)
+        ? [localRow(active.id, program, active.revision, active.pending)] : [];
+    }
+
+    /* Every programme in the account with its payload, newest first, as last read: with no
+       signal, what this phone kept. Nothing while the account is hidden. */
+    function library() {
+      if (!listed && auth && auth.canAccessCached && !auth.canAccessCached()) return [];
+      return listed ? [...unsaved(), ...rows] : readLibrary().slice();
+    }
+
     function addRow(row) {
       rows = [row, ...rows.filter(item => item.id !== row.id)];
       rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -210,8 +281,10 @@
     async function savePending(program) {
       if (!active || !active.id || !active.pending) return null;
       if (authState().status !== "authenticated" || !client()) return null;
+      const who = owner();
       try {
         const row = await insertRemote(active.id, program);
+        if (owner() !== who) return null;
         writeActive({ id: row.id, revision: row.revision, pending: false });
         addRow(row);
         emit({ status: "ready", error: null });
@@ -227,22 +300,42 @@
     async function performRefresh() {
       if (authState().status !== "authenticated" || !client()) return publicState();
       emit({ status: "loading", error: null });
+      const who = owner();
       const cached = options.getCachedProgram && options.getCachedProgram();
       if (active && active.pending) {
         if (validProgram(cached)) await savePending(cached);
         else writeActive(null);
       }
+      await saveAdded();
       try {
         const result = await client().from("programs").select(COLUMNS)
           .is("deleted_at", null).order("updated_at", { ascending: false });
+        if (owner() !== who) { emit({ status: "idle" }); return performRefresh(); }
         if (result.error) throw result.error;
         rows = (Array.isArray(result.data) ? result.data : []).map(normalizeRow).filter(Boolean);
+        listed = true;
+        writeLibrary();
         emit({ status: "ready", error: null });
       } catch (error) {
         emit({ status: isNetworkError(error) ? "offline" : "error",
           error: { message: messageFor(error, "Could not load the programme library.") } });
       }
       return publicState();
+    }
+
+    /* One that cannot be saved stays on the phone and is tried again at the next refresh. */
+    async function saveAdded() {
+      const who = owner();
+      let error = null;
+      for (const row of unsaved()) {
+        try {
+          const saved = await insertRemote(row.id, row.payload);
+          if (owner() === who) addRow(saved);
+        } catch (failure) { error = failure; }
+        if (owner() !== who) return error;
+      }
+      writeLibrary();
+      return error;
     }
 
     function refresh() {
@@ -259,6 +352,9 @@
         return;
       }
       rows = [];
+      listed = false;
+      /* No account on this phone: what is in memory must not outlive what was cleared from it. */
+      if (storage && !(next && next.owner)) { lastRead = null; active = safeActive(storage); }
       emit({ status: status === "loading" ? "loading" : "idle", error: null });
     }
 
@@ -284,6 +380,22 @@
             error: publicState().error };
     }
 
+    /* Into the library without using it: starting it is the athlete's own tap. */
+    async function addProgram(program) {
+      if (!validProgram(program)) throw new Error("This file isn't a programme.");
+      const id = uuid(), kept = writeLibrary([localRow(id, program, 0, true)]);
+      const online = authState().status === "authenticated" && !!client();
+      if (!kept && !online) return { ok: false, error: { message: "There is no room for it on this device." } };
+      if (!kept) lastRead = [localRow(id, program, 0, true), ...readLibrary()];
+      emit({ error: null });
+      if (!online) { emit({ status: "offline", error: null }); return { ok: true, pending: true, id }; }
+      const error = await saveAdded();
+      const saved = rows.some(row => row.id === id);
+      emit(saved ? { status: "ready", error: null } : { status: isNetworkError(error) ? "offline" : "error",
+        error: { message: messageFor(error, "Could not save the programme to your account.") } });
+      return saved || kept ? { ok: true, pending: !saved, id } : { ok: false, error: publicState().error };
+    }
+
     async function backUpCached() {
       const cached = options.getCachedProgram && options.getCachedProgram();
       const id = beginLocal(cached, false);
@@ -296,20 +408,44 @@
         : { ok: false, pending: !!(active && active.pending), id, error: publicState().error };
     }
 
-    function activate(id) {
-      const row = rows.find(item => item.id === id);
+    /* With no signal, the copy kept on this phone will do: the next refresh offers anything newer.
+       `copy` is one the app kept itself, as { payload, revision, pending }, and is used as it is. */
+    function activate(id, copy) {
+      const row = copy || library().find(item => item.id === id);
       if (!row) return { ok: false, error: { message: "That programme is not available on this device." } };
-      if (options.onActivate) options.onActivate(row.payload);
-      writeActive({ id: row.id, revision: row.revision, pending: false });
+      const replaced = outgoing(id);
+      /* The marker first: the app asks which row is in use while it loads the programme. */
+      const was = active;
+      writeActive({ id, revision: row.revision, pending: !!row.pending });
+      try { if (options.onActivate) options.onActivate(row.payload); }
+      catch (_) {
+        writeActive(was);
+        return { ok: false, error: { message: "There is no room for it on this device." } };
+      }
+      writeLibrary(replaced);
       emit({ error: null });
       return { ok: true };
     }
 
+    /* No programme is in use any more, and the one that was stays in the library. */
+    function release() {
+      const replaced = outgoing("");
+      writeActive(null);
+      writeLibrary(replaced);
+      emit({ error: null });
+    }
+
     async function remove(id) {
-      const row = rows.find(item => item.id === id);
-      if (!row) return { ok: false, error: { message: "That programme is no longer in the library." } };
+      if (unsaved().some(item => item.id === id)) {
+        lastRead = readLibrary().filter(item => item.id !== id);
+        writeLibrary();
+        emit({ error: null });
+        return { ok: true };
+      }
       if (authState().status !== "authenticated" || !client())
         return { ok: false, error: { message: "Go online before removing a programme." } };
+      const row = rows.find(item => item.id === id);
+      if (!row) return { ok: false, error: { message: "That programme was already removed." } };
       try {
         const result = await client().from("programs")
           .update({ deleted_at: new Date().toISOString() })
@@ -318,9 +454,10 @@
         if (result.error) throw result.error;
         if (!result.data) {
           await refresh();
-          return { ok: false, error: { message: "This programme changed on another device. Review the library and try again." } };
+          return { ok: false, error: { message: "This programme changed on another device. Check it and try again." } };
         }
         rows = rows.filter(item => item.id !== row.id);
+        writeLibrary();
         if (active && active.id === row.id) {
           writeActive(null);
           if (options.onClearActive) options.onClearActive();
@@ -346,9 +483,13 @@
       init,
       refresh,
       importProgram,
+      addProgram,
       backUpCached,
       activate,
+      release,
       remove,
+      library,
+      isListed() { return listed; },
       getActiveIdentity() {
         return active ? { id: active.id, revision: active.revision, pending: active.pending } : null;
       },
@@ -383,5 +524,5 @@
   }
 
   return { createProgramStore, safeActive, normalizeRow, validProgram, isNetworkError,
-    sessionMatches, ACTIVE_KEY };
+    sessionMatches, ACTIVE_KEY, LIBRARY_KEY };
 });

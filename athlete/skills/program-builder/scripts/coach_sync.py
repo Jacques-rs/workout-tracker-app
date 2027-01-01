@@ -7,7 +7,7 @@ logs/, and a revised program.json re-imported by hand on the phone. It signs in
 as the COACH and reaches a linked athlete only through the link-checked
 coach_* database functions (supabase/migrations/*_coach_link.sql); it can never
 read or write an athlete it is not linked to, delete anything, or activate a
-programme on a phone. The athlete still taps Activate or Update device.
+programme on a phone. The athlete still taps Start or Use the update.
 
   athletes                         list the athletes linked to you
   pull    --athlete <slug>         write unreviewed sessions into logs/
@@ -444,7 +444,7 @@ def cmd_publish(account, a):
     title = payload["meta"]["block"]
     res = account.rpc("coach_publish_program", athlete=athlete_id, title=title, payload=payload)
     print(f"OK: published {title!r} to the library as {res[0]['id']}. The athlete "
-          "activates it on their phone.")
+          "starts it on their phone.")
 
 
 def cmd_revise(account, a):
@@ -480,7 +480,7 @@ def cmd_revise(account, a):
     res = account.rpc("coach_revise_program", athlete=athlete_id, program=current["id"],
                       expected_revision=current["revision"], payload=payload)
     print(f"OK: v{payload['meta']['version']} published (row revision {res[0]['revision']}). "
-          "The athlete sees Update device on their phone.")
+          "The athlete sees Use the update on their phone.")
 
 
 def main():

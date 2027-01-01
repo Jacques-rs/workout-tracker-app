@@ -15,6 +15,9 @@ const vm = require("vm");
 
 const ROOT = path.join(__dirname, "..", "..", "..");
 const { createSettingsStore } = require(path.join(ROOT, "js", "settings-store.js"));
+const { createRecordStore } = require(path.join(ROOT, "js", "programme-records.js"));
+const { createProgramStore } = require(path.join(ROOT, "js", "program-store.js"));
+const { createSessionStore } = require(path.join(ROOT, "js", "session-store.js"));
 
 const REDIRECT_URL = "http://127.0.0.1:8000/";
 const PASSWORD_ONE = "localAuth123";
@@ -104,14 +107,14 @@ function browserSdk() {
     `(function () { ${fs.readFileSync(path.join(ROOT, "vendor", file), "utf8")}\n; return supabase; })()`);
 }
 
-/* One signed-in phone running the app's own settings store, with its own empty storage. */
-function settingsPhone(api, apiKey, session) {
+/* One signed-in phone running one of the app's own stores, with its own empty storage. */
+function phoneWith(create, api, apiKey, session) {
   const cells = new Map();
   const client = browserSdk().createClient(api, apiKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: `Bearer ${session.access_token}` } }
   });
-  return createSettingsStore({
+  return create({
     auth: {
       getState: () => ({ status: "authenticated", user: { id: session.user.id } }),
       _client: client
@@ -132,7 +135,7 @@ async function saveSetting(phone, label, at) {
 }
 
 async function accountSettingsFlow(api, apiKey, session) {
-  const first = settingsPhone(api, apiKey, session);
+  const first = phoneWith(createSettingsStore, api, apiKey, session);
   const created = await saveSetting(first, "Knee", "2026-09-01T06:00:00.000Z");
   check(created.status === "ready" && !created.pending,
     `a first settings save reaches the account (${created.error ? created.error.message : "no error"})`);
@@ -140,10 +143,43 @@ async function accountSettingsFlow(api, apiKey, session) {
   check(updated.status === "ready" && !updated.pending,
     `a second save updates the same row (${updated.error ? updated.error.message : "no error"})`);
 
-  const second = settingsPhone(api, apiKey, session);
+  const second = phoneWith(createSettingsStore, api, apiKey, session);
   await second.sync();
   check(second.read().values.painLabel === "Left knee",
     "another phone on the account reads the latest settings back");
+}
+
+async function programmeRecordsFlow(api, apiKey, session) {
+  const library = phoneWith(createProgramStore, api, apiKey, session);
+  const programme = { meta: { schema: "tp-program-2", block: "Record test", weeks: 4, version: 1 }, exercises: [] };
+  const imported = await library.importProgram(programme);
+  await library.refresh();
+  check(imported.ok && !!library.library()[0].createdAt, "a programme reads back with the day it reached the account");
+  check(Array.isArray(await phoneWith(createSessionStore, api, apiKey, session).outline()),
+    "the account's training dates can be read on their own");
+
+  const phone = () => {
+    const store = phoneWith(createRecordStore, api, apiKey, session);
+    store.init({ programmes: () => [{ id: imported.id, key: "k" }] });
+    return store;
+  };
+  const first = phone(), second = phone();
+  first.keep([{ key: "k", record: { startDate: "2026-09-07", at: "1970-01-03T00:00:00.000Z" } }], true);
+  const created = await first.sync();
+  check(created.status === "ready", `a first record reaches the account (${created.error ? created.error.message : "no error"})`);
+  await second.sync();
+  check(second.read().sorted && second.read().records.k.startDate === "2026-09-07", "another phone reads it back");
+  second.put("k", { endDate: "2026-10-04", stopReason: "Travel" });
+  await second.sync();
+  const ahead = new Date(Date.now() + 3600000).toISOString();
+  await first.sync();
+  check(first.read().records.k.stopReason === "Travel", "a stop and its reason reach the first phone");
+  first.put("k", { endDate: "", stopReason: "" }, ahead);
+  await first.sync(); await second.sync();
+  second.put("k", { endDate: "2026-10-03" });
+  await second.sync(); await first.sync();
+  check([first, second].every(store => store.read().records.k.endDate === "2026-10-03"),
+    "and a phone whose clock runs an hour ahead does not undo what the other does next");
 }
 
 async function main() {
@@ -227,7 +263,9 @@ async function main() {
     await expectStatus(newLogin, 200, "new password sign-in");
     check(true, "the new password signs in successfully");
 
-    await accountSettingsFlow(api, status.PUBLISHABLE_KEY, await newLogin.json());
+    const session = await newLogin.json();
+    await accountSettingsFlow(api, status.PUBLISHABLE_KEY, session);
+    await programmeRecordsFlow(api, status.PUBLISHABLE_KEY, session);
 
     const oldLogin = await request(`${api}/auth/v1/token?grant_type=password`, {
       method: "POST", headers: jsonHeaders(status.PUBLISHABLE_KEY),

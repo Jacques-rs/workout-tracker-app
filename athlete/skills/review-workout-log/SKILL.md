@@ -202,7 +202,7 @@ In this order. The snapshot comes first because it is the step that cannot be un
    fix `rows.json`, rebuild, and run it again — the snapshot and changelog entry already written
    stay, because they describe the revision being prepared.
 
-6. **Tell the athlete to tap Update device** in the app, and that the app keeps
+6. **Tell the athlete to tap Use the update** in the app, and that the app keeps
    showing the old prescription until they do. If the publish could not run, they re-import
    `program.json` instead. Say it every time, in the last line of the response, not buried
    mid-paragraph.
@@ -217,7 +217,7 @@ In this order. The snapshot comes first because it is the step that cannot be un
 | `CHANGELOG.md` | One entry per revision, in the block folder: date, version, **what changed**, and **why**. Newest first. |
 | `meta.changeNote` | One line for the athlete: what changed and why. The `CHANGELOG.md` entry is the full explanation; this is its headline. |
 | `meta.reviewedThrough` | The latest session date the revision's review covered. The next window opens after it. |
-| Delivery | `coach_sync.py revise` publishes onto the athlete's library row; the athlete taps **Update device**. Without the account, a manual re-import. |
+| Delivery | `coach_sync.py revise` publishes onto the athlete's library row; the athlete taps **Use the update**. Without the account, a manual re-import. |
 
 `tp-session-3` logs carry `programVersion`, so a log states which revision it was trained off. Older logs don't — for those, compare the denormalised `prescribed` against the current `program.json` instead.
 
@@ -255,4 +255,4 @@ from both is the check. What they cannot tell you:
 - The change note reads as a sentence to the athlete, and `--reviewed-through` is the window's
   latest session date.
 - `coach_sync.py revise` exited 0 — a dry run alone published nothing.
-- The **last line** of the response tells the athlete to tap Update device.
+- The **last line** of the response tells the athlete to tap Use the update.
