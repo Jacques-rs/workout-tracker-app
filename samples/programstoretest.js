@@ -168,6 +168,13 @@ function fakeAuth(client) {
   auth.canAccessCached = () => false;
   assert.deepEqual(reopened.library(), [], "nothing is shown while the account is hidden");
   delete auth.canAccessCached;
+  let used = null;
+  reopened.init({ getCachedProgram: () => cached, onActivate(program) { used = program; }, onClearActive() {} });
+  auth.setStatus("offline-owner");
+  assert.equal(reopened.activate(firstId).ok, true, "one kept on the phone can be used with no signal");
+  assert.equal(used.meta.block, "Existing cloud block");
+  assert.match((await reopened.remove(firstId)).error.message, /Go online/, "but removing it waits for one, and says so");
+  store.activate(offlineId); auth.setStatus("authenticated"); await store.refresh();
   const big = programme("Too big to keep"); big.notes = "x".repeat(700000);
   client.rows.push(remoteRow("10000000-0000-4000-8000-000000000009", big));
   await store.refresh();

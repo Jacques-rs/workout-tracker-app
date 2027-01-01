@@ -29,18 +29,6 @@
     return String(value == null ? "" : value).trim();
   }
 
-  function programSummary(program) {
-    if (!program || typeof program !== "object" || !program.meta || !Array.isArray(program.exercises)) return null;
-    const meta = program.meta;
-    const version = Number(meta.version);
-    return {
-      title: text(meta.block) || "Untitled programme",
-      athlete: text(meta.athlete),
-      weeks: Math.max(1, Number(meta.weeks) || 1),
-      version: Number.isFinite(version) && version > 0 ? Math.floor(version) : 0
-    };
-  }
-
   function createProfileUI(document, auth, authUI, programs, sessions) {
     let options = {};
     let initialized = false;
@@ -283,128 +271,41 @@
       if (options.onSignedOut) options.onSignedOut();
     }
 
-    // A suggestion only: activating still opens the start-date sheet, where the athlete decides.
-    function startLabel(iso) {
-      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
-      if (!m) return "";
-      const date = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-      if (date.getUTCDate() !== +m[3]) return "";
-      return `suggested start ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getUTCDay()]} ${+m[3]} ${
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1]}`;
-    }
-
     function libraryState() {
       return programs && programs.getState ? programs.getState()
         : { status: "offline", items: [], activeId: "", pending: false, error: null };
     }
-    /* The coach's why, shown at the one moment the athlete decides, and the tap that takes it. */
-    function updateParts(item) {
-      return [
-        item.changeNote ? node(document, "p", { className: "profile-programme-note",
-          textContent: `${item.programVersion ? `v${item.programVersion}: ` : ""}${item.changeNote}` }) : null,
-        button("Update device", "primary profile-wide", run(async () => {
-          if (options.onActivateProgram) await options.onActivateProgram(item.id);
-        }))
-      ];
+    /* The Now, Next and Past screen is the app's, which knows the programmes; the states around it
+       are this module's. */
+    function programmeSection(host) {
+      const box = node(document, "div");
+      host.append(box);
+      if (options.programmes) options.programmes(box);
     }
-    /* On the plan itself, so noticing an update never depends on opening Manage. */
-    function updateSection(host) {
-      const library = libraryState();
-      const item = (Array.isArray(library.items) ? library.items : []).find(row => row.id === library.activeId);
-      if (!item || item.current) return;
-      host.append(node(document, "section", { className: "panel" }, [
-        node(document, "div", { className: "prog-update", textContent: "Update available" }),
-        ...updateParts(item)
-      ]));
-    }
-
-    /* What sits behind Manage: the active programme, then the block start and the run-in-order
-       switch (the app's, passed in as `blockStart` and `runOrder`), then the library. With no
-       programme it is the whole screen, and importing one comes first. */
-    function programmeSection(host, state) {
-      const library = libraryState();
-      const summary = programSummary(options.getCachedProgram && options.getCachedProgram());
-      const items = Array.isArray(library.items) ? library.items : [];
-      const activeItem = items.find(item => item.id === library.activeId);
-      const importAllowed = !!(auth && auth.canImport && auth.canImport());
-      const libraryCopy = library.status === "loading" ? "Loading your library…"
-        : library.status === "offline" ? "Offline"
-          : library.status === "error" ? library.error && library.error.message || "The library is unavailable."
-            : "";
-
-      if (summary) {
-        const waiting = !!(activeItem && !activeItem.current);
-        const facts = [summary.version ? `v${summary.version}` : "", `${summary.weeks} weeks`,
-          library.pending ? "Still to save to your account" : !activeItem ? "On this device" : ""].filter(Boolean).join(" · ");
-        const meta = node(document, "div", { className: "prog-meta" }, facts);
-        if (waiting) meta.append(" · ", node(document, "span", { className: "prog-update", textContent: "Update available" }));
-        const quiet = [];
-        if (!activeItem && !library.pending && library.status === "ready" && state.status === "authenticated") {
-          quiet.push(button("Back up to library", "quietaction", run(async () => {
-            if (options.onBackUpCached) await options.onBackUpCached();
-          })));
-        }
-        if (activeItem && state.status === "authenticated") {
-          quiet.push(button("Remove this programme", "quietaction", run(async () => {
-            if (options.onRemoveProgram) await options.onRemoveProgram(activeItem);
-          })));
-        }
-        host.append(node(document, "section", { className: "panel prog-active" }, [
-          node(document, "div", { className: "prog-name", textContent: summary.title }),
-          meta,
-          ...(waiting ? updateParts(activeItem) : []),
-          options.blockStart ? options.blockStart() : null,
-          options.runOrder ? options.runOrder() : null,
-          quiet.length ? node(document, "div", { className: "prog-quiet" }, quiet) : null
-        ]));
-      }
-
-      const others = items.filter(item => !(summary && activeItem && item.id === activeItem.id));
-      const libraryChildren = [];
-      others.forEach(item => {
-        const facts = [item.programVersion ? `v${item.programVersion}` : "", `${item.weeks} weeks`,
-          startLabel(item.startDate)]
-          .filter(Boolean).join(" · ");
-        const itemActions = [
-          button("Use on this device", "ghost", run(async () => {
-            if (options.onActivateProgram) await options.onActivateProgram(item.id);
-          }), item.title)
-        ];
-        if (state.status === "authenticated") itemActions.push(
-          button("Remove", "quietaction", run(async () => {
-            if (options.onRemoveProgram) await options.onRemoveProgram(item);
-          }), item.title)
-        );
-        libraryChildren.push(node(document, "div", { className: "profile-programme" }, [
-          node(document, "div", { className: "profile-programme-title", textContent: item.title }),
-          node(document, "div", { className: "profile-programme-meta", textContent: facts }),
-          actionRow(itemActions)
-        ]));
-      });
-
-      const noneYet = !summary && !items.length && library.status !== "loading"
-        ? node(document, "p", { className: "page-copy",
-            textContent: importAllowed ? "No programme yet." : "No programme yet · import needs your account." })
-        : null;
-
-      const importButton = button(importAllowed ? "Import from a file" : "Import unavailable",
-        summary ? "quietaction" : "primary profile-wide", () => {
-          if (importAllowed && options.onImport) options.onImport();
-        });
-      importButton.disabled = !importAllowed;
-      host.append(node(document, "section", { className: "panel" + (library.status === "error" ? " profile-error" : "") }, [
-        noneYet,
-        ...(summary ? [] : [importButton]),
-        others.length ? node(document, "div", { className: "panel-title", textContent: "Library" }) : null,
-        libraryCopy ? node(document, "p", { className: "page-copy", textContent: libraryCopy }) : null,
-        ...libraryChildren,
-        ...(summary ? [importButton] : [])
-      ]));
+    /* A quiet line at the bottom of Now, only when something is not saved or not up to date. */
+    function libraryNote() {
+      const library = libraryState(), cached = options.getCachedProgram && options.getCachedProgram();
+      const offline = library.status === "offline", ready = library.status === "ready";
+      const signedIn = !!(auth && auth.getState && auth.getState().status === "authenticated");
+      const unsaved = !!cached && !library.pending && !library.activeId && ready && signedIn;
+      const words = [
+        library.status === "error" ? library.error && library.error.message || "Your programmes could not be checked." : "",
+        offline ? "Offline. Programmes are shown as last checked." : "",
+        library.pending ? "One programme is still to save to your account." : "",
+        unsaved ? "The programme on this phone is not saved to your account." : ""
+      ].filter(Boolean).join(" ");
+      if (!words) return null;
+      return node(document, "div", { className: "pt-note" }, [
+        node(document, "p", { className: "page-copy", textContent: words }),
+        unsaved ? button("Back up to library", "quietaction", run(async () => {
+          if (options.onBackUpCached) await options.onBackUpCached();
+        })) : null
+      ]);
     }
 
     function ownerProfile(host, state) {
       accountSection(host, state);
-      programmeSection(host, state);
+      programmeSection(host);
     }
 
     /* The entry gate. Once the owner is known the app routes to the hub instead, so the
@@ -469,10 +370,9 @@
       renderAccount: sectionRenderer(accountSection),
       renderAccountData: sectionRenderer(accountDataSection),
       renderProgramme: sectionRenderer(programmeSection),
-      renderProgrammeUpdate: updateSection,
+      libraryNote,
       offDeviceCount: () => offDeviceItems().length,
       signOut,
-      programSummary,
       destroy() {
         if (unsubscribe) unsubscribe();
         unsubscribe = null;
@@ -481,5 +381,5 @@
     };
   }
 
-  return { createProfileUI, programSummary };
+  return { createProfileUI };
 });

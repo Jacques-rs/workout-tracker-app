@@ -142,7 +142,9 @@ const sandbox = {
     init(){}, open(){}, renderAccount(host){ host.append(textNode("Test account")); },
     handleKeydown(){ return false; }
   },
-  TPProfileUI: { init(options){ this.options = options; }, render(){} },
+  /* Only what decides where the programmes are drawn; samples/profiletest.js has the rest. */
+  TPProfileUI: { init(options){ this.options = options; }, render(){},
+    renderProgramme(host){ this.options.programmes(host); }, libraryNote(){ return null; } },
   /* Consent is given unless a test says otherwise, so the logging tests below see the
      health fields an athlete who consented sees. */
   TPConsent: {
@@ -184,6 +186,8 @@ const sandbox = {
 const RECORDS = require("../js/programme-records.js");
 sandbox.TPProgrammeRecords = RECORDS.createRecordStore({ auth: sandbox.TPAuth, storage: sandbox.localStorage });
 sandbox.TPProgrammeRecords.arrange = RECORDS.arrange;
+/* So is the Programme screen: what it is given to draw is the app's half of it. */
+sandbox.TPProgrammeUI = require("../js/programme-ui.js").createProgrammeUI(sandbox.document);
 sandbox.window = Object.assign(sandbox.window, sandbox);
 vm.createContext(sandbox);
 
@@ -215,7 +219,6 @@ Object.defineProperties(globalThis, {
   ,DEVICE_KEYS:   {get:()=>DEVICE_KEYS}
   ,CONSENT_ASKED: {get:()=>CONSENT_ASKED, set:v=>{CONSENT_ASKED=v}}
   ,ACCENTS:       {get:()=>ACCENTS}
-  ,anchorEditing: {get:()=>anchorEditing, set:v=>{anchorEditing=v}}
   ,SESSION_INDEX: {get:()=>SESSION_INDEX}
   ,LOAD_OPEN:     {set:v=>{LOAD_OPEN=v}}
   ,VIEW:          {get:()=>VIEW,          set:v=>{VIEW=v}}
@@ -3702,7 +3705,7 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
       tempo: "", rest: "", logHint: "", focus: "", progression: "" }))).flat() });
   const inOrder = weeks => program("Any day", [A, B, C], weeks || 3);
   const clean = () => { store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
-    app.ACCOUNT_SETTINGS = { values: {}, at: {} }; app.anchorEditing = false;
+    app.ACCOUNT_SETTINGS = { values: {}, at: {} };
     app.PROGRAM = null; app.refreshSchedule(); on(wed); };
   const boot = () => { app.PROGRAM = null; app.APP.source = null; app.loadSettings(); app.bootSurface(); };
   const next = iso => { const d = app.dateStateOf(iso || app.todayISO()); return [d.kind, d.week, d.day]; };
@@ -3710,7 +3713,7 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   const home = () => { app.renderHome(); return stubFor("#homeBody"); };
   const btn = (host, re) => host.findAll(n => n.tagName === "BUTTON").find(b => re.test(b.text));
   const sessions = () => [...store.keys()].filter(k => k.startsWith("tp_sess_v1::")).map(k => k + store.get(k)).join();
-  const orderSwitch = () => { const row = app.runOrderRow(); return row && row.find(n => n.getAttribute("role") === "switch"); };
+  const orderSwitch = () => { app.openProgrammePage(); return stubFor("#pageBody").find(n => n.getAttribute("role") === "switch"); };
   const stamps = () => Object.values(app.ACCOUNT_SETTINGS.values);
 
   /* 1. Any day offers the next session, and nothing is missed. */
@@ -3810,7 +3813,7 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
     "one named weekday keeps the whole programme on fixed days");
   is([app.calendarMark("2026-07-20"), app.lastMissed("2026-07-16").date], ["scheduled", wed],
     "with future dates and missed days");
-  is([app.runOrderRow(), stamps()], [null, []], "and there is no switch, and nothing is stored about it");
+  is([orderSwitch(), stamps()], [null, []], "and there is no switch, and nothing is stored about it");
   app.setSetting(app.orderKey(app.PROGRAM), true); app.refreshSchedule();
   is([app.SCHEDULE.inOrder, next("2026-07-14")], [false, ["start", 1, B]],
     "even a stored choice cannot take it off its days");
@@ -3869,13 +3872,12 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   is(app.SCHEDULE.inOrder, false, "a default picked on another phone does not move this one on update");
 
   /* 6. The switch. */
-  assert(sandbox.TPProfileUI.options.runOrder === app.runOrderRow, "the Programme tab is given the switch");
   installed(); store.set(`tp_sess_v1::2026-07-06::${A}`, JSON.stringify({ block: "Any day", athlete: "Sample",
     week: 1, day: A, date: "2026-07-06", status: "sealed", session: {}, entries: {} }));
   boot();
   const before = sessions();
   is(orderSwitch().getAttribute("aria-checked"), "false", "the active programme has a switch, showing its choice");
-  app.showRoute("programme"); orderSwitch().onclick();
+  orderSwitch().onclick();
   is([orderSwitch().getAttribute("aria-checked"), next()], ["true", ["start", 1, B]], "switching it on runs it in order");
   assert(app.ACCOUNT_SETTINGS.at[key] > "2000", "stamped as the athlete's own choice, which beats any default");
   is(store2.mergeRecords(kept, app.ACCOUNT_SETTINGS).values[key], true, "so it reaches the other phone");
@@ -3907,9 +3909,9 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   on("2026-07-22"); train("2026-07-22", 1, B);
   is(app.nextScheduled("2026-07-15"), { date: "", week: 1, day: A },
     "an earlier block that has been replaced has no next session");
-  app.showRoute("programme"); app.anchorEditing = true;
-  assert(!app.blockStartRow().find(n => n.classList.contains("panel-days")), "Block start lists no weekdays for it");
-  app.anchorEditing = false;
+  app.openStartDate();
+  assert(/next session/.test(stubFor("#sheetCopy").text) && !/Week 1/.test(stubFor("#sheetCopy").text), "Start date promises no dates for it");
+  app.sheetClose();
   /* Using the earlier block again, while the later one is still on the phone. */
   app.loadProgram(inOrder(6)); on("2026-07-23");
   is(next(), ["start", 1, B], "a block used again is the one Today offers");
@@ -3930,7 +3932,9 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   const strip = () => home().find(n => n.classList.contains("hs-link")).text;
   const programmeBtn = () => btn(today(), /^Open Programme$/);
   const library = items => { sandbox.TPPrograms = sandbox.window.TPPrograms = items &&
-    { getState: () => ({ activeId: "now", items }), getActiveIdentity: () => null }; };
+    { getState: () => ({ activeId: "now", items }), getActiveIdentity: () => ({ id: "now" }), isListed: () => true,
+      library: () => items.map(i => { const p = program(i.title, FIX, i.weeks || 2); p.meta.startDate = i.startDate;
+        return { id: i.id, payload: p, createdAt: i.updatedAt, updatedAt: i.updatedAt }; }) }; };
   const fixedBlock = () => { clean(); app.loadProgram(program("Fixed", FIX, 2)); app.setAnchorMonday("2026-07-06"); };
 
   fixedBlock();
@@ -3963,7 +3967,7 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
 
   /* What the app already knows is waiting in the account. */
   const now = more => ({ id: "now", title: "Fixed", current: true, startDate: "", updatedAt: "2026-07-10", ...more });
-  const other = more => ({ id: "other", title: "Other", current: false, startDate: "", updatedAt: "2026-07-01", ...more });
+  const other = more => ({ id: "other", title: "Other", weeks: 1, current: false, startDate: "", updatedAt: "2026-07-01", ...more });
   const says = items => { library(items); return today().text.replace(/^.*Block finished/, "").replace(/Open Programme$/, ""); };
   fixedBlock(); on("2026-07-20");
   is(says([now({ current: false })]), UPDATE, "an update not taken yet is what comes next");
@@ -3973,11 +3977,11 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   is(says([now(), other({ updatedAt: "2026-07-18" })]), READY, "or one with no date that arrived after it");
   is(says([now({ current: false }), other({ startDate: "2026-07-20" })]), READY, "a next programme comes before an update");
   is([says([now()]), says([now(), other()]), says([now(), other({ startDate: "2026-05-04", updatedAt: "2026-07-18" })]),
-    says([now(), other({ startDate: "2026-07-08" })]), says([other({ updatedAt: "2026-07-18" })]), says([])], Array(6).fill(COACH),
-    "an older programme, or one nothing can place, is not called the next one");
+    says([now(), other({ startDate: "2026-07-08" })]), says([])], Array(5).fill(COACH),
+    "an older programme is not called the next one");
   sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ items: [{ block: "Other", date: "2026-05-04", day: A, week: 1 }] }), stage(){} };
   is(says([now(), other({ updatedAt: "2026-07-18" })]), COACH, "nor is one already trained, however late it was edited");
-  is(app.nextInLibrary().length, 0, "and the Programme tab does not offer it either");
+  is(app.programmePlaces().next.length, 0, "and the Programme tab does not offer it either");
   delete sandbox.TPSessions; delete sandbox.window.TPSessions;
   clean(); app.loadProgram(program("Other", FIX, 1)); app.setAnchorMonday("2026-06-29"); train("2026-06-29", 1, FIX[0]);
   app.loadProgram(program("Fixed", FIX, 2)); app.setAnchorMonday("2026-07-06"); on("2026-07-20");
@@ -6036,6 +6040,7 @@ console.log("\nAccount is a menu of values, and its sub-screens have a way back"
   const opened = [];
   const authUI = sandbox.TPAuthUI.open;
   sandbox.TPAuthUI.open = mode => opened.push(mode);
+  const profileUI = sandbox.TPProfileUI;
   sandbox.TPProfileUI = sandbox.window.TPProfileUI = {
     init(){}, render(){}, offDeviceCount: () => 0,
     renderAccount(host){ host.append(textNode("test@example.invalid")); },
@@ -6096,7 +6101,7 @@ console.log("\nAccount is a menu of values, and its sub-screens have a way back"
   is(value("Rest clock"), "Beep on", "a changed setting shows on the menu");
   app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   sandbox.TPAuthUI.open = authUI;
-  sandbox.TPProfileUI = sandbox.window.TPProfileUI = { init(){}, render(){} };
+  sandbox.TPProfileUI = sandbox.window.TPProfileUI = profileUI;
   app.showRoute("home");
 }
 
@@ -6267,24 +6272,9 @@ console.log("\ntapping the programme notification opens the programme and change
   loadFixture("program.v2.sample.json"); app.showRoute("home");
 }
 
-console.log("\nProgramme: block start is a row, and editing it is one tap");
+console.log("\nthe Programme tab: Now, Next and Past, from what the phone and the account hold");
 {
-  loadFixture("program.v2.sample.json");
-  const row = app.blockStartRow();
-  const label = row.find(n => n.classList.contains("mrow-l"));
-  assert(/^Block start/.test(label.text) && label.find(n => n.classList.contains("infobtn")),
-    "labelled, with its paragraph behind an info button");
-  const edit = row.find(n => n.classList.contains("mrow-val"));
-  is(edit.text.replace("›", ""), app.fmtDate(app.SCHEDULE.anchorMonday), "the value is the date");
-  assert(!row.find(n => n.tagName === "INPUT"), "no input until it is asked for");
-  edit.onclick();
-  assert(app.blockStartRow().find(n => n.tagName === "INPUT" && n.type === "date"), "a tap reveals the date input");
-  app.anchorEditing = false;
-}
-
-console.log("\nthe Programme tab: weeks, then days, then exercises");
-{
-  /* 2026-07-15 is a Wednesday in week 3 of a block that starts on 2026-06-29. */
+  /* 2026-07-15 is a Wednesday in week 3 of a programme that starts on 2026-06-29. */
   const realToday = app.todayISO, wed = "2026-07-15";
   const on = iso => { app.todayISO = () => iso; };
   const MON = "Day 1 (Mon) - Lower", WED = "Day 2 (Wed) - Upper", FRI = "Day 3 (Fri) - Engine";
@@ -6293,15 +6283,14 @@ console.log("\nthe Programme tab: weeks, then days, then exercises");
     exercises: Array.from({ length: weeks }, (_, w) => days.map((day, i) => ({ id: `w${w + 1}d${i + 1}e1`,
       week: w + 1, day, name: `${name} lift ${i + 1}`, sets: "2", reps: "5", load: `${100 + w} kg`, rpe: "RPE 7",
       tempo: "", rest: "", logHint: "", focus: "", progression: "" }))).flat() });
-  const page = stubFor("#pageBody"), title = stubFor("#pageTitle");
-  const folds = (n = page) => n.findAll(x => x.classList.contains("planfold"));
-  const fold = (re, n) => folds(n).find(f => re.test(f.find(x => x.classList.contains("pf-t")).text));
-  const opened = () => folds().filter(f => f.open).map(f => f.children[0].text);
-  const rows = (n = page) => n.findAll(x => x.classList.contains("planrow"));
-  const row = (week, re) => rows(fold(new RegExp(`^Week ${week}$`))).find(r => re.test(r.text));
-  const says = r => r.find(n => n.classList.contains("pr-s")).text;
-  const mark = r => r.find(n => n.classList.contains("cl-mark")).getAttribute("data-state");
+  const page = stubFor("#pageBody"), title = stubFor("#pageTitle"), ui = sandbox.TPProgrammeUI;
+  const says = n => n.getAttribute("aria-label") || n.text;
+  const cells = () => page.findAll(n => n.classList.contains("pt-day"));
+  const cell = (week, re) => cells().find(n => says(n).startsWith(`Week ${week}, `) && re.test(says(n)));
+  const state = (week, re) => says(cell(week, re)).split(": ").pop();
   const btn = re => buttonOf(page, re);
+  const row = re => page.findAll(n => n.classList.contains("mrow")).find(n => re.test(n.text));
+  const pressed = () => page.findAll(n => n.getAttribute("aria-pressed") === "true").map(n => n.text);
   const sessions = () => [...store.entries()].filter(([k]) => /^tp_(sess|early)_v1/.test(k)).sort().join("\n");
   const train = (iso, week, day, finish) => {
     app.gotoDate(iso, "calendar"); app.applyClaim(week, day); app.startSession();
@@ -6311,51 +6300,55 @@ console.log("\nthe Programme tab: weeks, then days, then exercises");
     e.done = finish; app.saveSession(s);
     if(finish) app.sealSession();
   };
-  const fresh = (prog, anchor, today = wed) => { store.clear(); ACTIVE_ELEMENT = null; sandbox.window.scrollY = 0;
+  const alone = () => ["TPPrograms", "TPSessions"].forEach(k => { delete sandbox[k]; delete sandbox.window[k]; });
+  const fresh = (prog, anchor, today = wed) => { alone(); store.clear(); ACTIVE_ELEMENT = null; sandbox.window.scrollY = 0;
     app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus"; app.ACCOUNT_SETTINGS = { values: {}, at: {} };
-    app.PROGRAM = null; app.refreshSchedule(); on(today);
+    app.forgetProgram(); app.APP.source = "personal"; app.PROGRAM = null; app.refreshSchedule(); on(today);
     if(prog) app.loadProgram(prog); if(anchor) app.setAnchorMonday(anchor); app.sheetClose(); };
   const block = () => fresh(program("Strength", [MON, WED, FRI], 12), "2026-06-29");
-  const open = (week, re) => { app.openProgrammePage(); row(week, re).onclick(); };
+  const open = (week, re) => { app.openProgrammePage(); cell(week, re).onclick(); };
+  /* The account: its programmes, and its sessions as the phone lists them. */
+  const account = (rows, active, more) => {
+    const held = { rows, active, used: [], removed: [], current: true, note: "", ...more };
+    sandbox.TPPrograms = sandbox.window.TPPrograms = { library: () => held.rows, isListed: () => true,
+      getActiveIdentity: () => held.active ? { id: held.active } : null,
+      getState: () => ({ status: held.status || "ready", activeId: held.active,
+        items: held.rows.map(r => ({ id: r.id, title: r.payload.meta.block, current: r.id !== held.active || held.current, changeNote: held.note })) }),
+      activate: id => { held.used.push(id); if(held.fails) return { ok: false, error: { message: "Programme unavailable" } };
+        held.active = id; held.current = true; app.loadProgram(held.rows.find(r => r.id === id).payload); return { ok: true }; },
+      remove: async id => { held.removed.push(id); held.rows = held.rows.filter(r => r.id !== id); return { ok: true }; } };
+    return held;
+  };
+  const inRow = (id, payload, createdAt) => ({ id, payload, createdAt: createdAt || "2026-06-01T00:00:00Z", updatedAt: "2026-06-01T00:00:00Z" });
+  const logged = items => { sandbox.TPSessions = sandbox.window.TPSessions = { stage(){}, outline: async () => [],
+    getPayload: () => ({ finishedAt: "2026-07-13T09:00:00.000Z", entries: [{ done: true }] }),
+    getState: () => ({ status: "ready", items, hasMore: false }) }; };
 
-  /* 1. The plan, open at the week being trained. */
+  /* 1. Now: the programme and its grid. */
   block();
   train("2026-06-29", 1, MON, true); train("2026-07-02", 1, WED, false); train("2026-07-13", 3, MON);
   app.openProgrammePage();
-  assert(/Strength/.test(page.text) && /Week 3 of 12 · v2/.test(page.text), "it says which programme and which week");
-  is(opened(), ["Week 30 of 3 finished"], "and opens on the week being trained, that one only");
-  is(folds().slice(0, 3).map(f => f.children[0].text), ["Weeks 1–21 of 6 finished", "Week 11 of 3 finished", "Week 20 of 3 finished"],
-    "the weeks behind it fold into one row, with how much was finished");
-  is(folds().length, 13, "and every week of a long programme is there");
-  assert(!page.findAll(n => n.tagName === "INPUT").length, "it is for reading: no inputs");
-  assert(!/Block start|Import|Library/.test(page.text), "and none of the admin is on it");
-  is([mark(row(1, /Lower/)), says(row(1, /Lower/))], ["sealed", `Finished ${app.fmtDateLong("2026-06-29")}`], "a finished day says so, and when");
-  is([mark(row(1, /Upper/)), says(row(1, /Upper/))], ["part", `Unfinished · 0 of 1 done · ${app.fmtDateLong("2026-07-02")}`],
-    "an unfinished one says how far it got, on the date it was done");
-  is([mark(row(1, /Engine/)), says(row(1, /Engine/))], ["scheduled", "Not done"], "a day that passed with nothing says not done");
-  is(says(row(3, /Lower/)), `Started ${app.fmtDateLong("2026-07-13")} · nothing logged`, "one only started says that");
-  is(says(row(3, /Upper/)), "Today", "today's session is named");
-  is(says(row(3, /Engine/)), app.fmtDateLong("2026-07-17"), "and one still to come gives its date");
-  is([["2026-06-29", 1, /Lower/], ["2026-07-02", 1, /Upper/], ["2026-07-13", 3, /Lower/], ["2026-07-17", 3, /Engine/]]
-    .filter(([iso, w, re]) => app.calendarMark(iso) !== mark(row(w, re))), [], "each mark is the calendar's own");
+  is([pressed(), title.text], [["Now"], "Programme"], "the tab opens on Now");
+  assert(/Strength/.test(page.text) && /Week 3 of 12 · ends Sun 20 Sep/.test(page.text), "which says the programme, the week and the end");
+  assert(/1 of 36 sessions/.test(page.text) && !/v2/.test(page.text), "one count of sessions done, and no version number");
+  is(cells().length, 36, "every day of every week is in the grid");
+  is([state(1, /Lower/), state(1, /Upper/), state(1, /Engine/), state(3, /Lower/)], ["Done", "Part done", "Planned", "Planned"],
+    "each says how it went, and one only opened is not called done");
+  assert(/Mon 29 Jun/.test(says(cell(1, /Lower/))) && /Wed 1 Jul/.test(says(cell(1, /Upper/))), "on the day it was planned for, wherever it was logged");
+  assert(/today/.test(says(cell(3, /Upper/))) && cells().filter(n => /today/.test(says(n))).length === 1, "with today marked");
+  assert(!page.findAll(n => n.tagName === "INPUT").length && !/Manage|Import|Library|Block/.test(page.text), "no inputs, and no Manage");
+  assert(!btn(/^Remove/) && !btn(/Use on this device/), "nothing is offered that this phone cannot do");
 
-  /* Open and closed weeks survive the refresh every sync tick causes; the tab starts again. */
-  const five = fold(/^Week 5/); five.open = true; five.ontoggle();
-  app.renderProgrammePage();
-  is(opened().length, 2, "a week opened by hand stays open through a refresh");
-  app.openProgrammePage();
-  is(opened().length, 1, "and the tab opens at the current week again");
-
-  /* 2. Reading changes nothing. */
-  let was = sessions(), state = JSON.stringify(app.STATE);
-  sandbox.window.scrollY = 240; row(5, /Upper/).onclick();
+  /* 2. A day opens its session, and reading changes nothing. */
+  let was = sessions(), held = JSON.stringify(app.STATE);
+  sandbox.window.scrollY = 240; cell(5, /Upper/).onclick();
   is([app.APP.route, app.APP.sub, title.text], ["programme", "session", "Week 5 · Wed"], "tapping a day opens it on its own screen");
   assert(/Strength lift 2/.test(page.text) && /104 kg/.test(page.text), "with that week's exercises as prescribed");
   stubFor("#pageBack").onclick();
-  is([app.APP.sub, sandbox.window.scrollY], [null, 240], "back returns to the plan, where it was left");
-  row(1, /Lower/).onclick();
+  is([app.APP.sub, sandbox.window.scrollY, pressed()], [null, 240, ["Now"]], "back returns to the grid, where it was left");
+  cell(1, /Lower/).onclick();
   assert(/100 · 5/.test(page.text), "a logged one shows what was logged");
-  is([sessions() === was, JSON.stringify(app.STATE)], [true, state], "and reading writes nothing and moves nothing");
+  is([sessions() === was, JSON.stringify(app.STATE)], [true, held], "and reading writes nothing and moves nothing");
   app.renderProgrammePage();
   is(app.APP.sub, "session", "a refresh leaves it open");
 
@@ -6412,79 +6405,167 @@ console.log("\nthe Programme tab: weeks, then days, then exercises");
   app.sheetClose();
 
   /* On another device only. */
-  block();
-  sandbox.TPSessions = sandbox.window.TPSessions = { stage(){}, getPayload: () => ({ finishedAt: "2026-07-13T09:00:00.000Z",
-      entries: [{ done: true }] }),
-    getState: () => ({ items: [{ id: "s1", block: "Strength", athlete: "Sample", date: "2026-07-13", day: MON, week: 3 }] }) };
+  block(); logged([{ id: "s1", block: "Strength", athlete: "Sample", date: "2026-07-13", day: MON, week: 3 }]);
   app.openProgrammePage();
-  assert(/^Finished .*on another device$/.test(says(row(3, /Lower/))), "one logged on another phone is not called not done");
-  row(3, /Lower/).onclick();
-  assert(!btn(/^Open/) && !btn(/^Do this today$/) && btn(/^Do it again today$/), "nor silently started again");
-  delete sandbox.TPSessions; delete sandbox.window.TPSessions;
+  is(state(3, /Lower/), "Done", "one logged on another phone counts here too");
+  cell(3, /Lower/).onclick();
+  assert(/Finished .*on another device/.test(page.text), "and says where it is");
+  assert(!btn(/^Open/) && !btn(/^Do this today$/) && btn(/^Do it again today$/), "nor is it silently started again");
 
   /* Left open past midnight, "Resume" means yesterday: the page is redrawn before anything opens. */
   block(); train("2026-07-14", 2, WED, false); app.gotoDate("2026-07-14", "home"); on("2026-07-14");
   app.applyClaim(3, MON); app.startSession(); was = sessions();
-  open(3, /Lower/); app.adoptDate("2026-07-17"); const held = JSON.stringify(app.STATE);
+  open(3, /Lower/); app.adoptDate("2026-07-17"); held = JSON.stringify(app.STATE);
   on(wed); btn(/^Resume$/).onclick();
   is([app.APP.route, JSON.stringify(app.STATE) === held, sessions() === was], ["programme", true, true],
     "a page left open past midnight redraws and claims nothing");
   assert(btn(/^Open /) && !btn(/^Resume$/), "and then offers that session on its own date");
 
-  /* 4. Manage. */
-  app.openProgrammePage();
-  const manage = sandbox.TPProfileUI.renderProgramme, seen = [];
-  sandbox.TPProfileUI.renderProgramme = host => { seen.push("manage"); host.append(new El("div")); };
-  sandbox.TPProfileUI.renderProgrammeUpdate = host => { seen.push("update"); host.append(textNode("Update available")); };
-  app.openProgrammePage();
-  is([seen.splice(0), /Update available/.test(page.text)], [["update"], true], "a waiting update shows on the plan itself");
-  btn(/^Manage/).onclick();
-  is([seen.splice(0), title.text, stubFor("#pageBack").hidden], [["manage"], "Manage programme", false], "Manage is one tap, with a way back");
-  app.renderProgrammePage();
-  is(app.APP.sub, "manage", "and a refresh stays there");
-  stubFor("#pageBack").onclick(); is(app.APP.sub, null, "back is the plan");
-  const library = { getState: () => ({ activeId: "a", items: [
-    { id: "a", title: "Strength", weeks: 12, updatedAt: "2026-06-01", current: true },
-    { id: "b", title: "Power", weeks: 4, startDate: "2026-09-21", updatedAt: "2026-05-01" },
-    { id: "c", title: "Old one", weeks: 4, startDate: "2026-01-05", updatedAt: "2026-05-01" }] }) };
-  sandbox.TPPrograms = sandbox.window.TPPrograms = library;
-  app.openProgrammePage();
-  assert(/Power/.test(page.text) && !/Old one/.test(page.text), "the next programme in the library is announced, an old one is not");
-  rows().find(r => /Power/.test(r.text)).onclick(); is(app.APP.sub, "manage", "and leads to where it is chosen");
-  delete sandbox.TPPrograms; delete sandbox.window.TPPrograms;
-
-  app.PROGRAM = null; app.refreshSchedule(); seen.length = 0; app.openProgrammePage();
-  is([seen.splice(0), title.text], [["manage"], "Programme"], "with no programme, importing one is the whole screen");
-  sandbox.TPProfileUI.renderProgramme = manage; delete sandbox.TPProfileUI.renderProgrammeUpdate;
-
-  /* 5. A programme that runs in order has no dates to give. */
-  fresh(program("Any day", ["Day 1 - Lower", "Day 2 - Upper"], 4)); app.openProgrammePage();
-  is([says(row(1, /Lower/)), says(row(1, /Upper/))], ["Next", ""], "in order, the next session is named and no date is guessed");
-  train("2026-07-14", 2, "Day 2 - Upper", true); app.openProgrammePage();
-  is([opened().length, says(row(2, /Lower/)), says(row(1, /Lower/))], [1, "Next", "Not done"], "and it opens at the week being trained");
-
-  /* 6. tp-program-1: every week is the same rows, and says so. */
+  /* 4. A tp-program-1 programme: every week is the same rows. */
   fresh({ meta: { block: "Old", athlete: "Sample", weeks: 3, days: [MON, WED] },
     exercises: [MON, WED].map((day, i) => ({ id: "e" + i, day, name: "Lift " + i, sets: "3", reps: "8" })) }, "2026-07-06");
-  open(2, /Upper/);
-  assert(/Lift 1/.test(page.text) && /apply the progression rule/.test(page.text), "a tp-program-1 week reads, with its banner");
+  train("2026-07-06", 1, MON, true); app.openProgrammePage();
+  is([cells().length, state(1, /Lower/), state(2, /Lower/)], [6, "Done", "Planned"], "a tp-program-1 programme has a grid for every week");
+  assert(/Week 2 of 3/.test(page.text) && /1 of 6 sessions/.test(page.text), "with the same words and count");
+  cell(2, /Upper/).onclick();
+  assert(/Lift 1/.test(page.text) && /apply the progression rule/.test(page.text), "and its sessions read, with their banner");
 
-  /* 7. Earlier blocks. Exercise ids repeat, so each must read off its own programme. */
-  fresh(program("Base", [MON, WED], 4), "2026-06-29"); train("2026-06-29", 1, MON, true);
-  app.loadProgram(program("Strength", [MON, WED, FRI], 4)); app.setAnchorMonday("2026-07-13"); app.sheetClose();
-  app.openProgrammePage();
-  const base = fold(/^Earlier · Base/);
-  assert(base && !base.open, "an earlier block is there, closed");
-  rows(base).find(r => /Lower/.test(r.text)).onclick();
-  assert(/Base lift 1/.test(page.text) && !/Strength lift/.test(page.text), "and reads against its own programme");
+  /* 5. A programme that runs in order has no dates to give. */
+  fresh(program("Any day", ["Day 1 - Lower", "Day 2 - Upper"], 4));
+  train("2026-07-14", 2, "Day 2 - Upper", true); app.openProgrammePage();
+  is([says(cell(1, /Lower/)), state(2, /Upper/)], ["Week 1, Day 1 · Lower: Planned", "Done"], "in order, no date is guessed");
+  assert(/Week 2 of 4/.test(page.text) && !/ends/.test(page.text), "and the week is the one being trained");
+
+  /* 6. Start date and Run in order, at the bottom of the programme's own page. */
+  const date = () => stubFor("#sheetBody").find(n => n.tagName === "INPUT" && n.type === "date");
+  block(); train("2026-06-29", 1, MON, true); was = sessions(); app.openProgrammePage();
+  assert(/Start date, Mon 29 Jun/.test(says(btn(/29 Jun/))) && !/Run in order/.test(page.text), "Start date is there; a programme with weekdays has no switch");
+  btn(/29 Jun/).onclick();
+  is([stubFor("#sheetTitle").text, date().value], ["Start date", "2026-06-29"], "a tap opens it with the date it has");
+  date().value = "2026-07-08"; sheetButton(/^Change start date$/).onclick();
+  is([app.SCHEDULE.anchorMonday, sessions() === was], ["2026-07-06", true], "a new one is kept as its Monday, and no session moves");
+  assert(/Week 2 of 12/.test(page.text), "with the page redrawn");
+  btn(/6 Jul/).onclick(); date().value = "2026-08-03"; sheetButton(/^Change start date$/).onclick();
+  is([pressed(), /Planned for Mon 3 Aug/.test(page.text)], [["Next · 1"], true], "moved to a later week it is waiting, and the screen follows it there");
+  fresh(program("Any day", ["Day 1 - Lower", "Day 2 - Upper"], 4)); app.openProgrammePage();
+  const order = () => page.find(n => n.getAttribute("role") === "switch");
+  is([order().getAttribute("aria-checked"), app.SCHEDULE.inOrder], ["true", true], "one with no weekdays has the switch");
+  order().onclick();
+  is([order().getAttribute("aria-checked"), app.SCHEDULE.inOrder], ["false", false], "which puts it on fixed days");
+
+  /* 7. Past: newest first, with dates, a count and an early stop, each read off its own programme. */
+  fresh(program("Base", [MON, WED], 2), "2026-04-06"); train("2026-04-06", 1, MON, true);
+  app.loadProgram(program("Cut", [MON, WED], 8)); app.setAnchorMonday("2026-05-25"); app.sheetClose(); train("2026-06-08", 3, MON, true);
+  app.loadProgram(program("Strength", [MON, WED, FRI], 4)); app.setAnchorMonday("2026-07-06"); app.sheetClose();
+  was = sessions(); app.openProgrammePage(); btn(/^Past/).onclick();
+  const list = page.findAll(n => n.classList.contains("mrow") || n.classList.contains("pt-gap")).map(n => n.text.replace("›", ""));
+  is(list, ["Cut25 May to 5 Jul · stopped early in week 61 of 16 sessions", "5 weeks between", "Base6 Apr to 19 Apr1 of 4 sessions"],
+    "Past lists the newest first, with its dates, one count, an early stop and the gap between");
+  sandbox.window.scrollY = 130; row(/^Base/).onclick();
+  is([state(1, /Lower/), state(2, /Upper/), sandbox.window.scrollY], ["Done", "Not done", 0], "a tap opens its grid, at the top");
+  cell(1, /Lower/).onclick();
+  assert(/Base lift 1/.test(page.text) && !/Strength lift/.test(page.text), "and a day reads against its own programme");
   assert(!btn(/today$/) && btn(/^Open /), "to read, not to start");
-  app.setAnchorMonday("2026-07-20"); app.openProgrammePage();
-  is([/Base/.test(page.text), opened()], [true, ["Week 30 of 2 finished"]], "until the new block starts, the one being trained comes first");
-  rows(fold(/^Next · Strength/)).find(r => /Lower/.test(r.text)).onclick(); btn(/^Do this today$/).onclick();
-  is([app.STATE.block, app.dayExercises()[0].name], [app.programKeyOf(app.PROGRAM), "Strength lift 1"],
-    "and starting the next one early starts its own session, not the running block's");
 
-  app.todayISO = realToday; app.showRoute("home");
+  /* The phone's own Back takes the same steps, one at a time. */
+  is(app.backDepth(), 3, "session, programme and tab are a step each");
+  app.stepBack(); is([app.APP.sub, ui.place().key !== ""], [null, true], "Back closes the session, then");
+  app.stepBack(); is([app.APP.route, ui.place(), sandbox.window.scrollY], ["programme", { tab: "past", key: "" }, 130], "the programme, to the list where it was left");
+  is(app.backDepth(), 1, "and the next one leaves the screen");
+  is(sessions(), was, "none of it touching a session");
+
+  /* A refresh comes back to the same programme. */
+  row(/^Base/).onclick(); const at = ui.place();
+  app.syncBack(); app.PROGRAM = null; app.invalidateSessionIndex(); ui.show("now");
+  Object.assign(app.APP, { route: "entry", sub: null, source: null, plan: { at: null, scroll: 0, list: 0 } });
+  app.HELD = app.readPlace(); app.bootSurface();
+  is([app.APP.route, ui.place()], ["programme", at], "a refresh keeps the programme that was open");
+  assert(/Base/.test(page.text) && !/Strength/.test(page.text), "and draws it");
+  app.openProgrammePage();
+  is(pressed(), ["Now"], "while the tab itself always opens on Now");
+
+  /* 8. Next: what waits in the account, by planned date. */
+  const mine = program("Strength", [MON, WED, FRI], 4), soon = program("Power", [MON, WED], 4, { startDate: "2026-08-03" }),
+    later = program("Peak", [MON, WED], 4, { startDate: "2026-09-07" });
+  fresh(mine, "2026-07-06"); let acc = account([inRow("p", later), inRow("s", soon), inRow("m", mine)], "m");
+  train("2026-07-06", 1, MON, true); was = sessions();
+  app.openProgrammePage(); btn(/^Next/).onclick();
+  is([pressed(), page.findAll(n => n.classList.contains("mrow")).map(n => n.text.replace("›", ""))],
+    [["Next · 2"], ["PowerPlanned for Mon 3 Aug · 4 weeks", "PeakPlanned for Mon 7 Sep · 4 weeks"]], "several are listed by planned date");
+  row(/^Power/).onclick();
+  is([cells().length, state(1, /Lower/)], [8, "Planned"], "one opens with its own grid");
+  assert(/3 Aug/.test(page.text) && !btn(/3 Aug/), "its date is shown, and is not this phone's to change yet");
+  cell(1, /Lower/).onclick();
+  assert(/Power lift 1/.test(page.text) && !btn(/today/), "and its sessions, to read");
+  stubFor("#pageBack").onclick();
+
+  /* Still the way to start one: it goes on this phone, and the screen follows it. */
+  acc.fails = true; btn(/^Use on this device$/).onclick();
+  is([app.PROGRAM.meta.block, pressed()], ["Strength", ["Next · 2"]], "one that cannot be used changes nothing");
+  acc.fails = false; btn(/^Use on this device$/).onclick(); app.sheetClose();
+  is([acc.used, app.PROGRAM.meta.block, sessions() === was], [["s", "s"], "Power", true], "Use on this device puts it on the phone and writes no session");
+  assert(/Power/.test(page.text) && !btn(/^Use on this device$/), "where it is shown, and not offered again");
+  is([ui.place().key, app.backDepth()], [app.programKeyOf(app.PROGRAM), 2], "still open, one step back from the list");
+
+  /* With nothing planned after it, one waiting is the whole of Next. */
+  fresh(mine, "2026-07-06"); acc = account([inRow("s", soon), inRow("m", mine)], "m");
+  app.openProgrammePage(); btn(/^Next/).onclick();
+  assert(/Planned for Mon 3 Aug/.test(page.text) && cells().length === 8 && !btn(/All waiting/), "a single one is shown in full");
+
+  /* A day dated by the plan, when the one in use is a waiting programme brought forward. */
+  fresh(program("Base", [MON, WED], 4), "2026-06-29"); train("2026-06-29", 1, MON, true);
+  app.loadProgram(mine); app.setAnchorMonday("2026-07-20"); app.sheetClose();
+  app.openProgrammePage(); assert(/Base/.test(page.text), "until the new one starts, the one being trained is Now");
+  btn(/^Next/).onclick(); cell(1, /Lower/).onclick(); btn(/^Do this today$/).onclick();
+  is([app.STATE.block, app.dayExercises()[0].name], [app.programKeyOf(app.PROGRAM), "Strength lift 1"],
+    "and starting the next one early starts its own session, not the running programme's");
+
+  /* 9. The coach's update. */
+  const sent = program("Strength", [MON, WED, FRI], 4, { version: 3 });
+  fresh(mine, "2026-07-06"); acc = account([inRow("m", sent)], "m", { current: false, note: "Lighter squats while the knee settles" });
+  train("2026-07-06", 1, MON, true);
+  const typing = app.getSession(); app.entryFor(typing, app.dayExercises()[0]).draft.load = "62,5"; app.saveSession(typing);
+  was = sessions(); app.openProgrammePage();
+  assert(/Your coach updated thisLighter squats while the knee settles/.test(page.text), "an update says so, with the coach's reason");
+  assert(!/v3|version/i.test(page.text), "and no version");
+  is(page.findAll(n => /^Use the update/.test(n.text)).length, 1, "with one button");
+  btn(/^Use the update$/).onclick();
+  is([acc.used, app.PROGRAM.meta.version, app.SCHEDULE.anchorMonday], [["m"], 3, "2026-07-06"], "which takes it, and keeps the start");
+  is([sessions() === was, /updated this/.test(page.text)], [true, false], "with every session and typed set as it was");
+
+  /* 10. Remove. */
+  const agreed = sandbox.window.confirm; let asked = [], yes = false;
+  sandbox.window.confirm = words => { asked.push(words); return yes; };
+  fresh(mine, "2026-07-06"); acc = account([inRow("m", mine), inRow("s", soon), inRow("s2", soon)], "m");
+  app.openProgrammePage(); btn(/^Next/).onclick(); btn(/^Remove programme$/).onclick();
+  is([asked.length, acc.removed], [1, []], "Remove asks first, and no is no");
+  assert(/Power/.test(asked[0]) && /is kept/.test(asked[0]), "naming the programme, and what is kept");
+
+  /* 11. Trained from another phone: this one has no copy, and the grid is drawn all the same. */
+  const away = program("Travel", [MON, WED], 4, { startDate: "2026-07-06" });
+  fresh(); logged([{ id: "t1", programId: "a", block: "Travel", athlete: "Sample", date: "2026-07-07", day: MON, week: 1 }]);
+  acc = account([inRow("a", away)], "");
+  app.openProgrammePage();
+  assert(/Travel/.test(page.text) && /Week 2 of 4/.test(page.text), "a programme running on another phone is Now here too");
+  is([says(cell(1, /Lower/)), cells().length], ["Week 1, Lower, Mon 6 Jul: Done", 8], "with its grid, dated by the plan");
+  assert(!btn(/6 Jul/) && !!btn(/^Use on this device$/), "its start is not this phone's to move, and it can be used here");
+  cell(2, /Upper/).onclick(); assert(/Travel lift 2/.test(page.text) && !btn(/today/), "a day reads, and starts nothing");
+  stubFor("#pageBack").onclick(); btn(/^Use on this device$/).onclick(); app.sheetClose();
+  is([app.PROGRAM.meta.block, pressed(), !!btn(/^Use on this device$/)], ["Travel", ["Now"], false], "using it here keeps it in Now");
+
+  /* 12. Nothing to show. */
+  fresh(); account([], "", { status: "loading" }); app.openProgrammePage();
+  assert(/Checking your account/.test(page.text) && !/Nothing running/.test(page.text), "while the account is being read, it does not claim there is nothing");
+  account([], ""); app.openProgrammePage();
+  assert(/Nothing running/.test(page.text) && !!btn(/^Add a programme$/), "then it says so, with a way to add one");
+  btn(/^Next/).onclick(); assert(/Nothing waiting/.test(page.text), "Next says so");
+  btn(/^Past/).onclick(); assert(/will appear here/.test(page.text), "and Past");
+  const may = sandbox.TPAuth.canImport; sandbox.TPAuth.canImport = () => false;
+  app.openProgrammePage(); assert(!btn(/^Add a programme$/), "nobody is offered an import they may not do");
+  sandbox.TPAuth.canImport = may;
+
+  sandbox.window.confirm = agreed; alone();
+  app.todayISO = realToday; app.forgetProgram(); app.showRoute("home");
 }
 
 console.log("\nother activity");
@@ -6752,8 +6833,7 @@ console.log("\nevery control has a spoken name");
   page("the calendar", () => app.showRoute("calendar"));
   page("the programme", () => app.openProgrammePage());
   page("a planned session", () => app.openPlanSub("session", { block: app.blocks()[0].key, week: 1, day: app.PROGRAM.meta.days[0] }));
-  app.anchorEditing = true;
-  const start = app.blockStartRow(); check("the block start", start); app.anchorEditing = false;
+  sheet("the start date", () => app.openStartDate());
   page("Account", () => app.showRoute("account"));
   const push = sandbox.TPPush.state; sandbox.TPPush.state = { support: "ok", on: true, busy: false, error: null };
   ["health", "fields", "appearance", "rest", "reminder", "plates"].forEach(sub => page(`Account · ${sub}`, () => app.showRoute("account", sub)));
@@ -6967,7 +7047,35 @@ const placesTest = (async () => {
   store.clear(); app.forgetProgram();
 })();
 
-placesTest.catch(error => fail("stopped: " + error.stack)).then(() => {
+const removeTest = placesTest.then(async () => {
+  console.log("\nremoving a programme keeps what was logged in it");
+  const MON = "Day 1 (Mon) - Lower", monday = app.mondayOf(app.todayISO()), page = stubFor("#pageBody");
+  const make = (name, startDate) => ({ meta: { schema: "tp-program-2", block: name, athlete: "Sample", athleteId: "sample",
+    weeks: 4, version: 1, days: [MON], startDate }, exercises: [1, 2, 3, 4].map(week => ({ id: `w${week}d1e1`, week, day: MON,
+    name: "Squat", sets: "1", reps: "5", load: "100", rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" })) });
+  const using = make("In use"), next = make("Next one", app.addDays(monday, 70)), before = make("Before");
+  const row = (id, payload) => ({ id, payload, createdAt: "2026-01-01T00:00:00Z" });
+  let rows = [row("u", using), row("n1", next), row("n2", next), row("b", before)];
+  sandbox.TPPrograms = sandbox.window.TPPrograms = { library: () => rows, isListed: () => true, getActiveIdentity: () => ({ id: "u" }),
+    getState: () => ({ status: "ready", activeId: "u", items: [] }),
+    remove: async id => { rows = rows.filter(r => r.id !== id); app.repaintProgrammes(); return { ok: true }; } };
+  app.APP.source = "personal"; app.loadProgram(before); app.setAnchorMonday(app.addDays(monday, -42));
+  app.applyClaim(1, MON); app.startSession();
+  app.loadProgram(using); app.setAnchorMonday(monday); app.sheetClose();
+  const sessions = () => JSON.stringify([...store.entries()].filter(([k]) => /^tp_(sess|early)_v1/.test(k))), was = sessions();
+  const confirm = sandbox.window.confirm; sandbox.window.confirm = () => true;
+  const tap = re => buttonOf(page, re).onclick();
+  app.openProgrammePage(); tap(/^Next/); tap(/^Remove programme$/);
+  for(let i = 0; i < 9; i++) await null;
+  is(rows.map(r => r.id), ["u", "b"], "a programme imported twice goes in one tap");
+  assert(/Nothing waiting/.test(page.text) && sessions() === was, "the screen follows, and no session is touched");
+  tap(/^Past/); page.findAll(n => n.classList.contains("mrow"))[0].onclick();
+  assert(/Before/.test(page.text) && !buttonOf(page, /^Remove/), "one trained on this phone stays, because its sessions read against it");
+  sandbox.window.confirm = confirm;
+  delete sandbox.TPPrograms; delete sandbox.window.TPPrograms; store.clear(); app.forgetProgram();
+});
+
+removeTest.catch(error => fail("stopped: " + error.stack)).then(() => {
   console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
   process.exit(failures ? 1 : 0);
 });

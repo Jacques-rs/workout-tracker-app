@@ -23,12 +23,15 @@
 
        onDay(key, week, day)       a day in any grid
        onUseUpdate(key)            takes the coach's update
-       onStartDate(key)            the start date of the running programme
-       onRunInOrder(key, on)       with canRunInOrder(key) deciding who has the choice
-       onRemove(key)  onAdd()
-       onPlace({ tab, key })       the athlete moved: for the back button and the scroll
+       onStartDate(key)            and canStartDate(key): without it the date is only shown
+       onRunInOrder(key, on)       and canRunInOrder(key): without it there is no switch
+       onRemove(key)               and canRemove(key)
+       onAdd()
+       onLeave()                   about to redraw on a tap, while the scroll is still the old one
+       onPlace({ tab, key })       redrawn: for the back button and the new scroll
        mainAction(v)  endActions(v)   nodes for the programme's page: the one action that
-                                   matters under its name, and the quiet ones above Remove */
+                                   matters under its name, and the quiet ones above Remove
+       nowNote()                   a node for the bottom of Now */
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -63,8 +66,12 @@
     const short = shortDate(iso);
     return short && `${WEEKDAYS[weekdayOf(iso)]} ${short}`;
   }
-  function range(from, to) {
-    return [shortDate(from), shortDate(to)].filter(Boolean).join(" to ");
+  // A year is said only when it is not this one, and once when both ends share it.
+  function range(from, to, today) {
+    const ends = [from, to].filter(shortDate), year = iso => iso.slice(0, 4), now = text(today).slice(0, 4);
+    const same = ends.every(iso => year(iso) === year(ends[0]));
+    return ends.map((iso, i) => shortDate(iso) +
+      (same ? (i === ends.length - 1 && year(iso) !== now ? " " + year(iso) : "") : " " + year(iso))).join(" to ");
   }
   function plural(count, word) {
     return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -85,7 +92,7 @@
     if (v.status === "running") {
       const current = gridOf(v).find(row => row.current), end = v.endDate || v.plannedEnd;
       if (isOver(v, today)) {
-        tone = "done"; lead = "All weeks done"; rest = [range(v.startDate, end)];
+        tone = "done"; lead = "All weeks done"; rest = [range(v.startDate, end, today)];
       } else {
         tone = "now"; lead = current ? `Week ${current.week} of ${v.weeks}` : weeks;
         rest = [longDate(end) && `ends ${longDate(end)}`];
@@ -96,7 +103,7 @@
     } else if (v.status === "never-started") {
       lead = "Never started"; rest = [weeks];
     } else {
-      lead = range(v.startDate, v.endDate || v.plannedEnd) || weeks;
+      lead = range(v.startDate, v.endDate || v.plannedEnd, today) || weeks;
       if (v.status === "stopped") rest = [v.stoppedWeek ? `stopped early in week ${v.stoppedWeek}` : "stopped early"];
     }
     return { tone, lead, rest: rest.filter(Boolean) };
@@ -123,9 +130,10 @@
       if (column.weekday !== weekdayOf(day.date)) column.weekday = -1;
     }));
     if (columns.length > MAX_COLUMNS) return null;
-    const named = !v.inOrder && columns.every(c => c.weekday >= 0);
-    if (named) columns.sort((a, b) => a.weekday - b.weekday);
-    return columns.map(c => ({ day: c.day, name: named ? WEEKDAYS[c.weekday] : "" }));
+    // A day logged under a label the programme no longer has is last, with no name.
+    const order = c => c.weekday < 0 ? 7 : c.weekday;
+    if (!v.inOrder) columns.sort((a, b) => order(a) - order(b));
+    return columns.map(c => ({ day: c.day, name: !v.inOrder && WEEKDAYS[c.weekday] || "" }));
   }
 
   function createProgrammeUI(document) {
@@ -150,7 +158,12 @@
       return node("button", { className, onclick, attrs: of ? { "aria-label": `${label}: ${of}` } : {} }, label);
     }
 
+    function can(name, key) {
+      return !options[name] || options[name](key);
+    }
+
     function move(next, focus) {
+      if (options.onLeave) options.onLeave();
       place = { tab: next.tab, key: next.key || "" };
       if (drawn) {
         render(...drawn);
@@ -233,7 +246,7 @@
 
     function startRow(v) {
       const date = longDate(v.startDate) || "Not set";
-      const change = v.status === "running" && options.onStartDate;
+      const change = options.onStartDate && can("canStartDate", v.key);
       return node("div", { className: "mrow" }, [
         node("span", { className: "mrow-l" }, "Start date"),
         change
@@ -244,7 +257,7 @@
       ]);
     }
     function orderRow(v) {
-      if (!options.onRunInOrder || (options.canRunInOrder && !options.canRunInOrder(v.key))) return null;
+      if (!options.onRunInOrder || !can("canRunInOrder", v.key)) return null;
       return node("div", { className: "mrow" }, [
         node("span", { className: "grow" }, [
           node("span", { className: "pt-label" }, "Run in order"),
@@ -271,7 +284,7 @@
         live ? node("div", { className: "mrows pt-settings" }, [startRow(v), orderRow(v)]) : null,
         !live && reason ? node("p", { className: "page-copy" }, "Reason: " + reason) : null,
         slot("endActions", v),
-        options.onRemove ? node("div", { className: "pt-quiet" },
+        options.onRemove && can("canRemove", v.key) ? node("div", { className: "pt-quiet" },
           button(live ? "Remove programme" : "Remove from list", "quietaction", () => options.onRemove(v.key), v.title)) : null
       ]);
     }
@@ -313,9 +326,10 @@
     function body(view, today) {
       const { tab, key } = place;
       if (tab === "now") {
-        if (view.now) return [page(view.now, today)];
+        const note = options.nowNote ? options.nowNote() : null;
+        if (view.now) return [page(view.now, today), note];
         return [empty("Nothing running."), view.next.length
-          ? button("See what’s next", "primary pt-wide", () => move({ tab: "next" }, "next")) : addLink()];
+          ? button("See what’s next", "primary pt-wide", () => move({ tab: "next" }, "next")) : addLink(), note];
       }
       const items = view[tab], open = items.find(v => v.key === key);
       if (open) {
@@ -348,11 +362,10 @@
     return {
       init(next) { options = { ...options, ...(next || {}) }; },
       render,
-      // Where the athlete is, and how the app puts them somewhere, without a callback.
+      // Where the athlete is, and where the next render puts them.
       place: () => ({ ...place }),
       show(tab, key) {
         place = { tab: TABS.some(([name]) => name === tab) ? tab : "now", key: text(key) };
-        if (drawn) render(...drawn);
       },
       // The back button: true if it closed an open programme.
       back() {
@@ -365,49 +378,3 @@
 
   return { createProgrammeUI };
 });
-
-/* ===== STYLES TO MOVE INTO index.html IN STEP B2 (issue 73), THEN DELETE THIS BLOCK =====
-
-  .pt{min-width:0}
-  .pt-tabs{margin:0 0 var(--s4)}
-  .pt-tabs button{min-height:var(--h-tap);padding:0 var(--s1)}
-  .pt-page>h2{margin:0}
-  .pt-now{color:var(--accent-ink);font-weight:700}
-  .pt-done{color:var(--good);font-weight:700}
-  .pt-count{margin-top:2px;font-size:var(--t-sm);font-weight:700}
-  .pt-update{margin-top:var(--s4);padding:var(--s3);border-radius:var(--r-sm);
-    background:var(--accent-soft);font-size:var(--t-sm)}
-  .pt-update p{margin:2px 0 0;overflow-wrap:anywhere}
-  .pt-update button{display:block;width:100%;min-height:var(--h-tap);margin-top:var(--s3)}
-  .pt-action{display:grid;gap:var(--s2);margin-top:var(--s4)}
-  .pt-action button{min-height:var(--h-primary)}
-  .pt-wide{width:100%;min-height:var(--h-primary)}
-  .pt-grid{display:grid;gap:6px;margin-top:var(--s4)}
-  .pt-week{display:grid;grid-template-columns:32px minmax(0,1fr);gap:var(--s1);align-items:center}
-  .pt-days{display:grid;grid-template-columns:repeat(var(--pt-cols),minmax(0,1fr));gap:var(--s1)}
-  .pt-head{color:var(--muted);font-size:var(--t-xs);text-align:center}
-  .pt-weekno{color:var(--muted);font-size:var(--t-sm);font-weight:700}
-  .pt-weekno[data-now="true"]{color:var(--accent-ink)}
-  .pt-none{grid-column:1/-1;color:var(--muted);font-size:var(--t-sm)}
-  .pt-day{min-width:0;min-height:var(--h-tap);padding:0;border:1px solid var(--line);
-    background:transparent;font-size:var(--t-base);font-weight:800}
-  .pt-day[data-state="done"]{border-color:var(--good-line);background:var(--good-soft);color:var(--good)}
-  .pt-day[data-state="part"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
-  .pt-day[data-today="true"]{box-shadow:inset 0 0 0 2px var(--accent)}
-  .pt-tabs button:focus-visible,.pt-day:focus-visible,.pt-quiet button:focus-visible,
-  .pt-back:focus-visible{box-shadow:var(--ring)}
-  .pt-legend{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin-top:var(--s1);
-    color:var(--muted);font-size:var(--t-sm)}
-  .pt-settings{margin-top:var(--s5)}
-  .pt-label{display:block;font-weight:700;overflow-wrap:anywhere}
-  .pt-small{display:block;margin-top:2px;color:var(--muted);font-size:var(--t-sm);font-weight:400}
-  .pt-small.pt-now{color:var(--accent-ink);font-weight:700}
-  .pt .prog-meta{display:block;font-weight:400}
-  .pt-quiet{display:flex;flex-wrap:wrap;gap:0 var(--s4);margin-top:var(--s2)}
-  .pt-quiet .quietaction,.pt-back{min-height:var(--h-tap)}
-  .pt-gap{margin:0;padding:var(--s2) 2px;border-bottom:1px solid var(--line-soft);
-    color:var(--muted);font-size:var(--t-sm);text-align:center}
-  .pt-empty{padding:var(--s5) 0;color:var(--muted);text-align:center}
-  .pt-empty p{margin:0}
-
-===== END OF STYLES ===== */

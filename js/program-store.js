@@ -232,6 +232,13 @@
       catch (_) { try { storage.removeItem(LIBRARY_KEY); } catch (_) {} }
     }
 
+    /* Every programme in the account with its payload, newest first, as last read: with no
+       signal, what this phone kept. Nothing while the account is hidden. */
+    function library() {
+      if (!listed && auth && auth.canAccessCached && !auth.canAccessCached()) return [];
+      return (listed ? rows : readLibrary()).slice();
+    }
+
     function addRow(row) {
       rows = [row, ...rows.filter(item => item.id !== row.id)];
       rows.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -329,8 +336,9 @@
         : { ok: false, pending: !!(active && active.pending), id, error: publicState().error };
     }
 
+    /* With no signal, the copy kept on this phone will do: the next refresh offers anything newer. */
     function activate(id) {
-      const row = rows.find(item => item.id === id);
+      const row = library().find(item => item.id === id);
       if (!row) return { ok: false, error: { message: "That programme is not available on this device." } };
       if (options.onActivate) options.onActivate(row.payload);
       writeActive({ id: row.id, revision: row.revision, pending: false });
@@ -340,10 +348,10 @@
     }
 
     async function remove(id) {
-      const row = rows.find(item => item.id === id);
-      if (!row) return { ok: false, error: { message: "That programme is no longer in the library." } };
       if (authState().status !== "authenticated" || !client())
         return { ok: false, error: { message: "Go online before removing a programme." } };
+      const row = rows.find(item => item.id === id);
+      if (!row) return { ok: false, error: { message: "That programme was already removed." } };
       try {
         const result = await client().from("programs")
           .update({ deleted_at: new Date().toISOString() })
@@ -352,7 +360,7 @@
         if (result.error) throw result.error;
         if (!result.data) {
           await refresh();
-          return { ok: false, error: { message: "This programme changed on another device. Review the library and try again." } };
+          return { ok: false, error: { message: "This programme changed on another device. Check it and try again." } };
         }
         rows = rows.filter(item => item.id !== row.id);
         writeLibrary();
@@ -384,12 +392,7 @@
       backUpCached,
       activate,
       remove,
-      /* Every programme in the account with its payload, newest first, as last read: with no
-         signal, what this phone kept. Nothing while the account is hidden. */
-      library() {
-        if (!listed && auth && auth.canAccessCached && !auth.canAccessCached()) return [];
-        return (listed ? rows : readLibrary()).slice();
-      },
+      library,
       isListed() { return listed; },
       getActiveIdentity() {
         return active ? { id: active.id, revision: active.revision, pending: active.pending } : null;

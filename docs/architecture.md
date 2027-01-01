@@ -14,7 +14,8 @@
 | `js/push-store.js` | This phone's two opt-in notifications, the session reminder and programme updates — the sole caller of `push_subscriptions`, `session_reminders` and their two functions. Works out a reminder's send time, and listens to the session store rather than being called by logging. |
 | `js/coach-store.js` | A coach's read-only view of linked athletes — the browser's only caller of the `coach_*` functions. Polls one athlete while their screen shows, and keeps what it reads in memory only. |
 | `js/account-data.js` | Sole account portability/deletion boundary. Combines the owner-scoped RPC snapshot with safe current-device state; it never exports credentials or demo data. |
-| `js/profile-ui.js` | The Account and Programme sections, plus the entry-gate states. It receives stores/callbacks and makes no backend call. |
+| `js/profile-ui.js` | The Account section, the states around the programmes (signed out, loading, sample, not saved), and the entry gate. It receives stores/callbacks and makes no backend call. |
+| `js/programme-ui.js` | The Now, Next and Past screen. Draws a plain view model and calls back; it reads no store. The comment at its top is the contract. |
 | `vendor/supabase-js-2.111.0.min.js` | Pinned browser SDK; origin and checksum are recorded in `vendor/README.md`. |
 | `sw.js` | Service worker. Caches the app shell and signed-out privacy notice for offline use, and shows notifications; their wording lives here. |
 | `manifest.webmanifest` | PWA manifest — name, colours, icons, `display: standalone`. |
@@ -44,7 +45,7 @@ attributes only, because the profile module's refresh calls it on every tick.
 - **`home` → `#homeView`** — the hub. Today first and largest, with **one** primary action for its state; then **Not finished**, the newest three sessions from earlier days still open (`unfinishedBefore()`: a stored `status: "open"`, because a record from before sealing cannot say), then this week as a seven-cell strip using the calendar's own cells and marks, whose title opens the calendar. On a rest day the today line names the next session, after the last block it says **Block finished** ([The end of a block](#the-end-of-a-block)), and a missed scheduled day (`lastMissed()`) is a dashed cell plus a quiet "Log … late" link. Sync state is a line inside Account and **never** a badge here, so it cannot compete with today's session for attention. `refreshToday()` redraws it, the calendar or the plan when the app resumes (`visibilitychange`, `pageshow`, `focus`) on a new date; the same check in `gotoDate()` means a tap on a day drawn as today yesterday redraws instead of opening it. The date view keeps its date: `refreshDatePage()` repaints only the header and date head, and only while nothing is stored there, so an unstarted day says Yesterday and offers **Log it late** while a session that runs past midnight is not touched.
 - **`calendar` → `#pageView`** — a continuous vertical scroll of weeks, eight grid columns (a `W1`–`Wn` label plus seven days). Dates outside the block are present but plain. A cell holds the date number and one state mark and nothing else, because at seven columns it is ~37px at 320 and ~47px at 390. An optional hairline marks a non-zero pain-on-waking reading, and only when the athlete tracks it.
 - **`date` → `#workoutView`** — the date view and the focus logger. Sticky header (two rows), `<main>`, and the action bar.
-- **`programme` → `#pageView`** — the plan, to read: weeks, then days, then exercises. It opens at the week being trained (`planWeek()`), with earlier weeks in one fold and other blocks below as **Earlier** or **Next**. Above the weeks sit an untaken revision (**Update available**, with **Update device**) and, from the library, the programme that follows this one (`nextInLibrary()`), so neither depends on opening Manage. `APP.plan` holds the session open, the folds opened by hand and the scroll to return to; a tab tap clears it. Two sub-screens use `APP.sub`: `session`, one planned day through `exerciseHead()` with what was logged, and `manage`, the active programme, the `Block start` row, the `Run in order` switch, the library and **Import from a file**. With no programme, `manage` is the whole screen and import its primary button. `programmeSub()` drops a sub-screen whose programme has gone. See [Reading the plan](#reading-the-plan).
+- **`programme` → `#pageView`** — every programme, in three tabs drawn by `js/programme-ui.js`; a tab tap in the bar opens it on **Now**. Now is the running programme: its week, one count of finished sessions, a grid of weeks × training days, and at the bottom its start date, the run-in-order switch and Remove. **Next** lists what waits, by planned date, and **Past** what ended, newest first, with the gaps between; one waiting programme is shown in full, and a tap on any other opens the same page for it. An untaken revision is **Your coach updated this**, with the coach's reason and one button, never a version number. `APP.plan` holds the planned session open and the two scrolls to return to; the module holds the tab and the programme open. `APP.sub` is `session` for one planned day, through `exerciseHead()` with what was logged; `programmeSub()` drops it if its programme has gone. See [The programme screen](#the-programme-screen).
 - **`clients` → `#pageView`** — a linked coach's read-only view, zero inputs. `APP.coach` is the depth: no athlete is the client list (skipped when there is one client, so the tab is one tap to their session); an athlete is their home — today's session in full (check-in chips, every exercise through `exerciseHead()`, each logged set, "last change" from the row's `updated_at`), the block as a weeks × programme-days grid of calendar cells, then recent sessions; `session` is one logged session, and `week`/`day` is a cell with nothing logged, shown as prescribed. It titles itself, because the name arrives with the data. `syncCoachWatch()`, called from `showRoute()` and on `visibilitychange`, is the only thing that starts or stops the poll.
 - **`account` → `#pageView`** — a menu: the email and the one-line sync state, then one row per setting showing its current value (Health data, Tracked fields, Appearance, Rest clock, Password, Your data), then a quiet **Sign out** and the build. A row opens a **sub-screen**, `APP.sub` (`health` / `fields` / `appearance` / `rest` / `data`, listed in `ACCOUNT_SUBS`), which is part of the `account` route rather than a route of its own: same chrome, its own title and info button saying whether it follows the account or stays on this phone, and `#pageBack` back to the menu. Any `showRoute()` without a `sub` clears it, so the Account tab always lands on the menu. Password opens the auth module's set-password dialog directly; Your data holds the account copy, deletion, and the copies not on this device.
 
@@ -56,7 +57,7 @@ Inside the date view:
 - **`<main>` in Log — the focus logger.** Exactly one exercise. Order is load-bearing: name → prescription → the `Capture` chips → **the instrument rail** (the rest clock — or, for an EMOM or work/rest interval, the interval timer in its place — "last time", which opens a read-only popup of that session's sets, and **Plates**, on every exercise) → **the set editor** → coach notes / progression rule / Summary & notes. The reference material must stay *below* the editor: three collapsibles above the fields push the primary action off a 320×568 screen.
 
 The action bar (`#footerBar`) exists only in Log, as `‹ Prev / n / N / Next ›`; Overview has none,
-because sync carries the session. Import lives behind Manage on the Programme screen; the per-session file is a
+because sync carries the session. Import is a small **Add a programme** link under Next, and under Now when nothing runs; the per-session file is a
 fallback, offered only on a finished day.
 
 ## Browser JavaScript layout
@@ -70,8 +71,8 @@ Data API call to `programs`; `session-store.js` owns every Data API call to `ses
 call to `user_settings`, `consent-store.js` every call
 to `health_consents`, `push-store.js` every one for notifications, and `coach-store.js`
 every `coach_*` call the app makes.
-`profile-ui.js` renders the Account and Programme sections from those stores and local callbacks,
-and never calls Supabase itself. The workout script makes no direct backend call: after device
+`profile-ui.js` and `programme-ui.js` render from those stores and local callbacks,
+and never call Supabase themselves. The workout script makes no direct backend call: after device
 autosave it hands an immutable `tp-session-3` snapshot to the synchronous queue boundary, and a
 settings change is written locally and then staged the same way.
 
@@ -108,7 +109,7 @@ order in the file** — keep additions in the matching section, and if you add o
 28. **the date view** — `dateHead()`, `sessionList()`, `repaintDateHead()`, `refreshDatePage()`, `dateFoot()`, `sessionProgressLine()`, `sealLine()`, `openClaimPicker()` (week and day together, the current selection preselected), `confirmFinish()`, `confirmReopen()`.
 29. **the hub** — `renderHome()`/`homeToday()`/`homeUnfinished()`/`weekStrip()`, `refreshToday()`, `refreshOnResume()`, `recordProgress()` (progress for a session we are *not* standing in, so it cannot call `dayExercises()`), `lastMissed()`.
 30. **the calendar** — `renderCalendar()`, `calendarRange()`, `calendarWeek()`, `calendarMark()`, `sessionsMark()` (the mark for a set of stored sessions, which the plan uses too), `calendarPain()`, `calendarLegend()`.
-31. **the programme screen** — `blockStartRow()` (the block anchor as a row; tapping the date reveals the input, the derived weekdays and the block it follows, so it can be checked rather than trusted — `profile-ui.js` places it under the active programme, behind Manage, through its `blockStart` option), `runOrderRow()` (the run-in-order switch, placed the same way through `runOrder`), `offerBlockStart()` (the new-block start sheet), `programmeSub()`/`programmeTitle()`, `renderProgrammePage()`; then the plan: `planBlock()`/`planWeek()`, `planSessions()`, `planDays()`, `planState()` (a day's mark and words), `planFold()`/`planRow()`/`planWeeks()`, `nextInLibrary()`, `renderPlan()`, `renderPlanSession()`, `planCard()`, `openLogged()`, `doToday()`.
+31. **the programme screen** — `offerBlockStart()` (the new-block start sheet), then what `js/programme-ui.js` is given: `programmeView()`/`programmeCard()` (the view model), `planOf()` (a programme as a block to read, on this phone or not), `sessionsMissing()`, `drawProgrammes()`, and its callbacks `useProgramme()`/`useButton()`, `openStartDate()`, `setRunInOrder()`, `removeProgramme()`/`canRemoveProgramme()`; `programmeOpen()`, `followProgramme()`, `programmeSub()`/`programmeTitle()`, `renderProgrammePage()`; then one planned session: `planWeek()`, `planSessions()`, `planDays()`, `planState()` (a day's mark and words), `renderPlanSession()`, `planCard()`, `openLogged()`, `doToday()`.
 32. **the account screen** — `menuRow()`, `buildLabel()` (also beside the entry screen's Privacy link), `accountValues()` (each row's value), `renderAccountPage()` (the menu, or `renderAccountSub()` when `APP.sub` is set). The profile module's refresh rebuilds the menu and Your data on every tick, but never a settings sub-screen: none shows what those ticks change, and the pain label is an input a rebuild would take the keyboard from.
 33. **the clients screen** — `syncCoachWatch()`, `openClientsPage()`/`openClient()`/`openClientSession()`/`openClientDay()`/`coachBack()`, `clientName()`, `coachAgo()`, `coachExercise()` (a payload entry as an exercise, so it goes through `exerciseHead()`), `coachEntryState()`/`coachProgress()`, `coachTracks()` (an absent `tracking` is a v1 log: all collected), `coachSetLine()`, `coachEntryCard()`, `coachCheckin()`, `coachFinishWords()` (finished, not finished, or not known), `coachSessionView()`, `coachProgram()`/`coachWeeks()`/`coachBlockGrid()`, and `renderClientsPage()` with its four bodies. Reads only what TPCoach hands it, never `STATE` or `PROGRAM`, which are the coach's own training.
 34. **exercise head (shared by Overview and Log)** — `exerciseHead(ex)`, `hintChips()`. The rail colour, name and prescription line. **Change an exercise's identity here only**, so the two views cannot show two different prescriptions for one row.
@@ -124,7 +125,7 @@ order in the file** — keep additions in the matching section, and if you add o
 ## The phone's Back
 
 Back does what the button on screen does, one step at a time: the sheet, the exercise, the session, the
-page, and out of the app only from Home. History entries hold nothing but a depth. `backDepth()` derives
+programme opened from a list, the page, and out of the app only from Home. History entries hold nothing but a depth. `backDepth()` derives
 it from what is on screen, `syncBack()` brings history level after every screen change, and a
 `popstate` runs `stepBack()`. So there is no second record of where the athlete is to disagree with the
 screen. **Anything new that opens on top of something else must be counted in `backDepth()` and closed
@@ -137,7 +138,7 @@ while that screen is still to come.
 
 A refresh (pulling down on a phone) comes back to the same screen; a launch starts on Home. The difference
 is `sessionStorage`, which outlives one and not the other. `savePlace()` runs at the top of `syncBack()`,
-so after every screen change and tap, and again as the page is left (`pagehide`, or hidden). It writes `tp_place_v1`: the route, its sub-screen, the client or planned session
+so after every screen change and tap, and again as the page is left (`pagehide`, or hidden). It writes `tp_place_v1`: the route, its sub-screen, the client, programme or planned session
 open, and the date, week, day and exercise. It holds ids only, nothing typed, logged or read. `HELD` is what
 the last page left. It waits out the sign-in check, and `bootSurface()` hands it to `restorePlace()`, or
 drops it if the check ends without access.
@@ -220,20 +221,21 @@ display summaries only; payloads remain private inside the store until the athle
 Activation writes the selected payload through the existing `loadProgram()` path, so
 `tp_program_v1` remains the one offline workout source and existing position/session behavior does
 not branch on cloud state. If the active cloud row has a newer revision than the cached marker, the
-profile labels the update and waits for an explicit **Update device** action; a reconnect must not
+Programme screen says so and waits for a tap on **Use the update**; a reconnect must not
 replace the prescription underneath an open workout. The pending revision's `meta.changeNote` is
-shown beside that action, and an inactive row with a `meta.startDate` shows it as a suggested
-start — the start-date sheet on activation still decides. Rows a coach publishes through
+shown beside that action, and a waiting programme's `meta.startDate` is its planned date — the
+start-date sheet on activation still decides. Rows a coach publishes through
 `coach_sync.py` are ordinary rows of the athlete's own library.
 
 Import is local-first. The parsed contract payload is written to `tp_program_v1` immediately, a
 browser-generated UUID and `pending: true` are written to `tp_active_program_v1`, and the insert is
 then attempted asynchronously. An offline import therefore remains trainable; the same UUID is
 retried on the next authenticated refresh, making an uncertain retry idempotent. A cached programme
-from before the library phase is never uploaded silently — the profile offers an explicit **Back up
-to library** action. `getState()` lists the library only once it has been read online. `library()` falls back
-to a bounded copy of the other programmes, for showing them offline; only the active programme is
-promised across reloads.
+from before the library phase is never uploaded silently — a quiet line at the bottom of Now
+(`libraryNote()`) offers **Back up to library**. The same line says when the phone is offline, a check
+failed or a programme is still to be saved, and is absent otherwise. `getState()` lists the library only
+once it has been read online. `library()` falls back to a bounded copy of the other programmes, which can
+be shown and activated offline; only the active programme is promised across reloads.
 
 Remove is a soft delete (`deleted_at`) guarded by the row's last-seen `revision`. A zero-row update
 means another device changed it, so the library refreshes and asks the athlete to review rather than
@@ -302,7 +304,7 @@ import rather than re-deriving to whatever Monday it happens to be now. A revisi
 other programme is a **new block**, anchored at `suggestedStart()` — `meta.startDate` if it has
 one, else the Monday after the latest archived block ends, else this week — and `offerBlockStart()`
 opens a sheet to confirm or change it. The suggestion is saved before the sheet opens, so
-dismissing it keeps the suggestion. **Manage** on the Programme screen moves the anchor later, and
+dismissing it keeps the suggestion. **Start date** on the programme's page moves the anchor later, and
 moving it moves every *suggestion*; stored sessions keep their own dates.
 
 **Blocks.** Loading a different programme first calls `retireActiveBlock()`, which archives the
@@ -345,11 +347,8 @@ phone that has just got it.
 after the block's last week, so its last Sunday is still a rest day; in order, once
 `nextInOrder()` has none to offer. A block still to start is a next session, so the days before it are rest days.
 Home and the date view then say **Block finished** and what `afterBlock()` finds, in this order: a
-next programme in the library, an untaken update, or that the coach will send one. It reads the
-library already in memory, so with no signal or signed out it gives the last. Home and the Programme
-tab both ask `nextInLibrary()`, so one never names a programme the other does not show. The library
-also holds old programmes, so one counts as next only if its `startDate` is after this block's
-start, or, with no date, if it changed after the active one and was never trained. Nothing is activated from here:
+programme in Next, an untaken update, or that the coach will send one. It asks `programmePlaces()`, as the
+Programme tab does, so one never names a programme the other does not show. Nothing is activated from here:
 the button opens the Programme tab.
 
 **The schedule is a suggestion, not a commitment.** A **claim** is any stored session carrying a
@@ -376,11 +375,24 @@ Dates are local calendar days throughout, built from local parts by `parseISO()`
 parses a bare `"2026-01-01"` as midnight UTC, which lands on 31 December west of Greenwich and
 would shift a whole block by a day.
 
-### Reading the plan
+### The programme screen
 
-Opening a session on the Programme tab only reads: it draws from the block's own programme and a copy
-of the stored record, and never touches `STATE` or storage. A day's mark comes from `sessionsMark()`,
-as the calendar's does, so the two cannot disagree; a session held only in the account counts as
+Reading never touches `STATE` or storage. Every programme in `programmePlaces()` is drawn from its own
+payload, because exercise ids repeat and because Now can be a programme this phone does not train
+from: `planOf()` then shapes one like a block, and its sessions come from the account alone.
+
+- **A cell stands on the day the session was planned for**, wherever it was logged, and is `done` or
+  `part` by `sessionsMark()`, as the calendar's is, so the two cannot disagree. A session only opened
+  is neither.
+- **The count is left out rather than wrong.** The phone lists recent sessions only, so when the
+  account's outline names one it has not read (`sessionsMissing()`), no count is shown.
+- **What a page offers is what this phone can do.** Start date belongs to the active programme. Remove
+  is not offered for a programme archived here, because its sessions read against that copy.
+  **Use on this device** puts a waiting programme, or the one running elsewhere, on this phone.
+- **After a start moves or a programme is put to use**, `followProgramme()` keeps its page open, in the tab
+  it is now in.
+
+Opening a day draws a copy of the stored record; a session held only in the account counts as
 logged and says it is on another device. Two actions go through the claim. `openLogged()` opens a
 stored session on its own date. `doToday()` starts one on today's date, with two limits:
 
@@ -388,7 +400,7 @@ stored session on its own date. `doToday()` starts one on today's date, with two
   claiming it would carry the logged sets across, so nothing is claimed and today's session is offered.
 - One already logged on another date is started again only after a second yes, and the first stays.
 
-An earlier block is only for reading. One still to start can be started early: `applyClaim()` takes its
+A past programme, or one not on this phone, is only for reading. A block still to start can be started early: `applyClaim()` takes its
 key, because the date itself belongs to the running block.
 
 ## Account-scoped settings

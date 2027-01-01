@@ -35,10 +35,12 @@ reached through a **week strip**, not a list: you almost always want the last on
 with the calendar's marks give that and where you are in the week in one row. Sync state is one line inside Account, never a badge on the home, so it cannot compete
 with today's session for attention.
 
-**The Programme tab is the plan, not its administration.** It opens on what is being trained;
-importing, the library and the block start are rare, so they sit one tap away behind Manage. What
-the athlete has to notice, an update or the next programme, stays on the plan. A session is opened to
-read before it can be started, because a tap made out of curiosity must not claim a date.
+**The Programme tab answers three questions: what am I doing, what is coming, what have I done.** A
+programme is in exactly one of Now, Next and Past, so nothing needs a library to be looked up in, and
+versions, which are the coach's business, are not shown. What is rare (the start date, running in
+order, removing) sits at the bottom of the programme it is about instead of on a screen of its own. A
+session is opened to read before it can be started, because a tap made out of curiosity must not
+claim a date.
 
 The calendar is one continuous scroll of weeks rather than a month/block switch, because a training
 block does not care about month boundaries. It reads as a timeline.

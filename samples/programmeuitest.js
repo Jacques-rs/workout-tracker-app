@@ -110,6 +110,7 @@ console.log("\nthree tabs");
   s.draw(full);
   same(s.pressed(), ["Next · 1"], "a redraw keeps the tab");
   s.ui.show("now");
+  s.draw(full);
   same([s.pressed(), s.calls.length], [["Now"], 1], "the app can set the tab, without being told about it");
 }
 
@@ -136,6 +137,9 @@ console.log("\nthe grid keeps its columns");
   const s = screen({ now: { ...now, weeks: 2, grid }, next: [], past: [] }), row = s.all("pt-days")[1];
   same(s.all("pt-head").map(n => n.textContent), ["Mon", "Tue", "Thu", "Sat"], "a day missing from week 1 still has its column, in weekday order");
   same(row.children.map(n => n.tagName), ["BUTTON", "SPAN", "BUTTON", "BUTTON"], "and leaves a hole, not a shifted week");
+  grid[1].days.push({ day: "Old name", title: "Old name", date: "", state: "done" });
+  s.draw({ now: { ...now, weeks: 2, grid }, next: [], past: [] });
+  same(s.all("pt-head").map(n => n.textContent), ["Mon", "Tue", "Thu", "Sat", ""], "one logged under a name the programme no longer has comes last, and the rest keep theirs");
   grid[1].days = [];
   s.draw({ now: { ...now, weeks: 2, grid }, next: [], past: [] });
   ok(s.text().includes("No sessions this week"), "an empty week says so");
@@ -206,6 +210,11 @@ console.log("\nPast");
     .tap("Past").all("pt-gap").map(n => n.textContent);
   same(gap("2026-08-02", "2026-08-03"), [], "back to back is not a gap");
   same(gap("2026-07-26", "2026-08-03"), ["1 week between"], "one empty week is");
+
+  const dates = (startDate, endDate) => screen({ now: null, next: [], past: [{ ...engine, startDate, endDate }] }, {}, "2027-01-02")
+    .tap("Past").all("prog-meta")[0].textContent;
+  same([dates("2026-08-03", "2026-09-27"), dates("2026-12-07", "2027-01-01"), dates("2027-01-01", "2027-01-02")],
+    ["3 Aug to 27 Sep 2026", "7 Dec 2026 to 1 Jan 2027", "1 Jan to 2 Jan"], "the year is said when it is not this one");
 }
 
 console.log("\na coach's update");
@@ -234,9 +243,11 @@ console.log("\nthe bottom of a programme's page");
   on.tap("Run in order");
   same([on.find("Run in order").attributes["aria-checked"], on.calls[0]], ["true", ["onRunInOrder", "now", false]], "and on, and turns off");
   ok(!screen(full, { canRunInOrder: () => false }).find("Run in order"), "a programme with named weekdays has no such choice");
-  s.tap("Next");
-  ok(s.text().includes("Start dateMon 4 Jan") && !s.find("Start date"), "a waiting one shows its date, which Start will set");
-  s.ui.show("past", "engine");
+  const shown = screen(full, { canStartDate: key => key === "now", canRemove: () => false });
+  ok(shown.find("Start date") && !shown.find("Remove"), "each programme has only what the app says it can change");
+  shown.tap("Next");
+  ok(shown.text().includes("Start dateMon 4 Jan") && !shown.find("Start date"), "a date that cannot be changed is only shown");
+  s.ui.show("past", "engine"); s.draw(full);
   s.tap("Remove from list");
   same(s.calls.pop(), ["onRemove", "engine"], "a past one can be removed from the list");
 }
@@ -271,13 +282,25 @@ console.log("\nnothing to show");
   ok(none.text().includes("Nothing running."), "and no view model at all is an empty screen, not an error");
 }
 
+console.log("\nthe app's own note, and the scroll");
+{
+  const note = () => { const n = document.createElement("p"); n.append("Offline."); return n; };
+  const s = screen(full, { nowNote: note, onLeave: () => s.calls.push(["onLeave", s.ui.place().tab]) });
+  ok(s.text().endsWith("Offline."), "the note is the last thing on Now");
+  ok(screen({ now: null, next: [], past: [] }, { nowNote: note }).text().endsWith("Offline."), "with nothing running too");
+  s.tap("Past");
+  ok(!s.text().includes("Offline."), "and on no other tab");
+  same(s.calls.map(c => c[0]), ["onLeave", "onPlace"], "the app hears before the redraw and after it");
+  same(s.calls[0][1], "now", "the first while the old place still stands");
+}
+
 console.log("\nspoken names and words");
 {
   const bad = [], words = [];
   [["now"], ["next"], ["past"], ["past", "base"]].forEach(([tab, key]) =>
     [full, { now: null, next: [strong, later], past: [] }, { now: null, next: [], past: [] }].forEach(view => {
       const s = screen(view);
-      s.ui.show(tab, key);
+      s.ui.show(tab, key); s.draw(view);
       bad.push(...problems(s.host));
       words.push(s.text(), ...s.controls().map(spoken));
     }));
