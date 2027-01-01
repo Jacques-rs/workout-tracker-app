@@ -2226,15 +2226,20 @@ function circuitParts(ex){return txt(ex&&ex.reps).split(/\s*(?:\+|;|,)\s*/).map(
    whole; `edit` is their working copy, as on a logged row. App-local, never exported. */
 const CIRCUIT_KEYS=["time","rounds","extra","result","minutes"];
 function blankCircuit(){return {mode:"",rounds:"",extra:"",time:"",result:"",minutes:"",load:"",rpe:"",painDuring:"",note:""};}
-/* Older builds kept the whole-circuit answers in the flat fields only. They are taken from
-   there once, where they say something the rounds do not. */
+/* One whole-circuit value. Its working copy follows, unless something else is typed there. */
+function setCircuit(c,k,v){
+  if(c.edit&&k in c.edit&&txt(c.edit[k])===txt(c[k]))c.edit[k]=v;
+  c[k]=v;
+}
+/* The flat fields are the record: Summary and older builds write only there. What they say
+   beyond the rounds is taken as the whole-circuit answer, and they are never changed here,
+   so reading a log cannot alter it. */
 function fillCircuit(e){
-  const c=e.circuit,was=deriveSummary(e.sets);
-  if(!("rpe" in c)){
-    ["load","rpe","painDuring"].forEach(k=>{c[k]=txt(e[k])===was[k]?"":txt(e[k]);});
-    c.note=txt(e.notes);
-  }
-  const blank=blankCircuit();Object.keys(blank).forEach(k=>{if(!(k in c))c[k]=blank[k];});
+  const c=e.circuit,blank=blankCircuit();
+  Object.keys(blank).forEach(k=>{if(!(k in c))c[k]=blank[k];});
+  const says=circuitSums(e);
+  Object.keys(says).forEach(k=>{if(txt(e[k])!==says[k])setCircuit(c,k,txt(e[k]));});
+  if(txt(e.notes)!==txt(c.note))setCircuit(c,"note",txt(e.notes));
 }
 function circuitState(e,ex){
   /* Keep the object identity stable while fields are being edited: every input on screen
@@ -2254,8 +2259,9 @@ function circuitState(e,ex){
 /* Anything logged or typed, for a circuit. A note alone is not. */
 function circuitHasData(e){const c=e&&e.circuit;
   return !!((e&&e.sets&&e.sets.length)||draftDirty(e)||(c&&(editPending(c)||
-    CIRCUIT_KEYS.concat("load","rpe","painDuring").some(k=>txt(c[k])&&!(k==="rounds"&&txt(c[k])==="0")))));
+    hasResult({...c,rounds:txt(c.rounds)==="0"?"":c.rounds}))));
 }
+function hasResult(c){return CIRCUIT_KEYS.concat("load","rpe","painDuring").some(k=>txt(c[k]));}
 
 /* ---------- what the "reps" field actually measures ----------
    `reps` is prose, and in a real block roughly two rows in five prescribe something
@@ -3346,8 +3352,8 @@ function renumber(e){(e.sets||[]).forEach((r,i)=>{r.set=i+1;});return e.sets;}
 /* Editing a logged row works on a copy kept on the row as `edit`: autosaved like a draft,
    never exported (exportSets names its keys), and only a Save tap writes it back. */
 const ROW_KEYS=["load","reps","rpe","painDuring","note"],EDIT_KEYS=ROW_KEYS.concat(CIRCUIT_KEYS);
-function openRowEdit(r){
-  if(!r.edit){r.edit={};EDIT_KEYS.forEach(k=>{if(k in r)r.edit[k]=txt(r[k]);});}
+function openRowEdit(r,keys){
+  if(!r.edit){r.edit={};(keys||EDIT_KEYS).forEach(k=>{if(k in r)r.edit[k]=txt(r[k]);});}
   return r.edit;
 }
 function editedKeys(r){return r&&r.edit?EDIT_KEYS.filter(k=>k in r.edit&&txt(r.edit[k])!==txt(r[k])):[];}
@@ -3502,10 +3508,7 @@ function normalizeEntry(e,stored){
     if(JSON.stringify(e.circuit)!==had)changed=true;
   }else if(e.circuit!=null){e.circuit=null;changed=true;}
   if(typeof e.summaryAuto!=="boolean"){e.summaryAuto=true;changed=true;}
-  if(changed){
-    if(e.circuit&&e.circuit.mode!=="final")syncCircuitSummary(e);
-    else if(!(e.circuit&&e.circuit.mode==="final"))applyDerivedSummary(e);
-  }
+  if(changed&&!e.circuit)applyDerivedSummary(e);
   return changed;
 }
 
@@ -3797,6 +3800,8 @@ function loggedById(ex){
   const name=exerciseName(ex);
   return (sessionIndex().byId.get(txt(ex.id))||[]).filter(r=>exerciseName(txt(r.name)?r:prescribedThen(r)||{})===name);
 }
+/* A circuit's result has no sets, so it says nothing to a lift of the same name. */
+function comparable(ex,r){return r.sets.length>0||!!circuitOf(ex);}
 /* The most recent committed sets for this exercise from a session STRICTLY BEFORE
    `date`. Id first, then the normalised name; null when there is genuinely nothing,
    because the logger prints nothing rather than an empty row. */
@@ -3805,7 +3810,7 @@ function lastLoggedFor(ex,date){
   const idx=sessionIndex();
   let best=null;
   /* Strictly greater, and ids are scanned first, so an id match wins a same-date tie. */
-  const consider=r=>{if(r.date<date&&(!best||r.date>best.date))best=r;};
+  const consider=r=>{if(r.date<date&&comparable(ex,r)&&(!best||r.date>best.date))best=r;};
   loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
   return best;
@@ -3817,7 +3822,7 @@ function previousFor(ex,date,at){
   if(!ex||!parseISO(date))return null;
   const c=at||STATE,idx=sessionIndex(),week=Number(c.week)-1;
   let best=null;
-  const consider=r=>{if(r.date<date&&r.block===txt(c.block)&&r.day===txt(c.day)&&
+  const consider=r=>{if(r.date<date&&comparable(ex,r)&&r.block===txt(c.block)&&r.day===txt(c.day)&&
     r.week===week&&(!best||r.date>best.date))best=r;};
   loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
@@ -3942,10 +3947,14 @@ function deleteSet(e,idx,unit,ex){
 }
 function deleteRound(e,idx,ex){
   shrinkPlan(ex,e);
-  const was=roundsSays(e);
-  e.sets.splice(idx,1);renumber(e);e.circuit.rounds=e.sets.length||"";
-  if(e.reps===was)e.reps="";
-  syncCircuitSummary(e);
+  changeCircuit(ex,e,()=>{e.sets.splice(idx,1);renumber(e);e.circuit.rounds=e.sets.length||"";});
+  /* With no round left there is nothing for a total time or an effort to be about. */
+  if(!e.sets.length)clearCircuit(e);
+}
+/* Back to nothing logged. The note stays: it is the athlete's, not the result's. */
+function clearCircuit(e){
+  e.sets=[];e.circuit={...blankCircuit(),mode:e.circuit.mode,note:txt(e.notes)};
+  e.load=e.reps=e.rpe=e.painDuring="";e.summaryAuto=true;delete e.ask;
 }
 /* For the End exercise sheet, whose confirmation already counts the typed set. Only
    *dirty* — a draft still showing the previous set's values is not a set that happened. */
@@ -3954,16 +3963,18 @@ function commitDraftIfDirty(e,unit,s){
 }
 /* One tap is one round done as prescribed. Older builds had fields for the round in progress;
    one typed there is logged as typed. */
-function commitCircuitRound(e,s){
+function commitCircuitRound(ex,e,s){
   const d=draftDirty(e)?e.draft:blankDraft();
-  e.sets.push({set:e.sets.length+1,load:txt(d.load),reps:txt(d.reps)||AS_PRESCRIBED,rpe:txt(d.rpe),
-    painDuring:txt(d.painDuring),note:txt(d.note)});
-  e.circuit.rounds=e.sets.length;e.draft=blankDraft();
-  syncCircuitSummary(e);stampLastSet(s);
+  changeCircuit(ex,e,()=>{
+    e.sets.push({set:e.sets.length+1,load:txt(d.load),reps:txt(d.reps)||AS_PRESCRIBED,rpe:txt(d.rpe),
+      painDuring:txt(d.painDuring),note:txt(d.note)});
+    e.circuit.rounds=e.sets.length;e.draft=blankDraft();
+  },txt(d.painDuring)?["painDuring"]:[]);
+  stampLastSet(s);
 }
 /* Every typed-but-unlogged set or round on the open session, plus every unsaved edit of a
    logged one (`row`) or of a whole circuit (`whole`). A done exercise has no open editor.
-   `fresh` is a result that has never been saved. */
+   `fresh` is a result that has never been saved; a note on its own is not one. */
 function typedDrafts(s){
   const list=[];
   dayExercises().forEach(ex=>{
@@ -3971,7 +3982,8 @@ function typedDrafts(s){
     if(!e)return;
     e.sets.forEach(row=>{if(editPending(row))list.push({ex,e,spec,row});});
     if(spec&&e.circuit&&editPending(e.circuit))
-      list.push({ex,e,spec,row:e.circuit,whole:true,fresh:!e.done&&circuitState(e,ex).mode==="final"});
+      list.push({ex,e,spec,row:e.circuit,whole:true,
+        fresh:!e.done&&circuitState(e,ex).mode==="final"&&hasResult(e.circuit.edit)});
     if(e.done||!draftDirty(e)||(spec&&circuitState(e,ex).mode==="final"))return;
     list.push({ex,e,spec});
   });
@@ -4019,9 +4031,8 @@ function confirmTypedDrafts(then,after){
       if(row){
         if(!log){delete row.edit;return;}
         if(whole){saveWhole(ex,e);if(fresh)markDone(e);return;}
-        saveRowEdit(row);
-        if(spec)syncCircuitSummary(e);else applyDerivedSummary(e,metricOf(ex).unit);
-      }else if(log){if(spec)commitCircuitRound(e,s);else commitSet(e,metricOf(ex).unit,s);}
+        if(spec)saveRound(ex,e,row);else{saveRowEdit(row);applyDerivedSummary(e,metricOf(ex).unit);}
+      }else if(log){if(spec)commitCircuitRound(ex,e,s);else commitSet(e,metricOf(ex).unit,s);}
       else e.draft=spec||!e.sets.length?blankDraft():seedDraft(e.sets[e.sets.length-1]);
     });
     STATE.setEdit=null;WHOLE_OPEN="";
@@ -6027,7 +6038,7 @@ function addSetButton(ex,e,s,onchange,className){
     if((!spec||spec.target)&&(!finished||loggedCount(e)>=targetSets(ex,e))){setPlan(ex,e,Math.min(planMax(ex),n+1));saveSession(s);}
     onchange("");
   };
-  b.hidden=Math.max(targetSets(ex,e),loggedCount(e))>=planMax(ex);
+  b.hidden=!(spec&&!spec.target)&&Math.max(targetSets(ex,e),loggedCount(e))>=planMax(ex);
   return b;
 }
 /* Remove, while the last set, number `n`, is an extra one not logged yet; else null. A set
@@ -6076,10 +6087,10 @@ function confirmEndExercise(ex,e,s,idx,onchange,metric){
   const body=el("div");body.append(sheetActions(primary,()=>{
     const undo=undoPoint(s);
     if(!spec)commitDraftIfDirty(e,metric.unit,s);
-    else if(draftDirty(e))commitCircuitRound(e,s);
+    else if(draftDirty(e))commitCircuitRound(ex,e,s);
     /* Skipped, so its box was left empty, or cleared: that is saved too. */
     if(spec&&none&&e.circuit&&editPending(e.circuit))saveWhole(ex,e);
-    if(spec&&!none)finishCircuit(ex,e);else markDone(e);
+    if(spec&&!none)finishCircuit(e);else markDone(e);
     if(!saveSession(s)){undo();onchange("");
       toast(none?"Exercise not skipped":spec?"Circuit not ended":"Exercise not ended");return;}
     if(none&&viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
@@ -6803,7 +6814,7 @@ function buildSummaryPanel(host,ex,e,s){
   const wrap=el("div",{className:"log tight"+(SETTINGS.painPerExercise?"":" nopain")});
   /* A circuit's load, effort and pain are its whole-circuit answers, the ones its screen shows. */
   const write=(k,v)=>{e.summaryAuto=false;
-    if(circuitOf(ex)&&k!=="reps")setWhole(ex,e,k,v);else e[k]=v;
+    if(circuitOf(ex)&&k!=="reps"){setWhole(ex,e,k,v);if(BOX)BOX(k);}else e[k]=v;
     saveSession(s);};
   const mk=(k,label,type,attrs,unit)=>{
     const inp=el("input",{type,value:e[k]??"",attrs});
@@ -6826,11 +6837,11 @@ function buildSummaryPanel(host,ex,e,s){
   }
   host.append(wrap);
   const nt=el("textarea",{value:e.notes||"",attrs:{placeholder:"Notes…"}});
-  nt.oninput=()=>{e.notes=nt.value;if(circuitOf(ex))setWhole(ex,e,"note",nt.value);saveSession(s);};
+  nt.oninput=()=>{e.notes=nt.value;if(circuitOf(ex)){setWhole(ex,e,"note",nt.value);if(BOX)BOX("note");}saveSession(s);};
   host.append(el("div",{className:"full"},[el("label",{className:"lbl"},"Notes"),nt]));
   host._refresh=()=>{
     load.inp.value=e.load??"";reps.inp.value=e.reps??"";
-    rpe.inp._setValue(e.rpe);
+    rpe.inp._setValue(e.rpe);nt.value=e.notes||"";
     if(pain){pain.inp.value=e.painDuring??"";pain.inp._check();}
   };
 }
@@ -6857,13 +6868,15 @@ function hintChips(hints){
 const AS_PRESCRIBED="As prescribed";
 /* Whose whole-circuit fields are open, and whose result box shows load and note. In memory only. */
 let WHOLE_OPEN="",RESULT_MORE="";
+/* Repaints one field of the whole-circuit fields on screen, for Summary to call. */
+let BOX=null;
 function wholeOpen(ex,e){return WHOLE_OPEN===ex.id||editPending(e.circuit);}
 
-/* The headline a coach reads first. Both syncs keep a headline typed in Summary when there
-   is nothing of their own to put in its place. */
+/* The headline a coach reads first. A round count tapped off in an older build can carry
+   extra reps and a result too. */
 function roundsSays(e){
-  const n=loggedCount(e);
-  return [n?`${n} round${n===1?"":"s"}`:"",txt(e.circuit&&e.circuit.time)].filter(Boolean).join(" · ");
+  const n=loggedCount(e),c=e.circuit||{},extra=txt(c.extra)?`${txt(c.extra)} reps`:"";
+  return [[n?`${n} round${n===1?"":"s"}`:"",extra].filter(Boolean).join(" + "),txt(c.time),txt(c.result)].filter(Boolean).join(" · ");
 }
 function resultSays(ex,c){
   const kind=circuitOf(ex).kind,n=txt(c.rounds),extra=txt(c.extra),time=txt(c.time),result=txt(c.result);
@@ -6875,34 +6888,48 @@ function resultSays(ex,c){
 }
 /* What the athlete said about the whole circuit outranks its rounds, except pain: the worst
    score given anywhere is the headline, so a bad round is never hidden. */
-function syncCircuitSummary(e){
-  const c=e.circuit||blankCircuit(),d=deriveSummary(e.sets||[]);
-  e.load=txt(c.load)||d.load;
-  e.rpe=txt(c.rpe)||d.rpe;
-  e.painDuring=pickMax([txt(c.painDuring),d.painDuring].filter(Boolean));
-  e.reps=roundsSays(e)||e.reps;
+function circuitSums(e){
+  const c=e.circuit,d=deriveSummary(c.mode==="final"?[]:e.sets);
+  return {load:txt(c.load)||d.load,rpe:txt(c.rpe)||d.rpe,
+    painDuring:pickMax([txt(c.painDuring),d.painDuring].filter(Boolean))};
 }
-function syncFinalCircuit(ex,e){
-  const c=circuitState(e,ex);
-  e.reps=resultSays(ex,c)||e.reps;e.load=txt(c.load);e.rpe=txt(c.rpe);e.painDuring=txt(c.painDuring);
+function circuitSays(ex,e){
+  return {...circuitSums(e),reps:e.circuit.mode==="final"?resultSays(ex,e.circuit):roundsSays(e)};
 }
-function syncCircuit(ex,e){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}
-/* One whole-circuit value, written from outside its own fields. Their working copy follows,
-   or it would look like an unsaved change. */
+/* Every change to a circuit goes through here. A flat field follows it while the field still
+   says what the circuit says. One that was corrected is kept until the athlete answers the
+   same thing again (`said`); a blank headline is filled once there is a new one. */
+function changeCircuit(ex,e,change,said){
+  const was=circuitSays(ex,e);
+  change();
+  const now=circuitSays(ex,e);
+  Object.keys(now).forEach(k=>{
+    if((said||[]).includes(k)||txt(e[k])===was[k]||(k==="reps"&&!txt(e.reps)&&now.reps!==was.reps))e[k]=now[k];
+  });
+}
+/* One whole-circuit value, written from outside its own fields. */
 function setWhole(ex,e,k,v){
-  const c=circuitState(e,ex);c[k]=v;if(c.edit)c.edit[k]=v;
-  if(k!=="note")syncCircuit(ex,e);
+  const c=circuitState(e,ex);
+  if(k==="note"){e.notes=v;setCircuit(c,k,v);}
+  else changeCircuit(ex,e,()=>setCircuit(c,k,v),[k]);
 }
 /* Writes the whole-circuit fields to the log. */
 function saveWhole(ex,e){
-  const c=circuitState(e,ex),final=c.mode==="final",says=()=>final?resultSays(ex,c):roundsSays(e);
-  const was=says(),noted=editedKeys(c).includes("note");
-  saveRowEdit(c);
-  if(e.reps===was)e.reps="";
-  if(noted)e.notes=c.note;
-  syncCircuit(ex,e);
+  const c=circuitState(e,ex),keys=editedKeys(c),final=c.mode==="final",time=txt(c.time);
+  const typed=!final&&keys.includes("time")&&txt(e.reps)&&txt(e.reps)!==roundsSays(e);
+  changeCircuit(ex,e,()=>saveRowEdit(c),final&&keys.some(k=>CIRCUIT_KEYS.includes(k))?keys.concat("reps"):keys);
+  if(keys.includes("note"))e.notes=c.note;
+  /* A headline typed in Summary keeps its words and gets the time. */
+  if(typed){
+    const end=" · "+time,kept=time&&e.reps.endsWith(end)?e.reps.slice(0,-end.length):e.reps;
+    e.reps=[kept,kept.includes(txt(c.time))?"":txt(c.time)].filter(Boolean).join(" · ");
+  }
 }
-function finishCircuit(ex,e){syncCircuit(ex,e);markDone(e);e.ask={n:0,key:"rpe"};}
+/* A round's `reps` is its own time, not the headline. */
+function saveRound(ex,e,row){
+  changeCircuit(ex,e,()=>saveRowEdit(row),editedKeys(row).filter(k=>k!=="reps"));
+}
+function finishCircuit(e){markDone(e);e.ask={n:0,key:"rpe"};}
 
 function circuitPlan(ex,spec){
   const box=el("div",{className:"circuitplan"});
@@ -6929,18 +6956,24 @@ function circuitRow(value,extra,label,onopen,state,num){
 /* The fields of a round or of the whole circuit, over its working copy. `list` is
    [key, label, placeholder, keyboard]; RPE, pain and note draw their own. */
 function circuitFields(ex,data,list,onchange,changed){
-  const grid=el("div",{className:"circuitresult"});
+  const grid=el("div",{className:"circuitresult"}),show={};
+  grid._show=k=>{if(show[k])show[k]();};
   list.forEach(([k,label,placeholder,mode])=>{
-    if(k==="rpe"){grid.append(field("RPE",rpeButton(data.rpe,ex.rpe,v=>{data.rpe=v;changed();onchange("");})));return;}
+    if(k==="rpe"){
+      const btn=rpeButton(data.rpe,ex.rpe,v=>{data.rpe=v;changed();onchange("");});
+      show.rpe=()=>btn._setValue(data.rpe);
+      grid.append(field("RPE",btn));return;}
     if(k==="painDuring"){
       if(!SETTINGS.painPerExercise)return;
       const pain=el("input",{type:"number",value:txt(data.painDuring),attrs:{min:0,max:10,placeholder:"0","aria-label":painLbl()}});
       const why=guardPain(pain,v=>{data.painDuring=v;changed();});
+      show.painDuring=()=>{if(txt(pain.value)!==txt(data.painDuring)){pain.value=txt(data.painDuring);pain._check();}};
       grid.append(field(painLbl(),pain,"/10",painAsked(ex)?"asked":""),why);return;}
     const asDone=k==="reps"&&txt(data.reps)===AS_PRESCRIBED;
     const inp=el("input",{type:"text",value:asDone?"":txt(data[k]),
       attrs:{placeholder:placeholder||"optional",inputmode:mode||"text","aria-label":label}});
     inp.oninput=()=>{data[k]=k==="reps"?txt(inp.value)||AS_PRESCRIBED:inp.value;changed();};
+    if(k!=="reps")show[k]=()=>{inp.value=txt(data[k]);};
     const node=field(label,inp);
     grid.append(k==="note"?el("div",{className:"full"},node):node);
   });
@@ -6995,10 +7028,10 @@ function buildRounds(host,ex,e,s,idx,onchange){
   const pick=i=>()=>{WHOLE_OPEN=i==null?ex.id:"";STATE.setEdit=i;onchange("");};
   const list=el("div",{className:"setrows"});
   const open=(title,data,fields)=>{
-    const tag=unsavedTag(data);
+    const tag=unsavedTag(data),grid=circuitFields(ex,data.edit,fields,onchange,()=>{tag.hidden=!editPending(data);saveSession(s);});
     list.append(el("div",{className:"setrow",attrs:{"data-state":"current"}},[
-      el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},title),tag]),
-      circuitFields(ex,data.edit,fields,onchange,()=>{tag.hidden=!editPending(data);saveSession(s);})]));
+      el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},title),tag]),grid]));
+    if(data===c)BOX=k=>{grid._show(k);tag.hidden=!editPending(c);};
   };
   const remove=plan&&!reached&&edit==null&&!whole?removeSetButton(ex,e,s,total,onchange):null;
   for(let i=0;i<total;i++){
@@ -7017,7 +7050,8 @@ function buildRounds(host,ex,e,s,idx,onchange){
     }
   }
   const question=edit==null&&!whole&&finished?questionNode(ex,e,s,onchange):null;
-  if(whole){openRowEdit(c);open("Whole circuit",c,WHOLE_FIELDS);}
+  /* Only the answers about the whole circuit: the count is the rounds' own. */
+  if(whole){openRowEdit(c,WHOLE_FIELDS.map(f=>f[0]));open("Whole circuit",c,WHOLE_FIELDS);}
   else if(n){
     list.append(circuitRow("Total time",txt(c.time)||"add",`Total time${txt(c.time)?": "+txt(c.time):""}. Tap to change.`,pick(null),"whole"));
     const felt=setExtras({rpe:c.rpe,painDuring:c.painDuring}).join(" · ");
@@ -7031,17 +7065,19 @@ function buildRounds(host,ex,e,s,idx,onchange){
     const save=el("button",{className:"primary"},whole?"Save":`Save round ${edit+1}`);
     save.onclick=()=>{
       const undo=undoPoint(s);
-      if(whole)saveWhole(ex,e);else{saveRowEdit(rows[edit]);syncCircuitSummary(e);}
+      if(whole)saveWhole(ex,e);else saveRound(ex,e,rows[edit]);
       if(!saveSession(s)){undo();onchange("");toast(whole?"Change not saved":`Change to round ${edit+1} not saved`);return;}
       STATE.setEdit=null;WHOLE_OPEN="";onchange("");
     };
     circuitActions(host,save,cancelButton(whole?c:rows[edit],s,onchange),whole?null:removeButton("Remove round",()=>{
-      const was=e.done;
+      const was=e.done,about=rows.length===1&&(editPending(c)||WHOLE_FIELDS.some(f=>txt(c[f[0]])));
       if(was)reopenExercise(ex,e);
       deleteRound(e,edit,ex);
       /* An extra round taken off still leaves every planned one done. */
       if(was&&e.sets.length&&e.sets.length>=roundPlan(ex,e,spec))markDone(e);
-      STATE.setEdit=null;saveSession(s);onchange("");
+      STATE.setEdit=null;
+      if(saveSession(s)&&about)toast("Round removed, with the circuit's time and effort");
+      onchange("");
     }));
     return;
   }
@@ -7053,8 +7089,8 @@ function buildRounds(host,ex,e,s,idx,onchange){
     [`Round ${n+1}${plan?" of "+plan:""} done`].concat(typed?roundExtras(e.draft):[]).join(" · "));
   main.onclick=()=>{
     const undo=undoPoint(s),last=reached||(plan>0&&n+1>=plan);
-    if(!reached){delete e.ask;commitCircuitRound(e,s);}
-    if(last)finishCircuit(ex,e);
+    if(!reached){delete e.ask;commitCircuitRound(ex,e,s);}
+    if(last)finishCircuit(e);
     if(!saveSession(s)){undo();onchange("");toast(reached?"Circuit not finished":`Round ${n+1} not logged`);return;}
     if(!reached){JUST={id:ex.id,n:n+1};if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}}
     toast(last?`Circuit complete · ${e.sets.length} round${e.sets.length===1?"":"s"} logged`:`Round ${n+1} logged`);
@@ -7082,7 +7118,7 @@ function buildResult(host,ex,e,s,idx,onchange){
   }
   const data=openRowEdit(c),all=finished||RESULT_MORE===ex.id||["load","rpe","painDuring","note"].some(k=>txt(data[k]));
   const save=el("button",{className:"primary"}),tag=unsavedTag(c);tag.hidden=tag.hidden||!finished;
-  const filled=()=>CIRCUIT_KEYS.concat("load","rpe","painDuring").some(k=>txt(data[k]));
+  const filled=()=>hasResult(data);
   const skip=finished?null:skipCircuit(ex,e,s,idx,onchange,"Skip exercise");
   const paint=()=>{
     save.textContent=["Save result",resultSays(ex,data),setSays({load:data.load})].concat(setExtras(data)).filter(Boolean).join(" · ");
@@ -7091,22 +7127,20 @@ function buildResult(host,ex,e,s,idx,onchange){
   const rated=k=>finished||txt(data[k]);
   const fields=resultFields(spec).concat(rated("rpe")?[["rpe"]]:[],rated("painDuring")?[["painDuring"]]:[],
     all?[LOAD_FIELD,["note","Note"]]:[]);
+  const grid=circuitFields(ex,data,fields,onchange,()=>{paint();saveSession(s);});
   host.append(el("div",{className:"setrow",attrs:{"data-state":"current"}},[
-    el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},spec.label+" result"),tag]),
-    circuitFields(ex,data,fields,onchange,()=>{paint();saveSession(s);})]));
-  paint();
+    el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},spec.label+" result"),tag]),grid]));
+  paint();BOX=k=>{grid._show(k);paint();};
   save.onclick=()=>{
     if(!filled()){toast(finished?"Add a result or remove it":"Add a result or use Skip exercise");return;}
     const undo=undoPoint(s),first=!e.done;
-    saveWhole(ex,e);if(first)finishCircuit(ex,e);else markDone(e);
+    saveWhole(ex,e);if(first)finishCircuit(e);else markDone(e);
     if(!saveSession(s)){undo();onchange("");toast("Result not saved");return;}
     WHOLE_OPEN="";toast("Result saved");onchange("");
   };
   if(finished){
     circuitActions(host,save,cancelButton(c,s,onchange),removeButton("Remove result",()=>{
-      reopenExercise(ex,e);
-      e.sets=[];e.circuit={...blankCircuit(),mode:"final",note:txt(e.notes)};
-      e.load=e.reps=e.rpe=e.painDuring="";e.summaryAuto=true;delete e.ask;
+      reopenExercise(ex,e);clearCircuit(e);
       WHOLE_OPEN="";saveSession(s);onchange("");
     }));
     return;
@@ -7119,6 +7153,7 @@ function buildResult(host,ex,e,s,idx,onchange){
 
 function buildCircuitEditor(host,ex,e,s,idx,onchange){
   const c=circuitState(e,ex),body=el("div",{className:"setblock"});
+  BOX=null;
   host.append(circuitPlan(ex,circuitOf(ex)),body);
   (c.mode==="final"?buildResult:buildRounds)(body,ex,e,s,idx,onchange);
 }

@@ -457,7 +457,7 @@ round rows are complementary.
 
 Flat `rpe` is the athlete's answer for the whole circuit, or the highest round's when they gave
 none. Flat `painDuring` is the highest score given anywhere, so read the rows to see where it
-was. Either kind can appear the other way round in an older log: a round count with `sets: []`,
+was. Any flat field can still be the athlete's own correction, and then it stands. Either kind can appear the other way round in an older log: a round count with `sets: []`,
 or an AMRAP with rows.
 
 For a circuit, never discard the flat `reps` merely because `sets[]` is non-empty: the rows

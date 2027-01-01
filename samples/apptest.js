@@ -490,7 +490,7 @@ console.log("\nwhat kind of circuit it is");
   is(app.circuitParts({reps:"200 m row, 15 kg KB swing, 10 pull-ups"}),
     ["200 m row","15 kg KB swing","10 pull-ups"],"comma-separated rounds read just as clearly");
   const legacyCircuit=app.blankEntry();legacyCircuit.reps="Time 10:22";legacyCircuit.load="16";
-  app.circuitState(legacyCircuit,forTime);app.syncFinalCircuit(forTime,legacyCircuit);
+  app.circuitState(legacyCircuit,forTime);app.saveWhole(forTime,legacyCircuit);
   is(legacyCircuit.reps,"Time 10:22","opening the new result editor preserves a legacy circuit headline");
 
 }
@@ -756,6 +756,120 @@ console.log("\none conditioning screen");
   assert(!!row(/Time 10:22/), "a circuit logged before circuits had a screen keeps its headline");
   row(/Time 10:22/).onclick(); press(/^Save result/);
   is([out().reps, out().load], ["Time 10:22", "16"], "through an edit as well");
+
+  /* An old record says what it said, corrected in Summary or not, opened and saved. */
+  const flat = x => [x.done, x.load, x.reps, x.rpe, x.painDuring, x.notes, x.sets];
+  const look = re => { const b = row(re); if(b){ b.onclick(); press(/^Cancel$/); } };
+  const three = [round(1, { rpe: "9", painDuring: "3", load: "16" }), round(2, { load: "16" }), round(3, { load: "16" })];
+  const plain = [round(1), round(2), round(3)];
+  const corrected = { load: "24", reps: "3 rounds, scaled to rings", rpe: "7", painDuring: "1", notes: "redone", summaryAuto: false };
+  const cleared = { load: "", reps: "", rpe: "", painDuring: "", notes: "", summaryAuto: false };
+  [["quick", "3 rounds", plain, { reps: "3 rounds · 9:58", rpe: "8", painDuring: "2", notes: "ok" }, { rounds: 3, time: "9:58", note: "ok" }],
+   ["quick", "AMRAP 12", plain, { reps: "3 rounds + 4 reps · 9:58" }, { rounds: 3, extra: "4", time: "9:58" }],
+   ["details", "3 rounds", three, { load: "16", reps: "3 rounds", rpe: "9", painDuring: "3" }, { rounds: 3 }],
+   ["final", "AMRAP 12", [], { load: "20", reps: "4 rounds + 2 reps", rpe: "8", painDuring: "2", notes: "n" }, { rounds: "4", extra: "2", load: "20", note: "n" }],
+   ["final", "3 rounds for time", [], { reps: "3 rounds · 12:34" }, { rounds: "3", time: "12:34" }]
+  ].forEach(([mode, sets, rows, e, circuit]) => [["as logged", {}], ["corrected", corrected], ["cleared", cleared]].forEach(([how, over]) => {
+    [ex] = setup({ sets, reps: "10 burpees", logHint: "Knee pain" });
+    const stored = { done: true, load: "", reps: "", rpe: "", painDuring: "", notes: "", sets: rows, ...e, ...over };
+    store40(ex, { ...stored, sets: rows.map(r => ({ ...r })), circuit: { mode, ...old, ...circuit } });
+    look(/Total time/); look(/^✓|Round done/); app.saveSession(app.getSession()); app.renderMain();
+    is(flat(out()), flat({ ...stored, sets: rows.map(r => round(r.set, r)) }), `an old ${sets} in ${mode} mode, ${how}, still says that once opened and saved`);
+  }));
+  store40(ex = setup({ sets: "3 rounds", reps: "10 burpees", logHint: "Knee pain" })[0], { load: "16", reps: "3 rounds", rpe: "9", painDuring: "1",
+    summaryAuto: false, sets: three.map(r => ({ ...r })), circuit: { ...old, mode: "details", rounds: 3 } });
+  assert(/pain 1/.test(row(/Effort/).text), "a corrected pain is the one shown");
+  row(/Effort/).onclick(); type(box(0), "9:58"); press(/^Save$/);
+  is([out().reps, out().painDuring], ["3 rounds · 9:58", "1"], "and a new total time leaves it alone");
+  row(/Round done|16 kg/).onclick(); type(painInputIn(logCardNode()), "5"); press(/^Save round 1$/);
+  is(out().painDuring, "5", "until a pain score is given again: then the worst is the headline");
+
+  /* Typed in Summary, it stays until the same thing is answered again. */
+  const summary = c => c.findAll(x => x.classList.contains("tight"))[0].findAll(x => x.tagName === "INPUT");
+  const noteBox = c => c.findAll(x => x.tagName === "TEXTAREA")[0];
+  const inBox = c => c.findAll(x => x.classList.contains("circuitresult"))[0].findAll(x => x.tagName === "INPUT");
+  const tap = (c, re) => buttonOf(c, re).onclick();
+  const more = c => { const b = buttonOf(c, /load or note/); if(b) b.onclick(); return c; };
+  const open = (c, re, n) => c.findAll(x => x.classList.contains("setrow") && x.tagName === "BUTTON").filter(x => re.test(x.text))[n || 0].onclick();
+  const removeRound = (c, n) => { open(c, /Round done/, n); const b = buttonOf(c, /^Remove round$/); b.onclick(); b.onclick(); };
+  let c;
+  [ex] = setup({ sets: "2 rounds", reps: "10 swings", logHint: "Knee pain" });
+  press(/^Round 1 of 2 done$/); press(/^Round 2 of 2 done$/);
+  c = logCardNode(); type(summary(c)[1], "2 rounds, scaled"); answer(c, 8);
+  is([out().reps, out().rpe], ["2 rounds, scaled", "8"], "a typed Result survives the effort answer");
+  type(summary(c)[0], "24"); type(summary(c)[2], "2");
+  is([out().reps, out().load, out().painDuring], ["2 rounds, scaled", "24", "2"], "and a load and pain typed beside it");
+  open(c, /Total time/); type(inBox(c)[0], "9:00"); tap(c, /^Save$/);
+  is(out().reps, "2 rounds, scaled · 9:00", "a total time is added to it");
+  open(c, /Total time/); type(inBox(c)[0], "9:30"); tap(c, /^Save$/);
+  is(out().reps, "2 rounds, scaled · 9:30", "and changed in it");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = logCardNode(); type(inBox(c)[0], "4"); tap(c, /^Save result/); type(summary(c)[1], "4 rounds + 3, scaled"); answer(c, 8);
+  is([out().reps, out().rpe], ["4 rounds + 3, scaled", "8"], "the same on a result");
+
+  /* The result box and Summary on one card. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = more(logCardNode()); type(inBox(c)[0], "4"); type(inBox(c)[3], "grip went"); tap(c, /^Save result/);
+  is(noteBox(c).value, "grip went", "a note saved in the box is in Summary too");
+  type(noteBox(c), noteBox(c).value + ", hot");
+  is(out().notes, "grip went, hot", "so typing there adds to it");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = more(logCardNode()); type(inBox(c)[0], "4"); type(inBox(c)[3], "grip went");
+  type(noteBox(c), "hot"); type(summary(c)[0], "24");
+  is([inBox(c)[3].value, entry(ex).circuit.edit.note, out().notes], ["grip went", "grip went", "hot"], "Summary does not replace what is typed in the box");
+  is([inBox(c)[2].value, main()], ["24", "Save result · 4 rounds · 24 kg · note"], "and shows in a field of the box not typed in");
+  tap(c, /^Save result/);
+  is([out().notes, out().load], ["grip went", "24"], "Save logs what the box shows");
+
+  /* Looking at the whole circuit, then removing a round, is not a change to it. */
+  [ex] = setup({ sets: "3 rounds", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });
+  press(/^Round 1 of 3 done$/); press(/^Round 2 of 3 done$/);
+  c = logCardNode(); open(c, /Total time/); removeRound(c, 1);
+  assert(!/changed, not saved/.test(c.text), "no false 'changed, not saved'");
+  is([app.typedDrafts(app.getSession()).length, main(), out().reps], [0, "Round 2 of 3 done", "1 round"], "nothing for Finish to ask, and the next round is next");
+
+  /* With no round left there is nothing for a time or an effort to be about. */
+  [ex] = setup({ sets: "1 round", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });
+  press(/^Round 1 of 1 done$/); answer(logCardNode(), 9); row(/Total time/).onclick(); type(box(0), "11:40"); press(/^Save$/);
+  removeRound(logCardNode(), 0);
+  is([flat(out()), app.entryState(entry(ex))], [[false, "", "", "", "", "", []], "todo"], "removing the only round takes its total time and effort with it");
+  assert(/time and effort/.test(said()), "and says so");
+  press(/^Skip exercise$/); sheetButton(/^Skip exercise$/).onclick();
+  is(flat(out()), [true, "", "", "", "", "", []], "a skip after that exports a skip");
+
+  /* A lift is not compared with a circuit of the same name. */
+  [ex] = setup({ sets: "3", reps: "8", name: "Sled push" });
+  const now = app.getSession(), before = (days, day, e) => { const date = app.addDays(app.todayISO(), -days);
+    store.set(`tp_sess_v1::${date}::${day}`, JSON.stringify({ ...now, day, date, week: 1, status: "sealed",
+      entries: { zz: { ...app.blankEntry(), name: "Sled push", done: true, ...e } } })); };
+  before(14, "Other A", { reps: "3x8", load: "60", sets: [round(1, { load: "60", reps: "8" })] });
+  before(3, "Other B", { reps: "Time 8:42", circuit: { ...old, mode: "final", time: "8:42" } });
+  app.invalidateSessionIndex();
+  is([/60 × 8/.test((logCardNode().findAll(x => x.classList.contains("lasttime"))[0] || {}).text), setInputs(logCardNode())[0].value], [true, "60"],
+    "a newer circuit result does not hide a lift's last time, or its load");
+
+  /* An AMRAP of twelve minutes is not a plan of twelve rounds. */
+  [ex] = setup({ sets: "12 min AMRAP", reps: "10 burpees" });
+  store40(ex, { reps: "2 rounds", sets: [round(1), round(2)], circuit: { ...old, mode: "quick", rounds: 2 } });
+  assert(has(/^Add a round$/) && !buttonOf(logCardNode(), /^Add a round$/).hidden, "an old one tapped off in rounds can still take another");
+  press(/^Add a round$/); press(/^Round 3 done$/);
+  is(out().reps, "3 rounds", "and logs it");
+
+  /* A note is not a result. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  more(logCardNode()); type(box(3), "shoulder"); app.confirmTypedDrafts(() => {}, "after");
+  assert(/Note – → shoulder/.test(stubFor("#sheetBody").text), "Finish names a note on its own as a note");
+  sheetButton(/^Save it$/).onclick();
+  is([out().done, out().notes], [false, "shoulder"], "and saves it without calling the circuit done");
+
+  /* Finished in an older build, which knows only the flat effort, then opened here again. */
+  [ex] = setup({ sets: "3 rounds", reps: "10 swings" });
+  press(/^Round 1 of 3 done$/); row(/Total time/).onclick(); type(box(0), "5:00"); press(/^Save$/);
+  { const s = app.getSession(); Object.assign(s.entries[ex.id], { rpe: "8", done: true });
+    store.set(app.sessionKey(), JSON.stringify(s)); app.invalidateSessionIndex(); app.renderMain(); }
+  assert(/RPE 8/.test(row(/Effort/).text), "its effort is shown");
+  row(/Total time/).onclick(); type(box(0), "5:10"); press(/^Save$/);
+  is([out().reps, out().rpe], ["1 round · 5:10", "8"], "and a new total time keeps it");
 }
 
 console.log("\nmetricOf — the reps field is whatever the exercise measures");
