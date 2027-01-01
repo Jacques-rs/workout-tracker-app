@@ -13,8 +13,8 @@
   const HOSTED = Object.freeze({
     url: "https://oaogomaucuzaelxhogce.supabase.co",
     publishableKey: "sb_publishable_bmQuu7TkYRQEkisolej0Bg_n3MTdibJ",
-    /* The public half of the key that signs notifications. Blank means the session reminder is
-       not set up, and its row is not shown: docs/private-beta-runbook.md. */
+    /* The public half of the key that signs notifications. Blank means notifications are
+       not set up, and their rows are not shown: docs/private-beta-runbook.md. */
     pushPublicKey: "BFoviVwH8chPTijmfJullXgHxVRLkv1oqtZW6b8YrBlgPvHuN79qNzdcZz-WwS31iDGURqEpMbrOU4oYj8A9--c"
   });
   const LOCAL = Object.freeze({

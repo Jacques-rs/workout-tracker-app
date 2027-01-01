@@ -1291,7 +1291,7 @@ let PROGRAM=null, STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdi
      clients    a coach's linked athletes, read-only (`coach` says which one and how deep)
    `from` is where a jump to the date view came from, so back returns there rather than
    always to the hub — one level, because there is nothing deeper to remember. */
-const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",
+const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",notice:false,
   coach:{athlete:null,session:null,week:0,day:""},plan:{at:null,open:{},scroll:0}};
 let SAMPLE_PROGRAM=null;
 let OVERVIEW_SCROLL=0;
@@ -1377,6 +1377,7 @@ const ACCOUNT_SUBS={
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
   reminder:{title:"Session reminder",info:"Stays on this phone. It reminds you only about workouts logged on this phone, so turn it on wherever you train."},
+  updates:{title:"Programme updates",info:"Stays on this phone. Turn it on for each phone you want told. It works with the session reminder on or off."},
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
   data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
@@ -1526,6 +1527,31 @@ function openCachedWorkout(){
   PROGRAM=value;APP.source="personal";STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdit:null};
   refreshSchedule();invalidateSessionIndex();adoptDate(todayISO());openWorkout("personal");
 }
+/* ---------- a tapped notification ----------
+   Tapping the one about the programme opens the Programme screen and does nothing else: taking
+   the update stays the athlete's own tap. `APP.notice` holds the tap until it can be followed:
+   after signing in, or once the sheet in front is closed, so nothing half done is thrown away. */
+function openFromNotice(){APP.notice=true;followNotice();}
+function followNotice(){
+  if(!APP.notice)return;
+  if(!cachedAccess()){if(APP.route!=="entry")openProfile();return;}
+  if(sheetUp("#sheetWrap"))return;
+  APP.notice=false;
+  const go=()=>{
+    if(APP.source==="sample"){$("#demoBanner").hidden=true;forgetProgram();bootSurface();}
+    openProgrammePage();
+    /* An app left open since before the coach's change has not read the library since. */
+    if(window.TPPrograms&&TPPrograms.refresh)TPPrograms.refresh();
+  };
+  /* A workout on screen stays there, typed sets and all, unless the athlete says so. */
+  if(APP.route==="date"&&txt(STATE.day)&&(sessionStored()||sessionRaw(earlyKey())!=null)){
+    sheetOpen("Your coach has updated your programme",
+      "Everything here stays as it is, typed sets included. You can come back to it at any time.",
+      sheetActions("See it",go,"Stay here"));
+    return;
+  }
+  go();
+}
 async function openSampleWorkout(){
   try{
     if(!SAMPLE_PROGRAM){
@@ -1564,6 +1590,7 @@ function sheetClose(){const w=$("#sheetWrap");if(!w.classList.contains("in"))ret
   const cb=w._onclose;w._onclose=null;if(cb)cb();
   syncBack();
   if(SHEET_RETURN&&SHEET_RETURN.focus)SHEET_RETURN.focus();SHEET_RETURN=null;
+  if(APP.notice)setTimeout(followNotice,0);
 }
 function sheetActions(primaryLabel,onprimary,secondaryLabel="Cancel"){
   const row=el("div",{className:"sheet-actions"});
@@ -1905,23 +1932,36 @@ function restCueRow(){
       "A short beep and buzz when the prescribed rest is up, and at each change of an interval timer. Only while the app is open on screen — a locked phone stays silent — and the beep follows the media volume.")])),
     sw]);
 }
-/* The reminder for an unfinished session. TPPush owns the switch, because the phone can refuse
-   or withdraw it; the words on the notification itself are in sw.js. */
+/* The two notifications. TPPush owns both switches, because the phone can refuse or withdraw
+   them; the words on the notifications themselves are in sw.js. */
 function reminderState(){return window.TPPush?TPPush.getState():{support:"off",on:false,busy:false,error:null};}
+function updatesState(){return reminderState().updates||{available:false,on:false};}
 const NO_REMINDER={
   "home-screen":"On an iPhone or iPad this works only from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open the app from there and turn it on here.",
   blocked:"Notifications are blocked for this app. Allow them in your phone’s settings, then come back here.",
   unsupported:"This browser can’t show notifications. On an iPhone or iPad it needs iOS 16.4 or later."
 };
+/* Draws one switch, or why this phone cannot have it, and says whether it drew one. */
+function noticeSwitch(host,which,label,on){
+  const st=reminderState();
+  if(NO_REMINDER[st.support]){host.append(el("p",{className:"dnote"},NO_REMINDER[st.support]));return false;}
+  const sw=el("button",{className:"sw",disabled:st.busy,attrs:{role:"switch","aria-checked":String(on),"aria-label":label}});
+  sw.onclick=()=>{if(on)TPPush.turnOff(which);else TPPush.turnOn(which);};
+  host.append(el("div",{className:"togrow",style:"margin-top:var(--s3)"},[el("div",{className:"tl"},el("div",{className:"tn"},label)),sw]));
+  if(st.error&&(st.error.which||"reminder")===which)host.append(el("p",{className:"dnote",attrs:{role:"status"}},st.error.message));
+  return true;
+}
+function renderUpdates(host){
+  const st=updatesState();
+  host.append(el("p",{className:"dnote"},"When your coach sends a new programme or changes yours, this phone tells you. Changes made close together come as one, about ten minutes after the last. It never says what changed."));
+  if(!st.available){host.append(el("p",{className:"dnote"},"Not available yet."));return;}
+  if(!noticeSwitch(host,"updates","Programme updates",st.on))return;
+  host.append(el("p",{className:"dnote"},"Nothing changes on this phone until you choose to use it. It can come at any time of day. Between 21:00 and 07:00 it makes no sound on most phones."));
+}
 function renderReminder(host){
   const st=reminderState();
   host.append(el("p",{className:"dnote"},"If a workout is still open two hours after your last set, this phone reminds you once. Nothing comes between 21:00 and 07:00, and it never says what you trained."));
-  if(NO_REMINDER[st.support]){host.append(el("p",{className:"dnote"},NO_REMINDER[st.support]));return;}
-  const sw=el("button",{className:"sw",disabled:st.busy,attrs:{role:"switch","aria-checked":String(st.on),
-    "aria-label":"Session reminder"}});
-  sw.onclick=()=>{if(reminderState().on)TPPush.turnOff();else TPPush.turnOn();};
-  host.append(el("div",{className:"togrow",style:"margin-top:var(--s3)"},[el("div",{className:"tl"},el("div",{className:"tn"},"Session reminder")),sw]));
-  if(st.error)host.append(el("p",{className:"dnote",attrs:{role:"status"}},st.error.message));
+  if(!noticeSwitch(host,"reminder","Session reminder",st.on))return;
   host.append(el("p",{className:"dnote"},"It needs a signal while you train: it only works once a workout is saved to your account."));
 }
 /* The session with the latest logged set on this phone. */
@@ -3224,7 +3264,7 @@ async function boot(){
   /* After the sessions it listens to. Its screen has no field, so a change may rebuild it. */
   if(window.TPPush){
     TPPush.init({latestSet});
-    TPPush.subscribe(()=>{if(APP.route==="account"&&(!APP.sub||APP.sub==="reminder"))renderAccountPage();});
+    TPPush.subscribe(()=>{if(APP.route==="account"&&(!APP.sub||APP.sub==="reminder"||APP.sub==="updates"))renderAccountPage();});
   }
   if(window.TPProfileUI)TPProfileUI.init({
     getCachedProgram:cachedProgram,
@@ -3303,6 +3343,12 @@ async function boot(){
     });
     TPAuth.init();
   }
+  /* A notification that had to open the app. Cleared, or a reload would open Programme again. */
+  if(window.location&&window.location.hash==="#programme"){
+    APP.notice=true;
+    if(window.history&&window.history.replaceState)
+      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+  }
   bootSurface();
 }
 /* Drop the loaded programme and everything derived from it, without touching the
@@ -3321,6 +3367,7 @@ function bootSurface(){
     }
   }
   showRoute(cachedAccess()&&PROGRAM?"home":"entry");
+  followNotice();
 }
 
 /* ---------- session persistence ---------- */
@@ -5514,6 +5561,7 @@ function accountValues(){
     appearance:pal.name+" · "+mode,
     rest:SETTINGS.restCue?"Beep on":"Off",
     reminder:reminderState().on?"On":"Off",
+    updates:updatesState().on?"On":"Off",
     plates:fmtKg(plate.barKg)+"kg bar · "+plate.plates.length+" plate"+(plate.plates.length===1?"":"s")
   };
 }
@@ -5538,6 +5586,7 @@ function renderAccountPage(){
     menuRow("Appearance",v.appearance,()=>openAccountSub("appearance")),
     menuRow("Rest clock",v.rest,()=>openAccountSub("rest")),
     ...(reminderState().support==="off"?[]:[menuRow("Session reminder",v.reminder,()=>openAccountSub("reminder"))]),
+    ...(reminderState().support==="off"||!updatesState().available?[]:[menuRow("Programme updates",v.updates,()=>openAccountSub("updates"))]),
     menuRow("Plate calculator",v.plates,()=>openAccountSub("plates")));
   /* A Google sign-in may never have set a password, and deletion re-authenticates with one. */
   if(authed)rows.append(menuRow("Password","",()=>{if(window.TPAuthUI)TPAuthUI.open("set-password");}));
@@ -5567,6 +5616,7 @@ function renderAccountSub(host,sub){
   else if(sub==="appearance")renderAppearance(body);
   else if(sub==="rest")body.append(restCueRow());
   else if(sub==="reminder")renderReminder(body);
+  else if(sub==="updates")renderUpdates(body);
   else if(sub==="plates")renderPlates(body);
   host.append(body);
 }
@@ -7461,7 +7511,8 @@ if(document.addEventListener)document.addEventListener("keydown",e=>{
   else if(e.key==="ArrowRight")stepFocus(1);
 });
 
-if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}
+if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+  navigator.serviceWorker.addEventListener("message",e=>{if(e.data&&e.data.type==="open-programme")openFromNotice();});}
 buildLabel(" · ",$("#entryBuild"));
 boot();
 </script>

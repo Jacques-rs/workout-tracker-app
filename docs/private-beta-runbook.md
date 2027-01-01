@@ -30,6 +30,22 @@ free plan. Until the last step the app shows no reminder row, so the code can be
 
 To stop it: `select cron.unschedule('session-reminders');`. Logging and saving are unaffected.
 
+## Turning on programme updates
+
+Needs the session reminder above to be set up: it uses the same keys, function and vault secrets, so
+there are no new ones. Each step needs Jacques's go-ahead, and the order matters: applying the
+migration is what makes the switch appear.
+
+1. Release the app. Until step 4 the switch is not shown. Check the effective date in `privacy.html` first, because it goes live here.
+2. `supabase functions deploy session-reminders --use-api`. The live reminder's own call is unchanged; a request without the token must still answer 401.
+3. Tell clients the privacy notice now covers programme updates.
+4. Apply `20270102000000_programme_updates.sql` with `supabase db push`, after `supabase db push --dry-run` lists that file and no other. It adds a column, a private table, a trigger on `programs`, a replacement `export_own_account()` and the `programme-updates` Cron job.
+5. On one real iPhone and one Android phone, with an invented athlete linked to an invented coach: close and reopen the app, turn on Account → Programme updates, then publish and revise within a minute. Check that one notification arrives ten to fifteen minutes after the revision, that the coach's phone gets none, and that the tap opens Programme with the app closed, open, mid-workout with a set typed, and signed out.
+
+To stop it: `alter table public.programs disable trigger programs_note_change;`. One already waiting
+still goes out; the job then has nothing to send. Publishing and the session reminder are unaffected,
+and the switch stays visible. `enable trigger` starts it again.
+
 ## Daily review and incidents
 
 - Review Supabase Logs and Cron job runs for failures and operational errors; never paste personal payloads into tickets.

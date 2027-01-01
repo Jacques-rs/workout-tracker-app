@@ -1,5 +1,5 @@
 /*
- * pushsendertest.mjs — the server side of the session reminder.
+ * pushsendertest.mjs — the server side of both notifications.
  *
  *   node samples/pushsendertest.mjs
  *
@@ -124,5 +124,46 @@ const A = "https://web.push.apple.com/aaa", B = "https://fcm.googleapis.com/fcm/
   assert.equal(legacy.calls[0].headers.Authorization, "Bearer a.b.c", "a legacy service key still works");
   const broken = await run([], {}, { claimFails: true });
   assert.equal(broken.status, 500, "a failed claim is visible in the function's own log");
+}
+/* ---------- programme updates, through the same sender ---------- */
+{
+  async function update(body, answer) {
+    const calls = [], logs = [];
+    const fetch = async (url, init) => {
+      calls.push({ url: String(url), ...init });
+      if (String(url).includes("/rpc/")) return answer || Response.json([due("p6", A)]);
+      return new Response("", { status: 201 });
+    };
+    const response = await createSender({ env, fetch, now: () => now, log: line => logs.push(line) })(
+      new Request("https://project.example/functions/v1/session-reminders", { method: "POST", body,
+        headers: { "x-push-sender-token": keys.PUSH_SENDER_TOKEN } }));
+    return { status: response.status, logs, rpcs: calls.filter(call => call.url.includes("/rpc/")).map(call => call.url.split("/").pop()),
+      pushes: calls.filter(call => !call.url.startsWith(env.SUPABASE_URL)) };
+  }
+  const r = await update('{"kind":"programme-update"}');
+  assert.deepEqual([r.rpcs, r.pushes.length], [["claim_programme_updates"], 1], "its own job claims only programme updates");
+  for (const body of [undefined, "", "{}", "null", "not json", '{"kind":"something-later"}'])
+    assert.deepEqual((await update(body)).rpcs, ["claim_session_reminders"],
+      "and anything else, the live reminder's empty call included, claims only reminders");
+  const early = await update('{"kind":"programme-update"}', new Response("{}", { status: 404 }));
+  assert.deepEqual([early.status, early.pushes.length], [500, 0], "before the migration there is nothing to claim, and nothing is sent");
+
+  /* What the phone decrypts: the kind, and nothing else. */
+  const mine = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const p256dh = b64url(await crypto.subtle.exportKey("raw", mine.publicKey));
+  const sent = await update('{"kind":"programme-update"}', Response.json([{ subscription_id: "p7", endpoint: A,
+    phone_key: p256dh, phone_secret: phone.auth, seconds_left: 86400 }]));
+  assert.equal(sent.pushes[0].headers.TTL, "86400", "a phone that was off still hears within a day");
+  const body = new Uint8Array(sent.pushes[0].body), join = (...parts) => Buffer.concat(parts.map(part => Buffer.from(part)));
+  const hkdf = async (salt, secret, info, size) => new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt, info }, await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveBits"]), size * 8));
+  const theirs = body.slice(21, 86), salt = body.slice(0, 16);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH",
+    public: await crypto.subtle.importKey("raw", theirs, { name: "ECDH", namedCurve: "P-256" }, false, []) }, mine.privateKey, 256));
+  const secret = await hkdf(unb64url(phone.auth), shared, join("WebPush: info\0", unb64url(p256dh), theirs), 32);
+  const aes = await crypto.subtle.importKey("raw", await hkdf(salt, secret, text.encode("Content-Encoding: aes128gcm\0"), 16), "AES-GCM", false, ["decrypt"]);
+  const plain = Buffer.from(await crypto.subtle.decrypt({ name: "AES-GCM",
+    iv: await hkdf(salt, secret, text.encode("Content-Encoding: nonce\0"), 12) }, aes, body.slice(86)));
+  assert.equal(plain.subarray(0, -1).toString(), '{"kind":"programme-update"}', "the message is a kind, with nothing about the programme");
 }
 console.log("Push sender tests passed.");

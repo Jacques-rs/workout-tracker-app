@@ -598,7 +598,7 @@ not here. This document owns the shape of the file; the skill owns the procedure
 This is deliberately not a coaching contract and cannot be imported or restored. It is an
 owner-access export with `schema`, `exportedAt`, an `account` identity, the account `settings`,
 every `healthConsents` decision (`id`, `action`, `consentVersion`, `decidedAt`, `recordedAt`), `notifications`
-(`phones` and `reminders`; null from a server without them), cloud
+(`phones`, each with `programmeUpdates`, and `reminders`; null from a server without them), cloud
 `programmes` (including 30-day tombstones), cloud `sessions` (canonical and conflicts), and `device`
 state for the current installation (`activeProgram`, position, settings, `healthConsent` as this
 device holds it, local sessions and dirty sync queue). It must not
