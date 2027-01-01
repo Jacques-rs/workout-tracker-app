@@ -50,7 +50,7 @@ META_REQUIRED_V2 = {"athleteId": str}
 # sync script and shown to the athlete; none of them changes what the app renders.
 META_OPTIONAL = {"version": int, "generated": str, "startDate": str,
                  "changeNote": str, "reviewedThrough": str}
-# The athlete reads the note on the Update device prompt, on a phone.
+# The athlete reads the note on the update prompt, on a phone.
 CHANGE_NOTE_MAX = 280
 
 EX_REQUIRED = {"id": str, "day": str, "name": str}

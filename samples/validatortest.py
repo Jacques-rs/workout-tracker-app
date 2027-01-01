@@ -239,7 +239,7 @@ rep = validate(mutated(CASES["duplicate exercise id"]), "fixture",
                allow_partial_weeks=True)
 check("allow_partial_weeks does not relax anything else", bool(rep.errors))
 
-# --- Revision fields: what the coach sync script and Update device read -----
+# --- Revision fields: what the coach sync script and the app's update prompt read -----
 def _revision(**meta):
     prog = copy.deepcopy(base)
     prog["meta"].update(meta)
