@@ -28,7 +28,7 @@ resolves to exactly one thing. That is the whole navigation model.
 
 **Home always shows today. For a programme with weekdays it never shows "the next thing"** — a home
 that silently shows tomorrow gets you doing the wrong session. On a rest day the same line points at
-the next one, and after the last block it says the block is finished: "Rest day" with nothing after
+the next one, and after the last week it says all weeks are done: "Rest day" with nothing after
 it reads as if training goes on. A programme that runs in order has no tomorrow to show by mistake, so there the next
 session is what today is for. Earlier sessions are
 reached through a **week strip**, not a list: you almost always want the last one, and seven cells

@@ -38,11 +38,11 @@ never toggle a surface from a handler.
 The **tab bar** (`#tabBar`: Today · Calendar · Programme · Clients · Account) shows on `home` and the
 pages; Clients appears only while `TPCoach.isCoach()`, and the bar's columns follow the visible tabs, never on `entry` or `date` — the date view owns the bottom edge. It is the way between the
 four, so the pages have no back arrow — except an Account or Programme sub-screen (below). `paintTabs()` sets the current tab and the Programme tab's
-dot, which means the active programme has an untaken revision (`programmeUpdateWaiting()`); it sets
+dot, which means a programme in Now or Next has an untaken revision (`updateToTap()`), so there is a button behind it; it sets
 attributes only, because the profile module's refresh calls it on every tick.
 
 - **`entry` → `#profileView`** — the sign-in gate, owned by `profile-ui.js`. Signed-out visitors get sign-in/recovery and the explicit sample action; a conflicting or unavailable account gets its own honest state. **A known owner never sees this**: `bootSurface()` loads the cached programme and routes to the hub.
-- **`home` → `#homeView`** — the hub. Today first and largest, with **one** primary action for its state; then **Not finished**, the newest three sessions from earlier days still open (`unfinishedBefore()`: a stored `status: "open"`, because a record from before sealing cannot say), then this week as a seven-cell strip using the calendar's own cells and marks, whose title opens the calendar. On a rest day the today line names the next session, after the last block it says **Block finished** ([The end of a block](#the-end-of-a-block)), and a missed scheduled day (`lastMissed()`) is a dashed cell plus a quiet "Log … late" link. Sync state is a line inside Account and **never** a badge here, so it cannot compete with today's session for attention. `refreshToday()` redraws it, the calendar or the plan when the app resumes (`visibilitychange`, `pageshow`, `focus`) on a new date; the same check in `gotoDate()` means a tap on a day drawn as today yesterday redraws instead of opening it. The date view keeps its date: `refreshDatePage()` repaints only the header and date head, and only while nothing is stored there, so an unstarted day says Yesterday and offers **Log it late** while a session that runs past midnight is not touched.
+- **`home` → `#homeView`** — the hub. Today first and largest, with **one** primary action for its state; then **Not finished**, the newest three sessions from earlier days still open (`unfinishedBefore()`: a stored `status: "open"`, because a record from before sealing cannot say), then this week as a seven-cell strip using the calendar's own cells and marks, whose title opens the calendar. On a rest day the today line names the next session, with no session left to do it says **All weeks done** or **Nothing running** and leads on ([After the last session](#after-the-last-session)), and a missed scheduled day of the programme in Now (`lastMissed()`) is a dashed cell plus a quiet "Log … late" link. The line above the date names the programme in Now, and no other. Sync state is a line inside Account and **never** a badge here, so it cannot compete with today's session for attention. `refreshToday()` redraws it, the calendar or the plan when the app resumes (`visibilitychange`, `pageshow`, `focus`) on a new date; the same check in `gotoDate()` means a tap on a day drawn as today yesterday redraws instead of opening it. The date view keeps its date: `refreshDatePage()` repaints only the header and date head, and only while nothing is stored there, so an unstarted day says Yesterday and offers **Log it late** while a session that runs past midnight is not touched.
 - **`calendar` → `#pageView`** — a continuous vertical scroll of weeks, eight grid columns (a `W1`–`Wn` label plus seven days). Dates outside the block are present but plain. A cell holds the date number and one state mark and nothing else, because at seven columns it is ~37px at 320 and ~47px at 390. An optional hairline marks a non-zero pain-on-waking reading, and only when the athlete tracks it.
 - **`date` → `#workoutView`** — the date view and the focus logger. Sticky header (two rows), `<main>`, and the action bar.
 - **`programme` → `#pageView`** — every programme, in three tabs drawn by `js/programme-ui.js`; a tab tap in the bar opens it on **Now**. Now is the running programme: its week, one count of finished sessions, a grid of weeks × training days, and at the bottom its start date, the run-in-order switch and Remove. **Next** lists what waits, by planned date, and **Past** what ended, newest first, with the gaps between; one waiting programme is shown in full, and a tap on any other opens the same page for it. An untaken revision is **Your coach updated this**, with the coach's reason and one button, never a version number. `APP.plan` holds the planned session open and the two scrolls to return to; the module holds the tab and the programme open. `APP.sub` is `session` for one planned day, through `exerciseHead()` with what was logged; `programmeSub()` drops it if its programme has gone. See [The programme screen](#the-programme-screen).
@@ -94,7 +94,7 @@ order in the file** — keep additions in the matching section, and if you add o
 13. **the derived schedule** — `WEEKDAYS`/`parseWeekday()`, `dayEntries()`, `programKeyOf()`, `anchorFor()`/`saveAnchor()`/`setAnchorMonday()`, `scheduleFor(program)`, `refreshSchedule()` and the live `SCHEDULE`, then the two directions: `dateFor(week, dayLabel)` and `scheduleForDate(date)`. Also `runsInOrder()`, `defaultOrder()` and `keepFixedDays()` — see [Running in order](#running-in-order).
 14. **the block timeline** — `blocks()` (the derived, date-ordered list), `blockForDate()`/`contextBlock()`, `blockOfSession()`, `sessionsInBlock()`/`startedInBlock()`/`nextInOrder()`/`orderBlockOn()`, `dateProgram()`/`dateSchedule()`, `retireActiveBlock()`/`unarchiveBlock()`, `suggestedStart()`, `weekOneOf()`, `recoverBlocks()`, `blockEnded()`.
 15. **Now, Next and Past** — `programmePlaces()`, `programmeItems()`, `settleRecords()`, `syncRecords()`, `adoptStarts()`, and `recordSwitch()`/`recordMove()`/`recordRemoval()`, which the programme actions call. See [Programme records](#programme-records). Then **starting, stopping and finishing** — `startChoices()`, `startProgramme()`, `endLimits()`, `endProgramme()`, `undoable()`, `undoStart()`, and what makes the phone follow: `holdStarts()`, `alignPhone()`, `bringProgramme()`, `catchUp()`. See [Starting and ending](#starting-and-ending).
-16. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `blockFinished(iso)` and `afterBlock()` (see [The end of a block](#the-end-of-a-block)), `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)` (with a block, for a session picked from another one), `startSession()`.
+16. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `programmeNews()` and `newsOn(iso)` (see [After the last session](#after-the-last-session)), `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)` (with a block, for a session picked from another one), `startSession()`.
 17. **sealing** — `sealSession()`, `unsealSession()`, `markExported()`. Local, works with the radio off, and an edit never un-seals. Then **removing a session** — `confirmRemoveSession()`, `removeSession()`, `droppedElsewhere(key)`; see "Removing a session". Also `prescribedSets(ex)`/`targetSets(ex, e)`, and `setPlan()`/`shrinkPlan()`, which write the day's set count.
 18. **session persistence** — `sessionKey()` (empty when no day is claimed, so a stray autosave cannot file a `::null` record), `earlyKey()`, `typedEarly()`, `sessionBegun()`, `getSession()`, `saveSession()`, and the failed-write path `sessionRaw()`, `storeSession()`, `undoPoint()` (see "Autosave"). Device storage always completes before `TPSessions.stage()` snapshots personal work for asynchronous sync.
 19. **deriving the flat summary from `sets[]`** — `deriveSummary()`/`deriveReps()`/`withUnit()`/`pickMode()`/`pickMax()`/`applyDerivedSummary()`. Must fail safe on empty or partial data; see the quirk below.
@@ -154,6 +154,7 @@ A place must never show an out-of-date day, so:
 - The exercise comes back only under the same week, day and block, because exercise ids repeat.
 - **A tapped programme notification that opens the app wins** over the place.
 - Anything gone in the meantime falls back: an exercise to its session, a day to what its date resolves to.
+- With no programme on the phone the Programme tab, and the gate that shows the same tabs, come back too; a date does not.
 - An open sheet, the sample programme and the scroll position are not kept.
 
 ## State model
@@ -367,15 +368,25 @@ stamped 1970-01-01 (new) and 1970-01-02 (kept), so the ordinary per-field merge 
 any order of syncing: the athlete's own tap, then a phone that already had the programme, then a
 phone that has just got it.
 
-### The end of a block
+### After the last session
 
-`blockFinished(iso)` is true from today on once `nextScheduled()` has nothing left: with weekdays,
-after the block's last week, so its last Sunday is still a rest day; in order, once
-`nextInOrder()` has none to offer. A block still to start is a next session, so the days before it are rest days.
-Home and the date view then say **Block finished**, or **Programme stopped**, and what `afterBlock()` finds, in this order: a programme running on another phone, a
-programme in Next, an untaken update, or that the coach will send one. It asks `programmePlaces()`, as the
-Programme tab does, so one never names a programme the other does not show. Nothing is activated from here:
-the button opens the Programme tab.
+`programmeNews()` is what Today and an empty date say when no programme has a session left to do. It asks
+`programmePlaces()` and `TPProgrammeUI.isOver()`, as the Programme tab does, so the two cannot disagree, and never
+the network:
+
+- **All weeks done**: the programme in Now is over, and stays there until it is finished. Today leads to
+  what is in Next and to `openFinish()`; with a start already picked there is nothing to finish by hand.
+- **Nothing running**: nothing is in Now. Today leads to Next, or says that the coach will send one.
+- **Running on another device**: Now holds one this phone does not train from.
+
+It is null while a programme here has sessions left, its last Sunday included, and for the sample. It takes the
+place of an empty day only: a session today, or something typed, comes first and the news goes under it.
+`newsOn(iso)` is the same for a date, from today on; an earlier date, or one in a programme still to start, has its own words.
+
+**A programme in Past takes no new claim** (`blockPast()`). `dateStateOf()` offers none of its dates, "Doing a
+different day?" is not shown, and `applyClaim()` refuses, because it can end on another phone while the picker is
+open. A session already stored in it opens, resumes and finishes as ever, without changing its week or day, and
+text typed on one of its dates still opens there. The calendar draws each programme on the phone up to its recorded end and leaves a gap plain.
 
 **The schedule is a suggestion, not a commitment.** A **claim** is any stored session carrying a
 date, and claims always win: `dateStateOf(iso)` looks for stored sessions first and falls back to
@@ -508,6 +519,9 @@ both share one address: it leaves the account, and the phone unsubscribes, only 
 - **A tap is followed by `openFromNotice()`.** `sw.js` tells an open app by message, and opens a
   closed one at `#programme`, which `boot()` reads and clears. It never navigates an open app, because a
   load would drop what is on screen.
+- **The message is the same for an update and a new programme**, so `noticeTab()` goes by what changed last in
+  the account: an untaken update opens Now, a programme in Next opens Next. The library is read after the tap,
+  and `settleNotice()` changes the tab then, within `LANDING_MS` and only if the screen was not touched.
 - **`APP.notice` holds the tap until it can be followed**: through sign-in, and until a sheet in
   front is closed. On a date with a session or anything typed it asks first. It opens the Programme
   screen and refreshes the library, and it never activates anything.

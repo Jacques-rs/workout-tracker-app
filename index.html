@@ -1471,7 +1471,11 @@ function waitingUpdate(){
   const active=st&&Array.isArray(st.items)?st.items.find(i=>i.id===st.activeId):null;
   return active&&!active.current?active:null;
 }
-function programmeUpdateWaiting(){return !!waitingUpdate();}
+/* The same, where the Programme tab has a button for it: a programme in Past takes no update. */
+function updateToTap(){
+  const u=waitingUpdate(),{now,next}=u?programmePlaces():{now:null,next:[]};
+  return [now,...next].some(p=>p&&p.programId===u.id)?u:null;
+}
 const TABS={home:"#tabHome",calendar:"#tabCalendar",programme:"#tabProgramme",
   clients:"#tabClients",account:"#tabAccount"};
 /* Attributes only, so it is safe from the profile module's every-tick refresh. */
@@ -1480,14 +1484,15 @@ function paintTabs(){
     const b=$(TABS[r]);
     b.setAttribute("aria-current",r===APP.route?"page":"false");
   });
-  const update=programmeUpdateWaiting();
+  const update=!!updateToTap();
   $("#tabDot").hidden=!update;
   $("#tabProgramme").setAttribute("aria-label",update?"Programme, update available":"Programme");
   $("#tabClients").hidden=!(window.TPCoach&&TPCoach.isCoach());
 }
 function openHome(){showRoute("home");scrollTop();}
 function openCalendarPage(){showRoute("calendar");}
-function openProgrammePage(){APP.plan={at:null,scroll:0,list:0};TPProgrammeUI.show("now");showRoute("programme");scrollTop();}
+function openProgrammeTab(tab){APP.plan={at:null,scroll:0,list:0};TPProgrammeUI.show(tab);showRoute("programme");scrollTop();}
+function openProgrammePage(){openProgrammeTab("now");}
 function openAccountPage(){showRoute("account");scrollTop();}
 function openAccountSub(sub){showRoute("account",sub);scrollTop();}
 /* The entry gate. Reached by signing out, and by the sample's own way back. */
@@ -1574,13 +1579,15 @@ function readPlace(){
     const age=p?Date.now()-p.left:-1;
     if(!(age>=0&&age<=PLACE_MS))return null;
     /* A session opened yesterday is not where today starts. */
-    return p.on===todayISO()&&(p.route==="date"||PAGE_TITLES[p.route])?p:null;
+    return p.on===todayISO()&&(p.route==="date"||p.route==="entry"||PAGE_TITLES[p.route])?p:null;
   }catch(e){return null;}
 }
 function savePlace(){
   if(HELD)return;
   try{
-    if(APP.source==="sample"||(APP.route!=="date"&&!PAGE_TITLES[APP.route])){
+    /* Signed in, the gate shows the programmes too. */
+    const kept=APP.route==="date"||!!PAGE_TITLES[APP.route]||(APP.route==="entry"&&cachedAccess());
+    if(APP.source==="sample"||!kept){
       sessionStorage.removeItem(PLACE);return;
     }
     const ex=APP.route==="date"&&viewMode()==="focus"?dayExercises()[STATE.focus]:null;
@@ -1599,7 +1606,7 @@ function restorePlace(p){
      and not started, which is recorded nowhere else; a suggestion is worked out afresh. */
   const stored=sessionsOn(STATE.date).find(r=>r.day===p.day),b=stored||!p.picked?null:blockByKey(p.block);
   if(stored){STATE.week=stored.week;STATE.day=stored.day;STATE.block=stored.block||STATE.block;}
-  else if(b&&dayLabels(b.program).includes(p.day)){
+  else if(b&&!blockPast(b)&&dayLabels(b.program).includes(p.day)){
     STATE.day=p.day;STATE.block=p.block;STATE.week=earlyWeek()||p.week;PICKED=true;
   }
   resetFocus();
@@ -1619,9 +1626,32 @@ function openCachedWorkout(){
 }
 /* ---------- a tapped notification ----------
    Tapping the one about the programme opens the Programme screen and does nothing else: taking
-   the update stays the athlete's own tap. `APP.notice` holds the tap until it can be followed:
+   the update stays the athlete's own tap. An update opens Now and a new programme Next. `APP.notice` holds the tap until it can be followed:
    after signing in, or once the sheet in front is closed, so nothing half done is thrown away. */
 function openFromNotice(){APP.notice=true;followNotice();}
+/* The message is the same for both, so what changed last in the account decides: an update still to
+   take, or a programme in Next. Before the account has been read there is nothing to go by. */
+function noticeTab(){
+  const {now,next}=programmePlaces(),fallback=now||!next.length?"now":"next";
+  if(!window.TPPrograms||!TPPrograms.isListed||!TPPrograms.isListed())return fallback;
+  const update=waitingUpdate(),rows=libraryRows();
+  const changed=key=>rows.filter(r=>r.key===key).map(r=>txt(r.row.updatedAt)).sort().pop()||"";
+  const last=next.map(p=>changed(p.key)).sort().pop()||"";
+  const mine=now&&(update?update.id===now.programId:!blockByKey(now.key))?changed(now.key):"";
+  return last>mine?"next":mine?"now":fallback;
+}
+/* The library is read after the tap, so it can show that the other tab was meant. Only for a
+   moment, and only if the athlete has not touched the screen. */
+const LANDING_MS=20000;
+function settleNotice(){
+  const l=APP.landing;
+  if(!l||!TPPrograms.isListed||!TPPrograms.isListed())return;
+  APP.landing=null;
+  const at=TPProgrammeUI.place(),tab=noticeTab();
+  if(Date.now()-l.at>LANDING_MS||APP.route!=="programme"||APP.sub||at.key||at.tab!==l.tab||
+    at.tab===tab||sheetUp("#sheetWrap"))return;
+  openProgrammeTab(tab);
+}
 function followNotice(){
   if(!APP.notice)return;
   if(!cachedAccess()){if(APP.route!=="entry")openProfile();return;}
@@ -1629,7 +1659,8 @@ function followNotice(){
   APP.notice=false;
   const go=()=>{
     if(APP.source==="sample"){$("#demoBanner").hidden=true;forgetProgram();bootSurface();}
-    openProgrammePage();
+    const tab=noticeTab();openProgrammeTab(tab);
+    APP.landing={tab,at:Date.now()};
     /* An app left open since before the coach's change has not read the library since. */
     if(window.TPPrograms&&TPPrograms.refresh)TPPrograms.refresh();
   };
@@ -2767,6 +2798,11 @@ function blocks(){
 function blockByKey(key){return blocks().find(b=>b.key===key)||null;}
 /* Stopped or finished, its last day included: nothing in it is offered from today on. */
 function blockEnded(b){return !!b.end&&b.end<=todayISO();}
+/* In Past, so only for reading, and for finishing a session already started in it. */
+function blockPast(b){
+  const p=b&&placeOf(b.key);
+  return !!p&&p.status!=="running"&&p.status!=="waiting";
+}
 /* The block whose weeks hold this date, or null: before the first, between two, or past
    the last. */
 function blockForDate(iso){
@@ -3071,6 +3107,7 @@ async function syncRecords(){
   else settleRecords();
   if(alignPhone()||JSON.stringify(store.read())!==before)repaintProgrammes();
 }
+function libraryRead(){return syncRecords().catch(()=>{}).then(settleNotice);}
 /* The account changed a date. An open date is left as it is: it may hold a field mid-word. */
 function recordsMerged(){
   const moved=settleRecords();
@@ -3078,6 +3115,7 @@ function recordsMerged(){
   repaintProgrammes();
 }
 function repaintProgrammes(){
+  paintTabs();
   if(APP.route==="home")renderHome();
   else if(APP.route==="calendar")renderCalendar();
   else if(APP.route==="programme")renderProgrammePage();
@@ -3324,7 +3362,8 @@ function undoStart(key){
 
      noprogram  nothing imported
      rest       nothing scheduled and nothing stored — notes only
-     start      scheduled and not started (worded "Log it late" once it has passed). Text
+     start      scheduled, not started, and not in a programme that is in Past (worded "Log it
+                late" once the date has passed). Text
                 typed so far is not a session, but the date opens on its week and day
      resume     an open session exists on this date
      review     a sealed session exists — viewable, and editable
@@ -3358,7 +3397,7 @@ function dateStateOf(iso){
     const next=nextInOrder(ordered);
     if(next)return {kind:"start",date,week:next.week,day:next.day,block:ordered.key,claims:[]};
   }
-  const suggestion=ordered?null:scheduleForDate(date);
+  const suggestion=ordered||blockPast(blockForDate(date))?null:scheduleForDate(date);
   if(suggestion)return {kind:"start",date,week:suggestion.week,day:suggestion.day,
     block:blockForDate(date).key,claims:[]};
   return {kind:"rest",date,week:suggestedWeek(date),day:null,block:ctx?ctx.key:"",claims:[]};
@@ -3388,8 +3427,9 @@ function nextScheduled(from){
   const first=list[0].sched.anchorMonday,last=addDays(list[list.length-1].until,-1);
   for(let d=start<first?first:start;d&&d<=last;d=addDays(d,1)){
     const b=blockForDate(d);
+    if(b&&blockEnded(b)){d=addDays(b.until,-1);continue;}
     if(b&&b.sched.inOrder){
-      const next=b.until>todayISO()&&!blockEnded(b)?nextInOrder(b):null,opens=b.sched.anchorMonday;
+      const next=b.until>todayISO()?nextInOrder(b):null,opens=b.sched.anchorMonday;
       if(next)return {date:opens>todayISO()?opens:"",week:next.week,day:next.day};
       d=addDays(b.until,-1);continue;
     }
@@ -3398,30 +3438,35 @@ function nextScheduled(from){
   }
   return null;
 }
-/* Has the last block on the phone ended, with nothing left to train? Fixed days end with the
-   block's last week; in order, when no session is left to offer. Asked about a date with no
-   session on it, and only from today on: an earlier date reads as it did. The sample has no
-   coach to send another. */
-function blockFinished(iso){
-  const today=todayISO();
-  if(iso<today||APP.source==="sample"||nextScheduled(today))return false;
-  const b=orderBlockOn(today);
-  if(b)return !nextInOrder(b)&&startedInBlock(b).size>0;
-  const last=contextBlock(today);
-  return !!last&&(last.until<=today||blockEnded(last));
+/* What there is to say when no programme has a session left to do, from programmePlaces() as the
+   Programme tab has it, so the two cannot disagree: { kind, what, text, picked, next, update, card }.
+   `kind` is "over" (all weeks done, until Finish is tapped), "none" (nothing running) or "away"
+   (running on another phone). null while one is running here, for a phone that has never had a
+   programme, and for the sample, which has no coach to send another. Never asks the network. */
+function programmeNews(){
+  if(APP.source==="sample"||!window.TPProgrammeRecords||!TPProgrammeRecords.arrange)return null;
+  const {now,next,past}=programmePlaces();
+  if(!now&&!next.length&&!past.length)return null;
+  const card=now?programmeCard(now):null,over=!!card&&TPProgrammeUI.isOver(card,todayISO());
+  if(now&&!over)return blockByKey(now.key)?null:{kind:"away",what:"Running on another device",
+    text:`“${card.title}” is running on another device. Open it on the Programme tab to use it here.`};
+  const picked=nextPicked(),update=over&&!next.length&&!!updateToTap();
+  return {kind:over?"over":"none",what:over?"All weeks done":"Nothing running",picked:!!picked,next:next.length>0,update,card,
+    text:picked?`“${programmeName(picked.program)}” starts ${fmtDateLong(picked.startDate)}.`
+      :next.length?"Start your next programme when you’re ready."
+      :update?"Your coach updated this programme.":"Your coach will send your next programme."};
 }
-/* What follows a finished block, from the library as last read: this never asks the network. */
-function endedWords(iso){
-  const b=contextBlock(iso),p=b&&placeOf(b.key);
-  return p&&p.status==="stopped"?"Programme stopped":"Block finished";
+/* The same for a date with no session on it. An earlier date, or one in a programme still to
+   start, has its own answer. */
+function newsOn(iso){
+  const today=todayISO(),b=blockForDate(iso);
+  return iso<today||(b&&b.sched.anchorMonday>today)?null:programmeNews();
 }
-function afterBlock(){
-  const places=programmePlaces();
-  if(places.now&&!blockByKey(places.now.key))
-    return {waiting:true,text:`“${programmeName(places.now.program)}” is running on another device. Open it on the Programme tab to use it here.`};
-  if(places.next.length)return {waiting:true,text:"Your next programme is ready on the Programme tab."};
-  if(programmeUpdateWaiting())return {waiting:true,text:"An update to this programme is ready on the Programme tab."};
-  return {waiting:false,text:"Your coach will send the next one."};
+/* What an empty date is. */
+function emptyWords(iso){
+  const news=newsOn(iso),b=blockForDate(iso);
+  return news?news.what:!b?"No programme on this date":b.sched.inOrder?"No session on this date"
+    :scheduleForDate(iso,b.sched)&&blockPast(b)?"Not done":"Rest day — nothing scheduled";
 }
 /* Is there a stored session under the open date + day? This is what separates "start"
    from "resume": the claim is a record on disk, not a flag in memory. */
@@ -3542,7 +3587,8 @@ function confirmWeekMove(stuck,week,remove){
    adopted with its own block and, if the week differs, moved to the new one — the claim is
    the athlete's own correction. Any other session on the date is left alone. Nothing is
    created, so browsing weeks never litters the calendar with empty sessions, and nothing
-   is written unless the week really changes. `block` is for a session picked from another
+   is written unless the week really changes. A programme in Past takes no new claim, only one
+   already stored or typed. `block` is for a session picked from another
    block than the date's own. */
 function applyClaim(week,day,removeStuck,block){
   const before={...STATE};
@@ -3551,7 +3597,12 @@ function applyClaim(week,day,removeStuck,block){
   STATE.day=txt(day)||null;
   const stored=sessionsOn(STATE.date).find(r=>r.day===STATE.day);
   if(stored&&stored.block)STATE.block=stored.block;
-  const from=stored?stored.week:earlyWeek();
+  const from=stored?stored.week:earlyWeek(),owner=blockByKey(STATE.block);
+  /* It can have ended on another phone since this was offered. */
+  if(from!==to&&blockPast(owner)){
+    Object.assign(STATE,before);toast(endedWords(owner));
+    return;
+  }
   if(from&&from!==to){
     const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,from,to);
     if(plan.stuck.length&&!removeStuck){
@@ -3771,12 +3822,12 @@ async function boot(){
   if(window.TPPrograms&&TPPrograms.subscribe)TPPrograms.subscribe(state=>{
     if(!state||state.status!=="ready")return;
     /* After the recovery below, which puts a trained block back on the phone. */
-    Promise.resolve().then(syncRecords).catch(()=>{});
+    Promise.resolve().then(libraryRead);
     const sig=(state.items||[]).map(i=>i.id+":"+i.revision).join(",");
     if(sig===recoveredFrom)return;
     recoveredFrom=sig;
     if(!recoverBlocks())return;
-    toast("Earlier block restored to the calendar");
+    toast("Earlier programme restored to the calendar");
     if(APP.route!=="date")showRoute(APP.route);
   });
   if(window.TPProgrammeRecords&&TPProgrammeRecords.init)TPProgrammeRecords.init({
@@ -3903,9 +3954,10 @@ function bootSurface(){
     }
   }
   /* A tapped notification says where to go, over the screen that was left. */
-  const ready=cachedAccess()&&!!PROGRAM,place=APP.notice?null:HELD;
-  if(ready||!authLoading())HELD=null;
-  if(ready&&place)restorePlace(place);
+  const known=cachedAccess(),ready=known&&!!PROGRAM,place=APP.notice?null:HELD;
+  if(known||!authLoading())HELD=null;
+  /* With no programme on the phone there is no date to go back to; with one, no gate. */
+  if(known&&place&&place.route!==(ready?"entry":"date"))restorePlace(place);
   else showRoute(ready?"home":"entry");
   followNotice();
 }
@@ -4714,13 +4766,18 @@ function renderHeader(){
     ctx.classList.toggle("off",!today);
     $("#ctxSub").textContent=STATE.day?dayTheme(STATE.day,STATE.date):"No training days in this program";
   }else{
-    const prog=dateProgram();
-    ctx.textContent=prog.meta.block||"Training block";
+    const prog=dateProgram(),news=STATE.day?null:newsOn(STATE.date);
     ctx.classList.remove("off");
+    /* The last programme on the phone is not what an empty date belongs to. */
+    if(!STATE.day&&(news?news.kind!=="over":!blockForDate(STATE.date))){
+      ctx.textContent="Training Tracker";$("#ctxSub").textContent=news?news.what:"No programme on this date";
+      nameCtx("");return;
+    }
+    ctx.textContent=programmeName(prog);
     $("#ctxSub").textContent=`Week ${STATE.week} of ${prog.meta.weeks||"?"}`
       +(rev?` · v${rev}`:"");
   }
-  nameCtx(". Train a different week or day");
+  nameCtx(blockPast(blockByKey(STATE.block))?"":". Train a different week or day");
 }
 function nameCtx(does){
   $("#ctxBtn").setAttribute("aria-label",`${$("#ctxLine").textContent}, ${$("#ctxSub").textContent}${does}`);
@@ -4891,7 +4948,7 @@ function renderMain(){
   /* v1 only: the rows on screen are the Week-1 template, so past week 1 the athlete
      has to apply the progression rule themselves. v2 authors every week, so the
      prescription shown IS this week's and the banner would be a lie. */
-  if(!isV2()){
+  if(!isV2()&&STATE.day){
     const authoredWeeks=dateProgram().exercises.map(e=>Number(e.week)||1);
     if(authoredWeeks.length&&STATE.week>Math.max(...authoredWeeks))
       m.append(el("div",{className:"banner"},`Week ${STATE.week} · Week-1 numbers · apply the progression rule`));
@@ -5243,8 +5300,11 @@ function sealLine(s){
 /* Week AND day together, with the schedule's guess preselected — day-only
    would quietly serve the wrong week's prescription, which is worse than any navigation
    problem, because you would train off it. */
+function endedWords(b){return `“${programmeName(b.program)}” has ended, so no other session in it can be started`;}
 function openClaimPicker(){
   if(!PROGRAM)return;
+  const owner=blockByKey(STATE.block);
+  if(blockPast(owner)){toast(endedWords(owner));return;}
   const days=dayLabels();
   if(!days.length){toast("This programme lists no training days.");return;}
   const sched=dateSchedule();
@@ -5297,7 +5357,7 @@ function openClaimPicker(){
   sheetOpen("Doing a different day?",
     ordered?`${fmtDate(STATE.date)} · this programme runs in order${suggestion?`, and next is Week ${suggestion.week} · ${dayTheme(suggestion.day)}`:""}. ${effect}`
     :suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
-              :`${fmtDate(STATE.date)} is ${blockFinished(STATE.date)?"after the end of this block":"a rest day on the schedule"}. ${effect}`,
+              :`${fmtDate(STATE.date)} is ${blockForDate(STATE.date)?"a rest day on the schedule":"outside the weeks of this programme"}. ${effect}`,
     wrap);
 }
 function finishSession(){
@@ -5331,7 +5391,7 @@ function confirmReopen(){
 function dateHead(s){
   const st=openState(s);
   const box=el("div",{className:"datehead",attrs:{"data-state":st}});
-  const ended=st==="rest"&&blockFinished(STATE.date);
+  const owner=blockByKey(STATE.block),ended=blockPast(owner),news=st==="rest"?newsOn(STATE.date):null;
   const top=el("div",{className:"dh-top"});
   top.append(el("div",{className:"dh-date"},fmtDateLong(STATE.date)));
   const rel=relDay(STATE.date);
@@ -5339,21 +5399,23 @@ function dateHead(s){
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
     ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
-    :ended?endedWords(STATE.date):(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
+    :emptyWords(STATE.date)));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
   const claim=el("button",{className:"quietaction"},"Doing a different day?");
   claim.onclick=openClaimPicker;
+  const offerClaim=()=>{if(!ended)quiet.append(claim);};
   /* A scheduled date that has passed with nothing logged stays not-done — greyed and
      quiet, never red, never rolled forward. Only the wording of the action changes. */
   const isPast=()=>(daysBetween(todayISO(),STATE.date)||0)<0,past=isPast();
   if(st==="rest"){
-    const next=nextScheduled(STATE.date);
+    const next=news||ended?null:nextScheduled(STATE.date);
+    if(news)box.append(el("div",{className:"dh-status"},news.text));
+    else if(ended&&emptyWords(STATE.date)==="Not done")box.append(el("div",{className:"dh-status"},`“${programmeName(owner.program)}” has ended.`));
     if(next)box.append(el("div",{className:"dh-status"},
       next.date?`Next session · ${fmtDateLong(next.date)} · Week ${next.week} · ${dayParts(next.day).short}`
         :`Next session · Week ${next.week} · ${dayTheme(next.day)}`));
-    if(ended)box.append(el("div",{className:"dh-status"},afterBlock().text));
-    quiet.append(claim);
+    offerClaim();
   }else if(st==="start"){
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
     go.onclick=()=>{
@@ -5361,14 +5423,14 @@ function dateHead(s){
       if(isPast()!==past){repaintDateHead();return;}
       startSession();setView("focus");};
     action.append(go);
-    quiet.append(claim);
+    offerClaim();
   }else if(st==="resume"){
     box.append(el("div",{className:"dh-status",attrs:{"data-tone":"part"}},sessionProgressLine(s)));
     const begun=dayExercises().some(ex=>entryState(s.entries[ex.id])!=="todo");
     const go=el("button",{className:"primary"},begun?"Resume logging":"Start logging");
     go.onclick=()=>setView("focus");
     action.append(go);
-    quiet.append(claim);
+    offerClaim();
   }else if(st==="review"){
     box.append(el("div",{className:"dh-status",attrs:{"data-tone":"done"}},sealLine(s)));
     const more=el("button",{className:"ghost"},"Log more");
@@ -5376,7 +5438,7 @@ function dateHead(s){
     action.append(more);
     const reopen=el("button",{className:"quietaction"},"Reopen day");
     reopen.onclick=confirmReopen;
-    quiet.append(claim,reopen);
+    offerClaim();quiet.append(reopen);
   }
   /* Never on a future date: an activity is something that happened. */
   if((daysBetween(todayISO(),STATE.date)||0)<=0){
@@ -5464,15 +5526,15 @@ function progressWords(p){
 /* The most recent scheduled date before `from` with nothing stored on it. Returns null
    as soon as the last scheduled day WAS trained, so this is an offer and never a list of
    accusations — a missed date stays quiet and greyed, exactly as the calendar shows it.
-   A programme that runs in order has no dates to miss, so the search stops there. */
+   Only from the programme in Now, and one that runs in order has no dates to miss. */
 function lastMissed(from){
-  const list=blocks();
+  const list=blocks(),{now}=programmePlaces();
   if(!list.length)return null;
   for(let i=1;i<=14;i++){
     const d=addDays(from,-i);
     if(!d||d<list[0].sched.anchorMonday)break;
     const b=blockForDate(d);
-    if(b&&(b.sched.inOrder||blockEnded(b)))return null;
+    if(b&&(b.sched.inOrder||blockEnded(b)||(now&&b.key!==now.key)))return null;
     const hit=scheduleForDate(d);
     if(!hit)continue;
     if(sessionsOn(d).length)return null;
@@ -5480,28 +5542,50 @@ function lastMissed(from){
   }
   return null;
 }
-function homeToday(today){
-  const d=dateStateOf(today);
-  const box=el("div",{className:"hometoday",attrs:{"data-state":d.kind}});
+/* Where the news leads: to what is next, to Finish, or to the Programme tab. `quiet` is for
+   when a session has the main action. */
+function newsActions(news,quiet){
+  const main=el("div",{className:"ht-action"}),more=el("div",{className:"ht-quiet"});
+  const add=(label,onclick)=>{
+    const first=!quiet&&!main.children.length,plain=news.kind==="none"&&!news.next;
+    const b=el("button",{className:first?plain?"ghost":"primary":"quietaction"},label);
+    b.onclick=onclick;(first?main:more).append(b);
+  };
+  if(news.next&&news.kind!=="away")add("See what’s next",()=>openProgrammeTab("next"));
+  else if(news.kind!=="over"||news.update)add("Open Programme",openProgrammePage);
+  /* One already picked to start ends this one by itself. */
+  if(news.kind==="over"&&!news.picked&&recordStore())add("Finish programme",()=>openFinish(news.card));
+  return [main,more].filter(x=>x.children.length);
+}
+/* Under a session that is today's own. */
+function homeNews(news){
+  return el("div",{className:"homesection"},[el("div",{className:"hs-label"},news.what),
+    el("p",{className:"ht-note"},news.text),...newsActions(news,true)]);
+}
+/* The news takes the place of an empty day, and of a day planned in a programme that has every
+   session done. Never of a session, or of something typed. */
+function newsFirst(d,news){
+  return !!news&&(d.kind==="rest"||d.kind==="noprogram"||(d.kind==="start"&&!typedEarly(d.date)));
+}
+function homeToday(today,d,news){
+  const first=newsFirst(d,news);
+  const box=el("div",{className:"hometoday",attrs:{"data-state":first?"rest":d.kind}});
   box.append(el("div",{className:"ht-top"},[
     el("div",{className:"ht-date"},fmtDateLong(today)),
     el("span",{className:"ht-rel"},"Today")]));
-  if(d.kind==="noprogram"){
-    const next=programmePlaces().next.length>0;
-    box.append(el("div",{className:"ht-what"},next?"Nothing running":"No programme loaded"));
-    box.append(el("p",{className:"ht-note"},next?"Start your next programme when you're ready.":"Import the programme your coach sent."));
-    const imp=el("button",{className:"primary"},next?"Open Programme":"Import a programme");
-    imp.onclick=openProgrammePage;
-    box.append(el("div",{className:"ht-action"},imp));
+  if(first){
+    const c=news.kind==="over"?news.card:null;
+    box.append(el("div",{className:"ht-what"},el("strong",{},news.what)));
+    if(c)box.append(el("p",{className:"ht-note"},c.title+(c.planned>0?` · ${c.done} of ${c.planned} sessions`:"")));
+    box.append(el("p",{className:"ht-note"},news.text),...newsActions(news));
     return box;
   }
-  if(d.kind==="rest"&&blockFinished(today)){
-    const after=afterBlock();
-    box.append(el("div",{className:"ht-what"},el("strong",{},endedWords(today))));
-    box.append(el("p",{className:"ht-note"},after.text));
-    const open=el("button",{className:after.waiting?"primary":"ghost"},"Open Programme");
-    open.onclick=openProgrammePage;
-    box.append(el("div",{className:"ht-action"},open));
+  if(d.kind==="noprogram"){
+    box.append(el("div",{className:"ht-what"},"No programme loaded"));
+    box.append(el("p",{className:"ht-note"},"Import the programme your coach sent."));
+    const imp=el("button",{className:"primary"},"Import a programme");
+    imp.onclick=openProgrammePage;
+    box.append(el("div",{className:"ht-action"},imp));
     return box;
   }
   if(d.kind==="rest"){
@@ -5561,10 +5645,10 @@ function homeUnfinished(today){
 /* This week, Monday to Sunday, one cell per day with the calendar's own marks — so the
    strip and the calendar are learned once. It is the shortcut back into "the last one",
    and its title is the way into the whole calendar. */
-function weekStrip(today){
+function weekStrip(today,d,news){
   const box=el("div",{className:"homesection"});
-  const rest=dateStateOf(today).kind==="rest";
-  const b=rest&&blockFinished(today)?null:orderBlockOn(today)||blockForDate(today);
+  const rest=d.kind==="rest";
+  const b=news&&(news.kind!=="over"||newsFirst(d,news))?null:orderBlockOn(today)||blockForDate(today);
   const title=el("button",{className:"hs-link"},[
     el("span",{},b?`This week · Week ${suggestedWeek(today)} of ${b.sched.weeks}`:"This week"),
     el("span",{attrs:{"aria-hidden":"true"}},"›")]);
@@ -5574,7 +5658,7 @@ function weekStrip(today){
   CAL_DOW.forEach(d=>grid.append(el("div",{className:"cal-dow"},d)));
   /* Scheduled-and-passed, offered only on a rest day: a session missed yesterday is the one
      thing you are likely to want then. Outlined, never red, and the offer is a quiet link. */
-  const missed=rest?lastMissed(today):null;
+  const missed=rest&&!news?lastMissed(today):null;
   const monday=mondayOf(today);
   for(let i=0;i<7;i++){
     const iso=addDays(monday,i),mark=calendarMark(iso);
@@ -5613,18 +5697,19 @@ function refreshOnResume(){if(APP.route==="date")refreshDatePage();else refreshT
 function renderHome(){
   const host=$("#homeBody");if(!host)return;
   host.innerHTML="";
-  const today=DRAWN_ON=todayISO();
-  host.append(el("div",{className:"home-kicker"},
-    (PROGRAM&&txt(PROGRAM.meta.block))||"Training Tracker"));
-  host.append(homeToday(today));
+  const today=DRAWN_ON=todayISO(),d=dateStateOf(today),news=programmeNews(),{now}=programmePlaces();
+  /* The programme in Now, never one in Past. */
+  host.append(el("div",{className:"home-kicker"},now?programmeName(now.program):"Training Tracker"));
+  host.append(homeToday(today,d,news));
+  if(news&&!newsFirst(d,news))host.append(homeNews(news));
   const open=PROGRAM?homeUnfinished(today):null;
   if(open)host.append(open);
-  if(PROGRAM)host.append(weekStrip(today));
+  if(PROGRAM)host.append(weekStrip(today,d,news));
 }
 
 /* ---------- the calendar ----------
-   Every block's weeks labelled W1–Wn under its own name, dates outside them present but
-   plain. A cell holds the date number and one state mark and nothing more — see .cal for
+   Every programme's weeks labelled W1–Wn under its own name, from its start to the day it really
+   ended. Dates outside them are present but plain. A cell holds the date number and one state mark and nothing more — see .cal for
    the width budget that forces that. */
 const CAL_DOW=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 function calendarRange(){
@@ -5710,7 +5795,7 @@ function renderCalendar(){
   const today=DRAWN_ON=todayISO();
   if(!PROGRAM){
     host.append(el("p",{className:"page-copy"},
-      "Import a programme and the block appears here as dates."));
+      "Start a programme and its dates appear here."));
     return;
   }
   const range=calendarRange();
@@ -5725,7 +5810,7 @@ function renderCalendar(){
     const week=b?calendarWeek(b,monday):0;
     /* Only worth a row once there is a second block to tell it from. */
     if(many&&b&&monday===b.sched.anchorMonday)grid.append(el("div",{className:"cal-block"},
-      txt(b.program.meta.block)||"Training block"));
+      programmeName(b.program)));
     grid.append(el("div",{className:"cal-week"+(week?"":" out")},week?"W"+week:"·"));
     for(let i=0;i<7;i++){
       const iso=addDays(monday,i);
@@ -6041,6 +6126,7 @@ TPProgrammeUI.init({
   onRemove:key=>removeProgramme(key),canRemove:canRemoveProgramme,
   onLeave:()=>{if(!programmeOpen())APP.plan.list=currentScrollY();},
   onPlace:({tab,key})=>{
+    APP.landing=null;
     const back=!key&&tab===APP.plan.tab;APP.plan.tab=key?tab:"";
     if(window.scrollTo)window.scrollTo(0,back?APP.plan.list:0);
     syncBack();

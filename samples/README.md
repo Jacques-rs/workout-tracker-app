@@ -19,7 +19,7 @@ on disk. Test both programme fixtures after any change to import, filtering, or 
 
 | File | Direction it checks |
 |---|---|
-| `apptest.js` (node) | Account-first entry, isolated sample storage, and the app reading a **good** programme correctly: week filtering, per-set round-trip and export shape. Every control on the main screens has a spoken name that covers its visible words. |
+| `apptest.js` (node) | Account-first entry, isolated sample storage, and the app reading a **good** programme correctly: week filtering, per-set round-trip and export shape. Every control on the main screens has a spoken name that covers its visible words. Today, Calendar, the date view, the notification and a refresh agree with the Programme tab, for v1, v2 and in-order programmes. |
 | `contrasttest.js` (node) | Text reaches 4.5:1 on every surface it sits on, in every palette, mode and accent, and on `privacy.html`. It fails on a theme colour or a tinted rule it does not know. |
 | `spoken.js` | Not a test: what a screen reader calls a control, shared by `apptest.js`, `profiletest.js` and `programmeuitest.js`. |
 | `authtest.js` / `profiletest.js` (node) | Authentication ownership/access states and the profile UI's loading, signed-out, authenticated, offline and conflict behavior, with the line that says a programme is not saved. |
