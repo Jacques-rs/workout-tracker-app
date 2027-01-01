@@ -200,6 +200,7 @@ Object.defineProperties(globalThis, {
   ,ACCENTS:       {get:()=>ACCENTS}
   ,anchorEditing: {get:()=>anchorEditing, set:v=>{anchorEditing=v}}
   ,SESSION_INDEX: {get:()=>SESSION_INDEX}
+  ,LOAD_OPEN:     {set:v=>{LOAD_OPEN=v}}
 });`;
 vm.runInContext(blocks[blocks.length - 1] + EPILOGUE, sandbox, { filename: "index.html<script>" });
 
@@ -225,6 +226,9 @@ function loadFixture(name){
      these fixtures train Mon/Tue. Claim week 1 day 1, which is exactly what the athlete
      does from the date view's "Doing a different day?", so the tests below have a
      session to log against. The date-resolution path itself is tested on its own. */
+  /* Its second exercise is band work, which asks for no load. The logging tests type one, as
+     an athlete who tapped "+ load" does. */
+  app.LOAD_OPEN = prog.exercises[1].id;
   app.applyClaim(1, prog.meta.days[0]);
   return prog;
 }
@@ -254,12 +258,17 @@ function pips(){ return stubFor("#pips").children.filter(n => n.nodeType === 1);
    whichever card is on screen (there is exactly one in focus view). */
 function logCardNode(){ app.setView("focus"); return exCards()[0]; }
 function setInputs(c){ return c.findAll(n => n.classList.contains("setgrid")).flatMap(g => g.findAll(n => n.tagName === "INPUT")); }
-function chipsOf(c){ return c.findAll(n => n.classList.contains("setchip")); }
+/* One per set: a row for strength work, a chip for rounds. */
+function chipsOf(c){ return c.findAll(n => n.classList.contains("setrow") || n.classList.contains("setchip")); }
 /* Both action rows carry the .setactions class, so this keeps finding every button one
    level deep even though the primary and the quieter actions are now separate rows. */
 function actionBtn(c, re){ return c.findAll(n => n.classList.contains("setactions")).flatMap(a => a.children).find(b => re.test(b.text)); }
 function buttonOf(c, re){ return c.findAll(n => n.tagName === "BUTTON").find(b => re.test(b.text)); }
 function sheetButton(re){ return stubFor("#sheetBody").findAll(n => n.tagName === "BUTTON").find(b => re.test(b.text)); }
+/* The question asked after a set ("" when there is none), and answering it. */
+function questionIn(c){ const q = c.findAll(n => n.classList.contains("setask"))[0]; return q ? q.getAttribute("aria-label") : ""; }
+function answer(c, value){ const q = c.findAll(n => n.classList.contains("setask"))[0];
+  q.findAll(n => n.tagName === "BUTTON").find(b => b.text === String(value)).onclick(); }
 function chooseRpe(c, value){
   const picker = c.findAll(n => n.classList.contains("pickerbtn"))[0];
   assert(!!picker, "RPE is a picker button, not a keyboard field");
@@ -273,7 +282,7 @@ function endExercise(c){
   open.onclick();const confirm=sheetButton(/End after|Skip exercise/);assert(!!confirm,"ending early requires clear confirmation");
   confirm.onclick();
 }
-function setLabel(c){ const n = c.findAll(x => x.classList.contains("setlabel"))[0]; return n && n.text; }
+function setLabel(c){ const n = c.findAll(x => x.classList.contains("setlabel") && /^Set /.test(x.text))[0]; return n && n.text; }
 /* The pain input under `node`, and the text of its range warning ("" while hidden). */
 function painInputIn(node){ return node.findAll(n => n.tagName === "INPUT" && n.type === "number" && String(n.getAttribute("max")) === "10")[0]; }
 function painWarning(node){ const w = node.findAll(n => n.classList.contains("painwhy"))[0]; return w && !w.hidden ? w.text : ""; }
@@ -647,7 +656,7 @@ console.log("\nlogging one set at a time — the commit flow");
   const card = () => logCardNode();
   let C = card();
   is(chipsOf(C).length, n, `${n} set chips shown before anything is logged`);
-  assert(/Log set 1 of/.test(actionBtn(C, /Log set|Log final|Log another/).text), "the primary button names the current and planned set");
+  assert(/^Log set 1 · /.test(actionBtn(C, /Log set/).text), "the primary button names the set");
 
   /* Rendering a never-touched exercise creates its entry in memory only (exactly like
      the old exerciseCard did) — nothing is persisted until a save happens, so read
@@ -662,33 +671,34 @@ console.log("\nlogging one set at a time — the commit flow");
   type(loadInp, "100");
   assert(setInputs(C)[0] === loadInp, "typing a character does not replace the input node");
   type(inputs[1], "4");
-  chooseRpe(C, "9");
-  C = card();
+  is(actionBtn(C, /Log set/).text, "Log set 1 · 100 kg × 4", "…and says exactly what it will log, as it is typed");
   actionBtn(C, /Log set 1/).onclick();
+  answer(card(), "9");
 
   is(stored().sets.length, 1, "committing appends one row");
   is(stored().sets[0], { set: 1, load: "100", reps: "4", rpe: "9", painDuring: "", note: "" },
      "the committed row carries what was typed");
   C = card();
   is(stored().draft.load, "100", "the next draft seeds from the set just committed");
-  assert(/Log set 2 of/.test(actionBtn(C, /Log set|Log final|Log another/).text), "the button now reads Log set 2");
+  is(actionBtn(C, /Log set/).text, "Log set 2 · 100 kg × 4", "the button now reads Log set 2");
   assert(!!buttonOf(C, /End after 1 of/), "partial work has an explicit End-after action");
 
   /* Commit the rest without changing anything — a confirmed set that matches the one
      before it is still a set that was performed, and must still be exported. */
   while(stored().sets.length < n-1)actionBtn(card(), /Log set/).onclick();
   const originalIndex=app.STATE.focus;
-  assert(/Log final set/.test(actionBtn(card(), /Log final set/).text), "the last prescribed action is named as final");
-  actionBtn(card(), /Log final set/).onclick();
+  actionBtn(card(), /^Log set/).onclick();
   is(stored().sets.length, n, `all ${n} prescribed sets committed`);
   is(stored().sets[n - 1].load, "100", "an unedited commit keeps following the seed — it is still a real set");
   is(stored().done, true, "the final planned set completes the exercise");
-  is(app.STATE.focus, originalIndex+1, "the final planned set advances to the next exercise");
-
-  /* The toast lands over the next exercise, so a button on it would act on the wrong one. */
+  is(app.STATE.focus, originalIndex, "the final planned set leaves the screen where it is");
+  const nextEx=app.dayExercises()[originalIndex+1];
+  is(actionBtn(card(), /^Next/).text, "Next: " + nextEx.name, "…and the main button names the next exercise");
   assert(/Exercise complete/.test(stubFor("#toast").text), "completion says so");
-  is(stubFor("#toast").findAll(n => n.tagName === "BUTTON").length, 0, "…with nothing to tap over the next exercise");
-  const nextEx=app.dayExercises()[originalIndex+1],nextCard=card();
+  is(stubFor("#toast").findAll(n => n.tagName === "BUTTON").length, 0, "…with nothing to tap on the message");
+  actionBtn(card(), /^Next/).onclick();
+  is(app.STATE.focus, originalIndex+1, "…which moves on when it is tapped");
+  const nextCard=card();
   type(setInputs(nextCard)[0],"keep me");
   app.goFocus(originalIndex);
   actionBtn(card(),/^Add a set$/).onclick();
@@ -700,7 +710,7 @@ console.log("\nlogging one set at a time — the commit flow");
   app.goFocus(originalIndex);
   const c2=card();
   is(setInputs(c2).map(i => i.value).some(Boolean), true, "the extra-set draft is seeded from the last commit, not blank");
-  actionBtn(c2, /Log final set/).onclick();
+  actionBtn(c2, /^Log set/).onclick();
   is(stored().sets.length, before2 + 1, "logging another set after the prescribed count still works");
 
   /* Every planned set logged but not finished — reachable by reopening, or by a session
@@ -718,24 +728,24 @@ console.log("\nlogging one set at a time — the commit flow");
   actionBtn(C3, /^Add a set$/).onclick();
   C3 = card();
   is(setInputs(C3).length > 0, true, "Add a set opens a draft");
-  assert(/Log final set/.test(actionBtn(C3, /Log final set/).text), "…for exactly one set more than logged");
+  assert(/^Log set/.test(actionBtn(C3, /^Log set/).text), "…for exactly one set more than logged");
 
   /* Committing an entirely empty draft must be a no-op, not a phantom set. The only way
      to get an empty draft is if the athlete clears every field by hand — simulate that
      directly rather than through the UI, since a fresh draft is never blank on its own. */
   const s4 = app.getSession();
-  s4.entries[ex.id].draft = app.blankDraft();
+  s4.entries[ex.id].draft = { ...app.blankDraft(), edited: { load: true, reps: true } };
   app.saveSession(s4);
   app.goFocus(originalIndex);
-  actionBtn(card(), /Log final set/).onclick();
+  actionBtn(card(), /^Log set/).onclick();
   is(stored().sets.length, logged, "committing a wholly empty draft does nothing");
 
-  /* Finish exercise is the same path as Log final set: done, and on to the next. */
+  /* Planned sets all logged but not finished: Next finishes it and moves on. */
   s4.entries[ex.id].setTarget = logged;
   app.saveSession(s4);
   app.goFocus(originalIndex);
-  actionBtn(card(), /Finish exercise/).onclick();
-  is(stored().done, true, "Finish exercise marks the exercise done");
+  actionBtn(card(), /^Next/).onclick();
+  is(stored().done, true, "Next marks the exercise done");
   is(stored().sets.length, logged, "…without adding a set");
   is(app.STATE.focus, originalIndex + 1, "…and advances to the next exercise");
 }
@@ -768,7 +778,7 @@ console.log("\nediting and deleting a committed set");
   chooseRpe(C, "8.5");
   C = logCardNode();
   is(app.getSession().entries[ex.id].sets[0].rpe, "9", "an unsaved edit leaves the committed row alone");
-  is(app.getSession().entries[ex.id].draft.rpe, "7", "…and the draft is untouched while editing");
+  is(app.getSession().entries[ex.id].draft.load, "80", "…and the draft is untouched while editing");
 
   actionBtn(C, /Save set 1/).onclick();
   is(app.STATE.setEdit, null, "saving returns to the draft");
@@ -848,8 +858,7 @@ console.log("\nCancel restores a logged set, and an unsaved edit is neither lost
   app.stepFocus(1); app.stepFocus(-1);
   C = logCardNode();
   is(setInputs(C)[0].value, "85", "leaving the exercise mid-edit keeps the edit");
-  chipsOf(C)[0].onclick();
-  is(setInputs(logCardNode())[0].value, "85", "tapping its own chip does not drop it either");
+  is([chipsOf(C)[0].tagName, chipsOf(C)[0].onclick], ["DIV", undefined], "and the open set is not itself a button that could drop it");
   actionBtn(logCardNode(), /Save set 1/).onclick();
   is(entry(ex).sets.map(r => r.load), ["85", "80"], "Save commits it");
 
@@ -1180,6 +1189,8 @@ console.log("\nwhat was typed before starting is still on screen after leaving t
   is(at(), planned, "with the session removed, the date is back on its own plan");
 
   app.applyClaim(1, d1); app.STATE.focus = 0; type(box(), "50");
+  /* "Last" is a stamp in milliseconds, and two scripted taps can share one. */
+  for (const t = Date.now(); Date.now() === t;);
   app.applyClaim(1, d2); app.STATE.focus = 0; type(box(), "60"); back();
   is([at(), box().value], [[1, d2], "60"], "typed under two days, the one touched last opens");
   PHONE_FULL = true; type(box(), "61"); back(); PHONE_FULL = false;
@@ -1221,7 +1232,7 @@ console.log("\na phone that cannot save says so, and never claims a set was logg
   is(said(), "Set 2 not logged", "a Log tap that could not save says so");
   assert(warning(), "…and the warning stays");
   is([setInputs(C)[0].value, setInputs(C)[1].value], ["72.5", "4"], "the typed values are still in the boxes");
-  assert(/^Set 2 of/.test(setLabel(C)) && !/72\.5/.test(C.findAll(n => n.classList.contains("setrecap"))[0].text),
+  assert(/^Set 2 of/.test(setLabel(C)) && !C.findAll(n => n.getAttribute && n.getAttribute("data-state") === "done").some(n => /72\.5/.test(n.text)),
     "and the set is not shown as logged");
   is([entry(ex).sets.length, onDisk(ex).sets.length], [1, 1], "nor is it logged anywhere");
   type(setInputs(C)[1], "3");
@@ -1246,12 +1257,12 @@ console.log("\na phone that cannot save says so, and never claims a set was logg
   for(let i = 1; i < target; i++){ type(setInputs(logCardNode())[0], "60"); actionBtn(logCardNode(), /^Log set/).onclick(); }
   C = logCardNode(); type(setInputs(C)[0], "65");
   full(true);
-  actionBtn(C, /^Log final set/).onclick();
+  actionBtn(C, /^Log set/).onclick();
   is([entry(ex).done, entry(ex).sets.length, app.STATE.focus, said()], [false, target - 1, 1, `Set ${target} not logged`],
     "a final set that did not save does not finish the exercise or move on");
   full(false);
-  actionBtn(C, /^Log final set/).onclick();
-  is([onDisk(ex).done, onDisk(ex).sets.length, app.STATE.focus], [true, target, 2], "…and does both once it saves");
+  actionBtn(C, /^Log set/).onclick();
+  is([onDisk(ex).done, onDisk(ex).sets.length, app.STATE.focus], [true, target, 1], "…and finishes it, still on screen, once it saves");
 
   /* Saving an edit, ending early, finishing a reopened exercise. */
   ex = open(); C = logCardNode();
@@ -1272,8 +1283,8 @@ console.log("\na phone that cannot save says so, and never claims a set was logg
   const s = app.getSession(); s.entries[ex.id].draft = app.seedDraft(s.entries[ex.id].sets[0]); s.entries[ex.id].setTarget = 1;
   app.saveSession(s);
   C = logCardNode(); full(true);
-  actionBtn(C, /^Finish exercise/).onclick();
-  is([entry(ex).done, said()], [false, "Exercise not finished"], "Finish exercise says so too");
+  actionBtn(C, /^Next/).onclick();
+  is([entry(ex).done, app.STATE.focus, said()], [false, 1, "Exercise not finished"], "Next says so too, and does not move on");
   full(false);
 
   /* Finish session: the typed-set prompt, then the seal. */
@@ -1397,15 +1408,14 @@ console.log("\ncopied values look copied, and pain is never copied");
   const copiedOf = c => setInputs(c).map(i => i.classList.contains("copied"));
   const tagOf = c => c.find(n => n.classList.contains("copiedtag"));
   let C = logCardNode();
-  type(setInputs(C)[0], "80"); type(setInputs(C)[1], "8"); type(setInputs(C)[2], "3");
-  chooseRpe(C, "7");
+  type(setInputs(C)[0], "80"); type(setInputs(C)[1], "8");
   actionBtn(logCardNode(), /Log set 1/).onclick();
+  answer(logCardNode(), "7"); answer(logCardNode(), "3");
 
   C = logCardNode();
   const inputs = setInputs(C);
-  is(copiedOf(C), [true, true, false], "seeded load and reps render as copied; pain does not");
-  is(inputs[2].value, "", "pain is never copied forward");
-  assert(C.find(n => n.classList.contains("pickerbtn")).classList.contains("copied"), "the copied RPE is muted too");
+  is([copiedOf(C), inputs.map(i => i.value)], [[true, true], ["80", "8"]], "load and reps are copied and look it");
+  is([entry().draft.rpe, entry().draft.painDuring], ["", ""], "effort and pain are never copied forward");
   is(tagOf(C) && tagOf(C).text, "copied from set 1", "the set label carries a copied tag");
   assert(!app.draftDirty(entry()), "an untouched copy is not a typed set");
 
@@ -1419,7 +1429,7 @@ console.log("\ncopied values look copied, and pain is never copied");
   is(copiedOf(C).slice(0, 2), [true, false], "per-field copied state survives a re-render from storage");
   is(tagOf(C), null, "…and the tag stays gone");
   actionBtn(C, /Log set 2/).onclick();
-  is(entry().sets[1], { set: 2, load: "80", reps: "6", rpe: "7", painDuring: "", note: "" },
+  is(entry().sets[1], { set: 2, load: "80", reps: "6", rpe: "", painDuring: "", note: "" },
      "Log takes the untouched copied values too — the tap is the approval");
 
   /* A typed draft stored before `edited` existed reads as typed in every field. */
@@ -1427,8 +1437,185 @@ console.log("\ncopied values look copied, and pain is never copied");
   s.entries[ex.id].draft = { load: "90", reps: "5", rpe: "", painDuring: "", note: "", dirty: true };
   store.set(app.sessionKey(), JSON.stringify(s));
   C = logCardNode();
-  is(copiedOf(C), [false, false, false], "an older typed draft is not shown as copied");
+  is(copiedOf(C), [false, false], "an older typed draft is not shown as copied");
   is(tagOf(C), null, "…and carries no tag");
+  /* An RPE typed before logging, by a build that had the field here, is named and kept. */
+  s.entries[ex.id].draft = { load: "90", reps: "5", rpe: "8", painDuring: "2", note: "x", dirty: true };
+  store.set(app.sessionKey(), JSON.stringify(s));
+  is(actionBtn(logCardNode(), /^Log set/).text, "Log set 3 · 90 kg × 5 s · RPE 8 · pain 2 · note", "the button names all of an older draft");
+  /* …but one it had only copied is not a rating of this set. */
+  s.entries[ex.id].draft = { load: "80", reps: "6", rpe: "7", painDuring: "", note: "", dirty: false, edited: {} };
+  store.set(app.sessionKey(), JSON.stringify(s));
+  actionBtn(logCardNode(), /^Log set/).onclick();
+  is(entry().sets[2].rpe, "", "a rating an older build copied is not logged");
+}
+
+console.log("\nwhat a prescription is read as, and what is left alone");
+{
+  const load = l => { const p = app.readLoad({ load: l });
+    return !p.asks ? "not asked" : p.first ? (p.lo === p.hi ? "" : "from ") + p.first : p.known ? "last time" : "blank"; };
+  [["100 kg", "100"], ["~100 kg", "100"], ["62,5 kg", "62,5"], ["135 lb", "135 lb"], ["BW+20", "BW+20"],
+   ["20 kg per side", "20 kg per side"], ["24 kg/hand", "24 kg/hand"], ["100 kg (Week 1: 95, 3x5)", "100"],
+   ["Bodyweight + load by RPE; opening guide +5 kg", "+5 kg"], ["50 kg; hold, add 2.5 kg only when easy", "50"],
+   ["60-65", "from 60"], ["52,5–57,5 kg", "from 52,5"], ["50-70 kg; technically crisp", "from 50"],
+   ["Build to top; opening ~115-135 kg", "from 115"], ["Sled + ~40-80 kg", "from 40"], ["20-25 kg each", "from 20 kg each"],
+   ["max 40", "last time"], ["Hard cap 40 kg", "last time"], ["Load by RPE", "last time"], ["Easy", "last time"], ["", "last time"],
+   ["Bodyweight", "not asked"], ["Light band", "not asked"], ["Band/strap or rack-supported", "not asked"],
+   ["Bodyweight + load by RPE", "last time"], ["Band PLUS 10 kg held at chest", "blank"],
+   ["75%", "blank"], ["-8 to -10% of top set", "blank"], ["+2.5 kg only if clean", "blank"], ["As Week 3, held", "blank"],
+   ["W3 load +2.5-5 kg; hard cap 60 kg", "blank"], ["20 kg below top set", "blank"], ["60/70/80 kg", "blank"],
+   ["60, 65, 70", "blank"], ["80,100", "blank"], ["1,000 kg", "blank"], ["Level 5", "blank"], ["2 x 20 kg", "blank"],
+   ["70-60 kg", "blank"], ["50-80 kg; hard cap 40 kg", "blank"]
+  ].forEach(([l, want]) => is(load(l), want, `load ${JSON.stringify(l)}: ${want}`));
+  is(["max 40", "Hard cap 40 kg", "Sled + 60 kg cap", "max 40%", "40 kg"].map(l => app.readLoad({ load: l }).capText),
+     ["40", "40 kg", "60 kg", "", ""], "a cap is read as a cap, and a percentage is not one");
+
+  const reps = r => app.readReps({ reps: r }).first;
+  [["5", "5"], ["5 reps", "5"], ["4-6", "4"], ["6/side", "6/side"], ["8-10 each", "8 each"], ["45 sec", "45"],
+   ["20-30 sec / direction", "20"], ["8-10 min", "8"], ["20 m", "20"], ["45 sec hard / 75 sec easy", "45 sec hard / 75 sec easy"],
+   ["AMRAP", ""], ["max", ""], ["5+", ""], ["15/12 cal", ""], ["8, 6, 4", ""], ["1 min 30 sec", ""],
+   ["20-30 sec hard / 60 sec easy", ""], ["As Week 3, held", ""], ["-", ""], ["", ""]
+  ].forEach(([r, want]) => is(reps(r), want, `reps ${JSON.stringify(r)}: ${want || "blank"}`));
+}
+
+console.log("\nthe next set is filled in, and one tap logs exactly what the button says");
+{
+  const D = "Day 1 (Mon) - One tap";
+  const main = () => logCardNode().findAll(n => n.classList.contains("mainrow"))[0].children[0];
+  const notes = () => logCardNode().findAll(n => n.classList.contains("srcnote")).map(n => n.text);
+  const values = () => setInputs(logCardNode()).map(i => i.value);
+  const entry = () => app.getSession().entries.w1d1e1;
+  /* One exercise, with `last` logged for it on an earlier date. */
+  const open = (load, reps, last, more) => {
+    loadSynthetic([{ name: "Lift", sets: "3", reps, load, ...more }, { name: "Row", sets: "2", reps: "8" }]);
+    if(last){
+      const s = { week: 1, day: "Day 1 (Mon) - Circuit test", status: "sealed", programKey: app.STATE.block, session: {},
+        entries: { w1d1e1: { ...app.blankEntry(), name: "Lift", done: true, sets: [{ set: 1, load: last[0], reps: last[1], rpe: "9", painDuring: "4", note: "" }] } } };
+      store.set(`tp_sess_v1::${app.addDays(app.todayISO(), -7)}::${s.day}`, JSON.stringify(s));
+      app.invalidateSessionIndex();
+    }
+    app.STATE.focus = 0; app.STATE.setEdit = null; app.LOAD_OPEN = "";
+    app.openDate(app.todayISO()); app.applyClaim(1, "Day 1 (Mon) - Circuit test"); app.STATE.focus = 0;
+  };
+  const row = (label, load, reps, last, says, src) => { open(load, reps, last);
+    is([main().text, notes()], [("Log set 1" + (says && " · " + says)), src], label); };
+
+  row("the plan's exact load wins over last time", "100 kg", "5", ["90", "5"], "100 kg × 5", ["from the plan", "from the plan"]);
+  row("last time's load is used when it is in the range", "60-65 kg", "4-6", ["62,5", "5"], "62,5 kg × 5", ["from last time", "from last time"]);
+  row("…else the bottom of the range", "60-65 kg", "4-6", ["70", "8"], "60 kg × 4", ["low end of the plan", "low end of the plan"]);
+  row("…as it is with no last time", "60-65 kg", "8-10 min", null, "60 kg × 8 min", ["low end of the plan", "low end of the plan"]);
+  row("last time in other words is not guessed at", "60-65 kg", "5", ["60/62/64", "5"], "60 kg × 5", ["low end of the plan", "from the plan"]);
+  row("…nor pounds for kilos", "60-65 kg", "5", ["62 lb", "5"], "60 kg × 5", ["low end of the plan", "from the plan"]);
+  row("under a cap, last time's load is used and the cap is shown", "Hard cap 40 kg", "5", ["35", "5"], "35 kg × 5", ["from last time · max 40 kg", "from the plan"]);
+  row("a load over the cap is not, and the cap is never filled in", "Hard cap 40 kg", "5", ["45", "5"], "5 reps", ["max 40 kg", "from the plan"]);
+  row("a load left to the athlete uses last time's", "Load by RPE", "5", ["80", "5"], "80 kg × 5", ["from last time", "from the plan"]);
+  row("one that hangs on another set does not", "-10% of top set", "5", ["80", "5"], "5 reps", ["add now or later", "from the plan"]);
+  row("bodyweight work asks for no load", "Bodyweight", "45 sec", ["10", "40"], "45 s", ["from the plan"]);
+  /* Ids repeat across blocks, so the row at this id last time may have been another lift. */
+  const other = (name, label) => {
+    open("Load by RPE", "5", ["140", "5"]);
+    const key = [...store.keys()].find(k => k.startsWith(`tp_sess_v1::${app.addDays(app.todayISO(), -7)}`));
+    const s = JSON.parse(store.get(key)); s.programKey = "another-block"; s.entries.w1d1e1.name = name;
+    store.set(key, JSON.stringify(s)); app.invalidateSessionIndex(); app.renderMain();
+    is(main().text, label[0], label[1]);
+  };
+  other("Back squat", ["Log set 1 · 5 reps", "another lift's load is never filled in because the id matches"]);
+  is(app.previousFor(app.dayExercises()[0], app.todayISO()), null, "…nor shown as last time");
+  other("LIFT", ["Log set 1 · 140 kg × 5", "the same lift from another block still is"]);
+  row("an open-ended result is left for the athlete", "60 kg", "AMRAP", ["60", "12"], "60 kg", ["from the plan", ""]);
+
+  /* Untouched values are not typed ones. */
+  open("60-65 kg", "5", ["62,5", "5"]);
+  is([values(), app.typedDrafts(app.getSession()).length, store.has(app.earlyKey()), app.sessionStored()], [["62,5", "5"], 0, false, false],
+     "looking at a filled-in set stores nothing and types nothing");
+  app.startSession(); app.saveSession(app.getSession()); app.confirmFinish();
+  is([stubFor("#sheetTitle").text, app.entryState(entry())], ["Finish this session?", "todo"], "Finish does not ask about it, and Overview calls it untouched");
+  app.sheetClose();
+  let C = logCardNode();
+  const inp = setInputs(C)[0];
+  type(inp, "64");
+  is([main().text, notes()[0], setInputs(C)[0] === inp, inp._focused], ["Log set 1 · 64 kg × 5", "", true, false], "typing over a value drops where it came from, and the button follows");
+  type(inp, "");
+  is([main().text, app.draftDirty(entry())], ["Log set 1 · 5 reps", false], "clearing it leaves nothing typed");
+  app.renderMain();
+  is(values(), ["", "5"], "…and it is not filled in again behind the athlete's back");
+
+  /* One tap logs the plan's or last time's own text, and nothing else. */
+  open("60-65 kg", "5", ["62,5", "5"], { logHint: "knee pain during", rpe: "RPE 7" });
+  main().onclick();
+  is(entry().sets, [{ set: 1, load: "62,5", reps: "5", rpe: "", painDuring: "", note: "" }], "one tap logs it as written, with no effort or pain made up");
+  is([main().text, logCardNode().find(n => n.classList.contains("copiedtag")).text], ["Log set 2 · 62,5 kg × 5", "copied from set 1"], "the next set copies it and says so");
+  assert(logCardNode().findAll(n => n.tagName === "INPUT").every(i => !i._focused), "…and no field takes focus");
+
+  /* One question at a time. */
+  is([questionIn(logCardNode()), entry().sets[0].rpe], ["How hard was set 1?", ""], "effort is asked first");
+  app.stepFocus(1); app.stepFocus(-1);
+  is(questionIn(logCardNode()), "How hard was set 1?", "…and is still there after looking at another exercise");
+  answer(logCardNode(), "7.5");
+  is([questionIn(logCardNode()), entry().sets[0].rpe, entry().rpe], ["Knee pain in set 1?", "7.5", "7.5"], "then pain, because this exercise tracks it");
+  answer(logCardNode(), "0");
+  is([questionIn(logCardNode()), entry().sets[0].painDuring], ["", "0"], "then nothing");
+  main().onclick(); answer(logCardNode(), "Skip");
+  is([questionIn(logCardNode()), entry().sets[1].rpe], ["Knee pain in set 2?", ""], "skipping effort still asks about pain");
+  answer(logCardNode(), "Skip"); app.renderMain();
+  is(questionIn(logCardNode()), "", "…and a skipped question does not come back");
+  chipsOf(logCardNode())[1].onclick();
+  chooseRpe(logCardNode(), "8"); type(painInputIn(logCardNode()), "2");
+  actionBtn(logCardNode(), /^Save set 2/).onclick();
+  is([entry().sets[1].rpe, entry().sets[1].painDuring, questionIn(logCardNode())], ["8", "2", ""], "tapping the set changes both later");
+  main().onclick();
+  is([main().text, app.STATE.focus, entry().done, questionIn(logCardNode())], ["Next: Row", 0, true, "How hard was set 3?"],
+     "after the last set the screen stays put, the button is Next, and the question is still asked");
+  answer(logCardNode(), "Other"); sheetButton(/^5\.5$/).onclick();
+  is([entry().sets[2].rpe, entry().done], ["5.5", true], "any rating can be given, and answering leaves the exercise finished");
+  chipsOf(logCardNode())[0].onclick(); type(setInputs(logCardNode())[0], "65");
+  is(app.statusLine(app.dayExercises()[0], entry()).includes("set 1 changed, not saved"), true, "a change left open in a finished exercise shows on Overview");
+  actionBtn(logCardNode(), /^Save set 1/).onclick();
+  is([entry().done, entry().sets[0].load, main().text], [true, "65", "Next: Row"], "correcting a set in a finished exercise leaves it finished");
+  assert(!/"ask"|holdStart/.test(JSON.stringify(app.buildSessionExport())), "no question reaches the export");
+  main().onclick();
+  is(app.STATE.focus, 1, "Next moves on");
+  main().onclick(); main().onclick();
+  is(main().text, "Back to Overview", "with nothing after it, the button goes back to the list");
+  app.goFocus(0); chipsOf(logCardNode())[2].onclick();
+  const del = actionBtn(logCardNode(), /Delete set/); del.onclick(); del.onclick();
+  is([entry().done, entry().sets.length, questionIn(logCardNode())], [false, 2, ""], "taking a set out does unfinish it, and asks nothing about a set that is gone");
+
+  open("60 kg", "5", null, { rpe: "RPE 3-4" });
+  main().onclick();
+  is(logCardNode().find(n => n.classList.contains("askgrid")).children.map(b => b.text), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Other"],
+     "easy work can be rated easy");
+  answer(logCardNode(), "3");
+  is(questionIn(logCardNode()), "", "pain is not asked where the exercise does not track it");
+  main().onclick(); app.sealSession();
+  is(questionIn(logCardNode()), "", "a finished session has no question left open");
+
+  open("60 kg", "5", null);
+  main().onclick(); answer(logCardNode(), "6"); main().onclick();
+  chipsOf(logCardNode())[0].onclick();
+  const del1 = actionBtn(logCardNode(), /Delete set/); del1.onclick(); del1.onclick();
+  is(questionIn(logCardNode()), "How hard was set 1?", "the question follows its set when an earlier one is deleted");
+  answer(logCardNode(), "9");
+  is(entry().sets.map(r => r.rpe), ["9"], "…and the answer lands on it");
+
+  /* The load can wait. */
+  open("As Week 3, held", "5", null);
+  main().onclick();
+  assert(/✓ 5 reps/.test(chipsOf(logCardNode())[0].text) && /add load/.test(chipsOf(logCardNode())[0].text), "a set logged without its load says it can be added");
+  chipsOf(logCardNode())[0].onclick(); type(setInputs(logCardNode())[0], "70"); actionBtn(logCardNode(), /^Save set 1/).onclick();
+  is([entry().sets[0].load, entry().load, main().text], ["70", "70", "Log set 2 · 70 kg × 5"], "adding it later fills the set, the summary and the next one");
+  open("Bodyweight", "8", null);
+  buttonOf(logCardNode(), /^\+ load$/).onclick(); type(setInputs(logCardNode())[0], "10");
+  main().onclick();
+  is([entry().sets[0].load, main().text], ["10", "Log set 2 · 10 kg × 8"], "bodyweight work can still take a load, and keeps it for the next set");
+
+  /* A new week's plan replaces what was only filled in. */
+  const rows = [1, 2].map(w => ({ id: `w${w}d1e1`, week: w, day: D, name: "Lift", sets: "3", reps: w === 1 ? "5" : "3", load: w === 1 ? "60 kg" : "70 kg",
+    rpe: "", tempo: "", rest: "", logHint: "", focus: "", progression: "" }));
+  store.clear(); app.loadProgram({ meta: { schema: "tp-program-2", block: "B", athlete: "S", athleteId: "s", weeks: 2, days: [D] }, exercises: rows });
+  app.applyClaim(1, D); app.STATE.focus = 0;
+  type(setInputs(logCardNode())[0], "62"); app.applyClaim(2, D); app.STATE.focus = 0;
+  is(main().text, "Log set 1 · 62 kg × 3", "a change of week keeps what was typed and takes the rest from the new week");
 }
 
 console.log("\nOverview always says where an exercise stands");
@@ -1512,8 +1699,11 @@ console.log("\nthe programme's own logHint drives what gets flagged");
   is(app.parseHints({ logHint: "" }), [], "no hint, no chips");
   is(app.parseHints({ logHint: "a; b; c; d; e" }).length, 4, "and at most four, so the row stays one line-ish");
 
-  /* The pain field is accented where it is asked for, and present either way. */
-  const labelsOf = ex => { app.STATE.focus = app.dayExercises().indexOf(ex); return logCardNode(); };
+  /* The pain field is accented where it is asked for, and present either way, on a logged set. */
+  const labelsOf = ex => { app.STATE.focus = app.dayExercises().indexOf(ex); app.STATE.setEdit = null;
+    const s = app.getSession(), e = app.entryFor(s, ex);
+    e.sets = [{ set: 1, load: "50", reps: "5", rpe: "", painDuring: "", note: "" }]; app.saveSession(s);
+    chipsOf(logCardNode())[0].onclick(); return logCardNode(); };
   const real = app.dayExercises().find(e => app.painAsked(e));
   const plain = app.dayExercises().find(e => !app.painAsked(e));
   assert(!!real && !!plain, "the fixture has one of each");
@@ -1550,9 +1740,14 @@ console.log("\nclear early stopping and reopening");
   endExercise(logCardNode());
   is(entry().done, true, "ending early marks the exercise done");
   is(entry().sets.length, 1, "…without inventing the sets that were never logged");
-  is(app.STATE.focus, exIdx + 1, "and — like the old Mark done — finishing advances to the next exercise");
+  is([app.STATE.focus, questionIn(logCardNode())], [exIdx, "How hard was set 1?"], "and the screen stays put, with the last set still to rate");
+  assert(/^Next: /.test(actionBtn(logCardNode(), /^Next/).text), "…and Next as the main button");
+  const later = sandbox.setTimeout, seen = [];
+  sandbox.setTimeout = f => { f(); return 0; };
+  ["1|rpe", "1|rpe", "1|pain"].forEach(k => app.showQuestion(k, { scrollIntoView: () => seen.push(k) }));
+  sandbox.setTimeout = later;
+  is(seen, ["1|rpe", "1|pain"], "each question is brought clear of that button once, when first asked");
 
-  app.goFocus(exIdx);
   const reopen = actionBtn(logCardNode(), /Reopen exercise/);
   assert(!!reopen, "a completed exercise can be reopened");
   reopen.onclick();
@@ -1595,7 +1790,7 @@ console.log("\nadding a set, and taking it back");
   buttonOf(logCardNode(), /^Add a set$/).onclick();
   is([app.targetSets(ex, entry(ex)), states().length], [4, 4], "Add a set adds one to the plan");
   is(removes(), "Remove set 4", "…and Remove appears, naming the extra set");
-  assert(chipsOf(logCardNode()).slice(1).every(c => c.tagName === "SPAN" && !c.onclick), "…while upcoming chips stay inert");
+  assert(chipsOf(logCardNode()).slice(2).length === 2 && chipsOf(logCardNode()).slice(2).every(c => c.tagName === "SPAN" && !c.onclick), "…while upcoming chips stay inert");
   removeBtn().onclick();
   is([app.targetSets(ex, entry(ex)), states().length, entry(ex).setTarget], [3, 3, null], "Remove puts the plan back as it was");
   assert(!removeBtn(), "…and goes no further than the programme");
@@ -1623,7 +1818,7 @@ console.log("\nadding a set, and taking it back");
   /* Deleting a logged set gives its slot back. */
   ex = setup("3", 3);
   actionBtn(logCardNode(), /^Add a set$/).onclick();
-  actionBtn(logCardNode(), /Log final set/).onclick(); app.goFocus(0);
+  actionBtn(logCardNode(), /^Log set/).onclick(); app.goFocus(0);
   is([entry(ex).sets.length, entry(ex).done], [4, true], "an extra set can be logged");
   actionBtn(logCardNode(), /Reopen exercise/).onclick();
   del(3);
@@ -1684,7 +1879,7 @@ console.log("\na finished exercise stays finished until something in it changes"
     const [ex] = loadSynthetic([{ name: "Row", sets: "2", reps: "8" }, { name: "Press", sets: "3", reps: "8" }]);
     app.STATE.focus = 0; app.STATE.setEdit = null;
     type(setInputs(logCardNode())[0], "50");
-    actionBtn(logCardNode(), /Log set 1/).onclick(); actionBtn(logCardNode(), /Log final set/).onclick();
+    actionBtn(logCardNode(), /Log set 1/).onclick(); actionBtn(logCardNode(), /^Log set/).onclick();
     app.goFocus(0);
     return ex;
   };
@@ -1693,7 +1888,7 @@ console.log("\na finished exercise stays finished until something in it changes"
   let ex = finished();
   const stamp = app.getSession().editedAt;
   reopen();
-  assert(!!actionBtn(logCardNode(), /Finish exercise/), "Reopen shows the editor");
+  assert(!actionBtn(logCardNode(), /Reopen exercise/) && !!actionBtn(logCardNode(), /^Next/), "Reopen shows the editor");
   is([entry(ex).done, app.getSession().editedAt], [true, stamp], "…without un-finishing it or marking the session edited");
   chipsOf(logCardNode())[0].onclick();
   actionBtn(logCardNode(), /Cancel/).onclick();
@@ -1717,16 +1912,16 @@ console.log("\na finished exercise stays finished until something in it changes"
   actionBtn(logCardNode(), /Save set 1/).onclick();
   app.stepFocus(1); app.stepFocus(-1);
   is([entry(ex).done, entry(ex).sets[0].load], [false, "60"], "a saved change counts");
-  actionBtn(logCardNode(), /Finish exercise/).onclick();
-  is(entry(ex).done, true, "Finish exercise finishes it again");
+  actionBtn(logCardNode(), /^Next/).onclick();
+  is(entry(ex).done, true, "Next finishes it again");
   app.goFocus(0); reopen();
-  actionBtn(logCardNode(), /Finish exercise/).onclick();
+  actionBtn(logCardNode(), /^Next/).onclick();
   is([entry(ex).done, app.STATE.focus], [true, 1], "…as it does with nothing changed");
 
   /* A phone that cannot save leaves it open, still knowing how it was opened. */
   app.goFocus(0); reopen(); PHONE_FULL = true;
-  actionBtn(logCardNode(), /Finish exercise/).onclick();
-  assert(app.STATE.focus === 0 && !!actionBtn(logCardNode(), /Finish exercise/), "a Finish that did not save stays in the open editor");
+  actionBtn(logCardNode(), /^Next/).onclick();
+  assert(app.STATE.focus === 0 && !actionBtn(logCardNode(), /Reopen exercise/), "a Next that did not save stays in the open editor");
   PHONE_FULL = false;
   chipsOf(logCardNode())[0].onclick(); type(setInputs(logCardNode())[0], "61");
   is(entry(ex).done, false, "…where a change still makes it unfinished");
@@ -1757,8 +1952,8 @@ console.log("\na finished exercise stays finished until something in it changes"
   const d = actionBtn(logCardNode(), /Delete set/); d.onclick(); d.onclick();
   is(entry(ex).done, false, "deleting a set counts");
   type(setInputs(logCardNode())[0], "50");
-  actionBtn(logCardNode(), /Log final set/).onclick();
-  is([entry(ex).done, app.STATE.focus], [true, 1], "logging the last set finishes it, even back to what it was");
+  actionBtn(logCardNode(), /^Log set/).onclick();
+  is([entry(ex).done, app.STATE.focus], [true, 0], "logging the last set finishes it, even back to what it was");
 
   /* Ended early, then opened: the unlogged sets are still there, and still not a change. */
   ex = finished();
@@ -1815,9 +2010,8 @@ console.log("\nthe typed summary — auto-follows sets until overridden");
   let C = logCardNode();
   type(setInputs(C)[0], "60");
   type(setInputs(C)[1], "5");
-  chooseRpe(C,"7");
-  C=logCardNode();
   actionBtn(C, /Log set 1/).onclick();
+  answer(logCardNode(), "7");
 
   let e = app.getSession().entries[ex.id];
   /* This fixture row is a timed hold, so the derived value carries the metric's unit —
@@ -2014,20 +2208,15 @@ console.log("\npain on waking — a pre-session field, not a next-morning one");
   waking.validity = { badInput: true }; type(waking, "");
   assert(/0 to 10/.test(painWarning(checkin)), "a value the field cannot read is explained too");
 
-  /* A set: it still logs, without the score. */
+  /* A logged set: it still saves, without the score. */
   let C = logCardNode();
-  type(setInputs(C)[0], "80"); type(painInputIn(C), "55");
-  assert(/0 to 10/.test(painWarning(C)), "the set editor says why");
-  is(entry().draft.painDuring, "", "the draft does not hold it");
-  actionBtn(C, /Log set 1/).onclick();
-  is([entry().sets.length, entry().sets[0].load, entry().sets[0].painDuring, entry().painDuring], [1, "80", "", ""],
-     "the set is logged without the impossible score");
-  clean("55 is in neither the saved session nor the export");
-
-  /* Editing a logged set. */
+  type(setInputs(C)[0], "80"); actionBtn(C, /Log set 1/).onclick();
   C = logCardNode(); chipsOf(C)[0].onclick(); C = logCardNode();
-  type(painInputIn(C), "55"); actionBtn(C, /Save set 1/).onclick();
-  is(entry().sets[0].painDuring, "", "an edit cannot save it either");
+  type(setInputs(C)[0], "85"); type(painInputIn(C), "55");
+  assert(/0 to 10/.test(painWarning(C)), "the set editor says why");
+  actionBtn(C, /Save set 1/).onclick();
+  is([entry().sets[0].load, entry().sets[0].painDuring, entry().painDuring], ["85", "", ""], "the change is saved without the impossible score");
+  clean("55 is in neither the saved session nor the export");
   C = logCardNode(); chipsOf(C)[0].onclick(); C = logCardNode();
   type(painInputIn(C), "4"); actionBtn(C, /Save set 1/).onclick();
   is([entry().sets[0].painDuring, entry().painDuring], ["4", "4"], "a real score saves as before");
@@ -3139,6 +3328,100 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   app.loadProgram(program("Short", [A], 1)); train("2026-07-14", 1, A);
   is([next()[0], app.lastMissed(wed)], ["rest", null], "training in order since then clears an older missed day");
 
+  /* The end of a block says so, and says what comes next. */
+  const COACH = "Your coach will send the next one.", READY = "Your next programme is ready on the Programme tab.",
+    UPDATE = "An update to this programme is ready on the Programme tab.";
+  const FIX = ["Day 1 (Mon) - L", "Day 2 (Fri) - U"];
+  const today = () => home().find(n => n.classList.contains("hometoday"));
+  const head = iso => { app.gotoDate(iso || app.todayISO(), "home"); return app.dateHead(app.getSession()).text; };
+  const strip = () => home().find(n => n.classList.contains("hs-link")).text;
+  const programmeBtn = () => btn(today(), /^Open Programme$/);
+  const library = items => { sandbox.TPPrograms = sandbox.window.TPPrograms = items &&
+    { getState: () => ({ activeId: "now", items }), getActiveIdentity: () => null }; };
+  const fixedBlock = () => { clean(); app.loadProgram(program("Fixed", FIX, 2)); app.setAnchorMonday("2026-07-06"); };
+
+  fixedBlock();
+  on("2026-07-14");
+  assert(today().text.includes("Rest day · next is " + app.fmtDateLong("2026-07-17")) && !/finished/.test(today().text + head()),
+    "a rest day inside a block names the next session, as ever");
+  on("2026-07-19");
+  assert(/Rest day$/.test(today().text) && !programmeBtn() && /Rest day — nothing scheduled/.test(head()),
+    "and the last week's Sunday is still a rest day");
+  on("2026-07-20");
+  const stored = [...store].join();
+  assert(today().text.includes("Block finished" + COACH) && !/Rest day/.test(today().text),
+    "the day after its last week, Home says the block is finished and the coach sends the next");
+  is(programmeBtn().className, "ghost", "with a quiet way to the Programme tab");
+  assert(/^This week›$/.test(strip()) && !!btn(home(), /^Log Fri.* late$/), "a missed session is still offered late");
+  is([...store].join(), stored, "and looking stores nothing");
+  assert(head().includes("Block finished" + COACH) && !/Rest day/.test(head()), "the date says the same");
+  assert(!!btn(app.dateHead(app.getSession()), /Doing a different day/), "and can still take a session");
+  app.openClaimPicker();
+  assert(!/rest day/.test(stubFor("#sheetCopy").text), "from a picker that does not call it a rest day");
+  app.sheetClose();
+  assert(/Block finished/.test(head("2026-07-22")) && /Rest day/.test(head("2026-07-18")),
+    "so does a later date, and a date gone by reads as it did");
+  programmeBtn().onclick();
+  is(app.APP.route, "programme", "the button opens the Programme tab");
+  on("2027-03-01");
+  assert(/Block finished/.test(today().text), "months later it still says so");
+  train("2027-03-01", 2, FIX[1]);
+  assert(!!btn(home(), /^Resume$/) && !/Block finished/.test(today().text), "a session trained late comes first on its day");
+
+  /* What the app already knows is waiting in the account. */
+  const now = more => ({ id: "now", title: "Fixed", current: true, startDate: "", updatedAt: "2026-07-10", ...more });
+  const other = more => ({ id: "other", title: "Other", current: false, startDate: "", updatedAt: "2026-07-01", ...more });
+  const says = items => { library(items); return today().text.replace(/^.*Block finished/, "").replace(/Open Programme$/, ""); };
+  fixedBlock(); on("2026-07-20");
+  is(says([now({ current: false })]), UPDATE, "an update not taken yet is what comes next");
+  is(programmeBtn().className, "primary", "and then the button is the main one");
+  is(says([now(), other({ startDate: "2026-07-20" })]), READY, "so is a programme dated after this one");
+  assert(head().includes(READY), "on the date too");
+  is(says([now(), other({ updatedAt: "2026-07-18" })]), READY, "or one with no date that arrived after it");
+  is(says([now({ current: false }), other({ startDate: "2026-07-20" })]), READY, "a next programme comes before an update");
+  is([says([now()]), says([now(), other()]), says([now(), other({ startDate: "2026-05-04", updatedAt: "2026-07-18" })]),
+    says([now(), other({ startDate: "2026-07-08" })]), says([other({ updatedAt: "2026-07-18" })]), says([])], Array(6).fill(COACH),
+    "an older programme, or one nothing can place, is not called the next one");
+  sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ items: [{ block: "Other", date: "2026-05-04", day: A, week: 1 }] }), stage(){} };
+  is(says([now(), other({ updatedAt: "2026-07-18" })]), COACH, "nor is one already trained, however late it was edited");
+  is(app.nextInLibrary().length, 0, "and the Programme tab does not offer it either");
+  delete sandbox.TPSessions; delete sandbox.window.TPSessions;
+  clean(); app.loadProgram(program("Other", FIX, 1)); app.setAnchorMonday("2026-06-29"); train("2026-06-29", 1, FIX[0]);
+  app.loadProgram(program("Fixed", FIX, 2)); app.setAnchorMonday("2026-07-06"); on("2026-07-20");
+  is(says([now(), other({ updatedAt: "2026-07-18" })]), COACH, "nor the block before it, still on the phone");
+  library();
+  app.APP.source = "sample"; app.refreshSchedule(); app.setAnchorMonday("2026-07-06");
+  assert(/Rest day/.test(head()), "the sample has no coach to send another, so it reads as it did");
+  app.APP.source = "personal";
+
+  /* Another block on the phone, not started yet: there is a next session, so nothing changes. */
+  fixedBlock(); train("2026-07-06", 1, FIX[0]);
+  app.loadProgram(program("Then", FIX, 2)); app.setAnchorMonday("2026-07-27"); on("2026-07-22");
+  assert(today().text.includes("Rest day · next is " + app.fmtDateLong("2026-07-27")) && /Rest day — nothing scheduled/.test(head()),
+    "between two blocks it is a rest day that names when the next one starts");
+  on("2026-08-10");
+  assert(/Block finished/.test(today().text), "until the last of them has ended");
+
+  /* In order: finished when nothing is left to offer, whatever the date. */
+  clean(); app.loadProgram(inOrder(1));
+  train("2026-07-13", 1, A); train("2026-07-14", 1, B);
+  on("2027-03-01");
+  assert(!!btn(home(), /^Start session$/) && !/finished/.test(today().text), "in order, a session left means not finished");
+  on(wed); train(wed, 1, C); app.sealSession();
+  assert(!!btn(home(), /^Review$/) && !/Block finished/.test(today().text) && /Week 1 of 1/.test(strip()),
+    "the last session is today's session on the day it is done");
+  on("2026-07-16");
+  assert(today().text.includes("Block finished" + COACH), "and the block is finished the day after, mid-week");
+  is(strip(), "This week›", "with the week strip no longer counting");
+  assert(head().includes("Block finished" + COACH) && /No session on this date/.test(head("2026-07-12")),
+    "the date says so, and an earlier empty one reads as it did");
+  app.gotoDate(wed, "home"); app.removeSession();
+  assert(!!btn(home(), /^Start session$/), "removing a session offers it again");
+  train(wed, 1, C); app.loadProgram(program("Then", FIX, 1)); app.setAnchorMonday("2026-07-20");
+  assert(today().text.includes("Rest day · next is " + app.fmtDateLong("2026-07-20")), "a next block with a start date is named by its date");
+  clean(); app.loadProgram({ ...inOrder(1), exercises: [] });
+  assert(!/finished/.test(today().text), "a programme with nothing in it was never finished");
+
   clean(); app.todayISO = realToday;
 }
 
@@ -4063,8 +4346,10 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
   is(ACTIVE_ELEMENT, inputs[0], "an oninput never moves focus off the field it fired from");
   is(setInputs(exCards()[0])[0], inputs[0],
     "and never replaces the input node — the old focus-loss bug");
-  chooseRpe(c, 7.5);
-  is(app.getSession().entries[first.id].draft.rpe, "7.5",
+  const rated = app.dayExercises().findIndex(x => !(parseInt((/RPE (\d+)/.exec(x.rpe) || [])[1], 10) < 6) && !app.circuitOf(x));
+  app.goFocus(rated);
+  actionBtn(logCardNode(), /^Log set/).onclick(); answer(logCardNode(), 7.5);
+  is(app.getSession().entries[app.dayExercises()[rated].id].sets[0].rpe, "7.5",
     "a half-point RPE is stored exactly as picked");
 
   /* metricOf() still drives the reps field: a 45-second hold must not get a digits-only
@@ -4120,9 +4405,12 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     at(5);
     is(watch().text, "Stop · 0:05", "…which counts on screen");
 
+    const mainText = () => exCards()[0].findAll(n => n.classList.contains("mainrow"))[0].children[0].text;
+    is(mainText(), "Stop the hold · 0:05", "…on the main button too, which cannot log a set mid-hold");
+
     const first = watch();
-    chooseRpe(exCards()[0], "8");
-    assert(watch() !== first, "choosing an effort rating redraws the editor");
+    app.renderMain();
+    assert(watch() !== first, "a redraw replaces the button");
     at(9);
     is(watch().text, "Stop · 0:09", "…and the running hold keeps counting");
     is(live.size, idle + 1, "…on one ticker, not one per redraw");
@@ -4146,8 +4434,8 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     app.renderMain();
     at(30);
     is(watch().text, "Stop · 0:30", "a hold that was running before a reload is still counting");
-    is(field(), "", "nothing is written into the field while it runs");
-    is(entry().draft.reps, "", "…nor into the saved draft");
+    is(field(), "45", "nothing is written over the plan's time while it runs");
+    is(entry().draft.reps, "45", "…nor into the saved draft");
     at(47);
     watch().onclick();
     is(entry().draft.reps, "47", "Stop records the whole hold in seconds, redraws and all");
@@ -4157,27 +4445,50 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
 
     idle = open("8-10 min");
     start(); at(60);
-    chooseRpe(exCards()[0], "3");
+    app.renderMain();
     at(510);
     is(watch().text, "Stop · 8:30", "a hold in minutes keeps counting through a redraw too");
-    is(entry().draft.reps, "", "…with nothing written until Stop");
+    is(entry().draft.reps, "8", "…with nothing written until Stop");
     watch().onclick();
     is(entry().draft.reps, "8.5", "…which records minutes");
 
-    /* Logging the set mid-hold: the next set starts with an unstarted stopwatch. */
+    /* A hold is the only thing under way: Finish has to see it with nothing typed. */
+    open("45 sec"); start(); at(25);
+    app.confirmFinish();
+    is([stubFor("#sheetTitle").text, entry().draft.reps], ["1 set typed but not logged", "25"], "Finish stops a running hold and asks about it");
+    app.sheetClose();
+    open("45 sec"); start(); at(0);
+    app.confirmFinish();
+    is([stubFor("#sheetTitle").text, entry().draft.holdStart], ["Finish this session?", ""], "…and one too short to measure is ended, then Finish asks as usual");
+    app.sheetClose();
+
+    /* The main button mid-hold ends the hold; the set is logged by the next tap. */
     idle = open("45 sec");
     type(setInputs(exCards()[0])[1], "40");
-    start(); at(10);
+    start(); at(32);
+    actionBtn(exCards()[0], /^Stop the hold/).onclick();
+    is([entry().sets.length, entry().draft.reps, entry().draft.holdStart, mainText()], [0, "32", "", "Log set 1 · 32 s"],
+      "the main button mid-hold stops it and logs nothing, then says what it measured");
+    is(live.size, idle, "…with nothing left ticking");
     actionBtn(exCards()[0], /Log set 1/).onclick();
-    is(entry().sets[0].reps, "40", "logging mid-hold logs what the field says");
-    assert(!entry().draft.holdStart && !entry().sets[0].holdStart,
-      "…and the start time is carried into neither the logged set nor the next one");
-    is(watch().text, "Time it", "…so the next set's stopwatch has not started");
-    at(11);
-    is(live.size, idle, "…and nothing is ticking");
+    is([entry().sets[0].reps, entry().draft.holdStart], ["32", undefined], "the next tap logs the measured time, against the set that was held");
+    is(watch().text, "Time it", "…and the next set's stopwatch has not started");
+    start(); at(20);
+    buttonOf(exCards()[0], /End after/).onclick();
+    assert(/2 of 3 planned sets/.test(stubFor("#sheetCopy").text), "ending the exercise mid-hold counts the hold");
+    app.sheetClose();
+    is(entry().draft.reps, "20", "…which is kept if the athlete goes back");
+    app.renderMain(); start(); at(25);
+    app.confirmFinish();
+    assert(stubFor("#sheetBody").text.includes("Wall sit · set 2 · 25s"), "Finish mid-hold asks about the time held");
+    sheetButton(/^Discard$/).onclick(); app.sheetClose();
+    actionBtn(logCardNode(), /Log set 2/).onclick();
+    exCards(); type(setInputs(exCards()[0])[1], "40"); actionBtn(exCards()[0], /Log set 3/).onclick();
+    chipsOf(exCards()[0])[2].onclick(); const last3 = actionBtn(exCards()[0], /Delete set/); last3.onclick(); last3.onclick();
+    chipsOf(exCards()[0])[0].onclick(); type(setInputs(exCards()[0])[1], "40"); actionBtn(exCards()[0], /^Save set 1/).onclick();
 
     /* Timing a hold while editing a logged set works on the copy, like typing does. */
-    const chip = () => exCards()[0].findAll(n => n.classList.contains("setchip"))[0];
+    const chip = () => chipsOf(exCards()[0])[0];
     const editStart = () => { chip().onclick(); watch().onclick(); t0 = Date.parse(entry().sets[0].edit.holdStart); };
     editStart(); at(52); watch().onclick();
     is([entry().sets[0].reps, entry().sets[0].edit.reps], ["40", "52"], "a hold timed in an edit waits for Save");
@@ -4186,11 +4497,40 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     editStart(); at(33); watch().onclick();
     actionBtn(exCards()[0], /^Save set 1/).onclick();
     is(entry().sets[0].reps, "33", "…while Save keeps it");
-    editStart(); actionBtn(exCards()[0], /^Save set 1/).onclick();
-    assert(!entry().sets[0].edit && !entry().sets[0].holdStart, "saving mid-hold leaves no stopwatch running on the set");
+    editStart(); at(28); actionBtn(exCards()[0], /^Stop the hold/).onclick();
+    is([entry().sets[0].reps, mainText()], ["33", "Save set 1"], "mid-hold, the main button stops the hold there too, and saves nothing");
+    actionBtn(exCards()[0], /^Save set 1/).onclick();
+    is([entry().sets[0].reps, entry().sets[0].edit], ["28", undefined], "…until Save");
+    editStart(); app.stepFocus(1); app.stepFocus(-1); at(6);
+    is(watch().text, "Stop · 0:06", "a hold running in an edit is still on screen after paging away");
+    actionBtn(exCards()[0], /^Cancel/).onclick();
     editStart(); actionBtn(exCards()[0], /^Cancel/).onclick();
     assert(!JSON.parse(app.localStorage.getItem(app.sessionKey())).entries.w1d1e1.sets[0].edit,
       "cancelling mid-hold drops the running stopwatch from the saved copy too");
+
+    /* Changing week mid-hold. */
+    const D = "Day 1 (Mon) - Holds";
+    const mk = (w, name, reps) => ({ id: `w${w}d1e1`, week: w, day: D, name, sets: "3", reps, load: "Bodyweight", rpe: "",
+      tempo: "", rest: "", logHint: "", focus: "", progression: "" });
+    const twoWeeks = (name, reps) => {
+      app.sheetClose(); stubFor("#sheetTitle").textContent = ""; store.clear();
+      app.loadProgram({ meta: { schema: "tp-program-2", block: "Holds", athlete: "Sample", athleteId: "sample", weeks: 2, version: 1, days: [D] },
+        exercises: [mk(1, "Wall sit", "45 sec"), mk(2, name, reps)] });
+      app.sheetClose(); stubFor("#sheetTitle").textContent = "";
+      app.applyClaim(1, D); app.STATE.focus = 0; logCardNode(); at(0); start(); at(10);
+      app.applyClaim(2, D); app.STATE.focus = 0;
+    };
+    twoWeeks("Wall sit", "50 sec"); at(15);
+    is([app.STATE.week, watch().text, entry("w2d1e1").sets.length], [2, "Stop · 0:15", 0], "a hold follows its exercise to another week, still counting");
+    for(const [name, reps, why] of [["Plank", "45 sec", "Not in Week 2"], ["Wall sit", "12", "Measured differently"]]){
+      twoWeeks(name, reps);
+      is([app.STATE.week, stubFor("#sheetBody").text.includes(why), /a hold still being timed/.test(stubFor("#sheetBody").text)], [1, true, true],
+        `${name} × ${reps} in the new week: nothing moves until the athlete decides about the hold`);
+      sheetButton(/^Cancel$/).onclick(); app.renderMain(); at(20);
+      is(watch().text, "Stop · 0:20", "…and Cancel leaves it running where it was");
+    }
+    app.openDate(app.addDays(app.todayISO(), 1)); app.openDate(app.todayISO()); app.STATE.focus = 0; app.renderMain();
+    is(watch() && watch().text, "Stop · 0:20", "it is still there after looking at another date before Start");
 
     clock.now = realNow; app.setInterval = realSet; app.clearInterval = realClear;
   }
@@ -4616,41 +4956,171 @@ console.log("\nthe plate calculator");
     "and the 1kg that can't be made from 1.25kg-and-up plates is shown, not rounded away");
   is(app.greedyPlateBreakdown(0, olympic), { used: [], shortfall: 0 }, "zero a side needs no plates");
 
-  /* The button beside the Load field: hidden entirely, never disabled, whenever the load
-     does not parse — the same fail-safe stance metricOf() takes elsewhere — and it must
-     never rebuild the field it lives beside (the old focus-loss bug). */
+  /* The Plates button: on every exercise, whatever it is and whatever has been typed. */
+  const plates = c => c.findAll(n => n.tagName === "BUTTON" && n.text === "Plates");
+  const weightBox = () => stubFor("#sheetBody").findAll(n => n.tagName === "INPUT")[0];
+  const sheetSays = () => stubFor("#sheetBody").text;
+  const chipsShown = () => stubFor("#sheetBody").findAll(n => n.classList.contains("platechip")).map(n => n.text);
+  const bars = () => stubFor("#sheetBody").findAll(n => n.tagName === "BUTTON" && /bar$/.test(n.text));
+  const pressed = () => bars().filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.text);
+  const openPlates = c => { const b = plates(c)[0]; assert(!!b, "a Plates button is there to tap"); if(b) b.onclick(); return !!b; };
+  /* Everything a sheet could disturb: what is stored, and what is in memory. */
+  const logState = () => JSON.stringify([[...store.entries()], app.getSession(), app.STATE]);
+
+  for(const fixture of ["program.v2.sample.json", "program.sample.json"]){
+    loadFixture(fixture); app.SETTINGS.view = "focus";
+    app.dayExercises().forEach((ex, i) => {
+      app.STATE.focus = i; app.STATE.setEdit = null;
+      const found = plates(logCardNode());
+      is([found.length, found[0] && !!found[0].hidden, found[0] && !!found[0].disabled], [1, false, false],
+        `${fixture}: one Plates button on "${ex.name}" with nothing typed`);
+    });
+  }
+
   loadFixture("program.v2.sample.json");
   app.STATE.week = 1; app.STATE.focus = 0; app.STATE.setEdit = null;
-  const C = logCardNode();
-  const plateBtn = buttonOf(C, /Plate breakdown/);
-  assert(!!plateBtn, "the button exists beside the Load field");
-  is(plateBtn.hidden, true, "hidden before any load is typed");
-  const loadInp = setInputs(C)[0];
-  type(loadInp, "100");
-  assert(buttonOf(C, /Plate breakdown/) === plateBtn, "typing a load does not replace the button");
-  is(plateBtn.hidden, false, "shown once the load parses as a plain number");
+  let C = logCardNode();
+  const plateBtn = plates(C)[0], loadInp = setInputs(C)[0], repsInp = setInputs(C)[1];
   type(loadInp, "heavy");
-  is(plateBtn.hidden, true, "hidden again the moment it stops parsing");
-  type(loadInp, "100");
-  is(plateBtn.hidden, false, "and back once more");
-  type(loadInp, "62,5");
-  plateBtn.onclick();
-  assert(/62\.5kg on a 20kg bar · 21\.25kg per side/.test(stubFor("#sheetBody").text), "a comma load loads the bar for 62.5");
-  app.sheetClose();
-  type(loadInp, "100");
+  assert(plates(C)[0] === plateBtn && !plateBtn.hidden, "typing words leaves the same button in place");
 
-  plateBtn.onclick();
-  assert(/Plate breakdown/.test(stubFor("#sheetTitle").text), "tapping it opens the breakdown sheet");
-  const sheetText = stubFor("#sheetBody").text;
-  assert(/100kg on a 20kg bar/.test(sheetText) && /40kg per side/.test(sheetText),
-    "the sheet states the load, the bar and the per-side weight");
-  assert(/25kg/.test(sheetText) && /15kg/.test(sheetText), "and the plates it allocated");
+  /* From empty, and from words: a blank box that works by itself. */
+  openPlates(C);
+  is(stubFor("#sheetTitle").text, "Plates", "tapping it opens the Plates sheet");
+  is(weightBox().value, "", "a load that is not a number starts the box empty");
+  assert(/Type a weight/.test(sheetSays()), "and the sheet asks for a weight");
+  assert(/never changes your log/.test(sheetSays()), "and says it never changes the log");
+  type(weightBox(), "100");
+  is(chipsShown(), ["25kg", "15kg"], "a weight typed in the sheet is worked out as it is typed");
+  assert(/40kg each side/.test(sheetSays()), "with the weight that goes on each side");
+  type(weightBox(), "62,5");
+  assert(/62\.5kg on a 20kg bar/.test(sheetSays()) && /21\.25kg each side/.test(sheetSays()),
+    "a comma is a decimal in the sheet too");
+  type(weightBox(), "lots");
+  assert(/Type a weight/.test(sheetSays()) && !chipsShown().length, "nonsense asks again and shows no plates");
+  type(weightBox(), "15");
+  assert(/Lighter than the 20kg bar/.test(sheetSays()) && !chipsShown().length, "a weight under the bar says so");
+  type(weightBox(), "20");
+  is(chipsShown(), ["Bar only"], "the bar's own weight needs no plates");
+  type(weightBox(), "102");
+  is(chipsShown(), ["25kg", "15kg"], "a weight the plates cannot make shows the nearest below");
+  assert(/2kg can’t be made up/.test(sheetSays()), "and the whole difference, both sides together");
+  type(weightBox(), "99999999");
+  assert(/too heavy/i.test(sheetSays()) && !chipsShown().length,
+    "a slipped thumb is not turned into thousands of plates");
   app.sheetClose();
 
-  /* Below the bar: no arithmetic on a negative number, a plain explanation instead. */
-  app.openPlateSheet(null, 10);
-  assert(/Below the bar/.test(stubFor("#sheetBody").text), "a load under the bar weight says so, not a breakdown");
+  /* The two buttons beside the box, for a thumb that does not want the keyboard. */
+  type(loadInp, "");
+  openPlates(C);
+  const up = () => sheetButton(/^\+$/), down = () => sheetButton(/^−$/);
+  up().onclick();
+  is(weightBox().value, "20", "from empty, plus starts at the bar");
+  up().onclick(); is(weightBox().value, "22.5", "then goes up by the smallest usual pair");
+  is(chipsShown(), ["1.25kg"], "and the plates follow");
+  type(weightBox(), "1,5"); down().onclick();
+  is(weightBox().value, "0", "and minus never goes below nothing");
   app.sheetClose();
+
+  /* The bar: the athlete's own first, the two common ones beside it, for this sheet only. */
+  openPlates(C);
+  is([bars().map(b => b.text), pressed()], [["20kg bar", "15kg bar"], ["20kg bar"]], "it starts on the athlete's own bar");
+  type(weightBox(), "60");
+  bars().find(b => /^15/.test(b.text)).onclick();
+  is(pressed(), ["15kg bar"], "another bar is one tap");
+  assert(/60kg on a 15kg bar/.test(sheetSays()) && /22\.5kg each side/.test(sheetSays()), "and the sum follows it");
+  is(app.plateConfigOf().barKg, 20, "which leaves the saved bar alone");
+  assert(!store.has("tp_account_settings_v1"), "and writes no setting at all");
+  app.sheetClose(); openPlates(C);
+  is(pressed(), ["20kg bar"], "so the next time it is the athlete's own bar again");
+  app.sheetClose();
+  app.setSetting("plateConfig", { barKg: 7.5, plates: [10, 5] });
+  openPlates(C);
+  is([bars().map(b => b.text), pressed()], [["20kg bar", "15kg bar", "7.5kg bar"], ["7.5kg bar"]],
+    "a saved bar of another weight is offered, and is the one it starts on");
+  type(weightBox(), "37,5"); is(chipsShown(), ["10kg", "5kg"], "with the plates the athlete owns");
+  app.sheetClose();
+  app.setSetting("plateConfig", { barKg: 20, plates: olympic });
+
+  /* It never writes. A copied draft is the case that would hurt: one that starts counting
+     as typed is a set that never happened. */
+  type(loadInp, "62,5"); type(repsInp, "5");
+  buttonOf(C, /Log set|Log final set/).onclick();
+  app.STATE.focus = 1; app.STATE.setEdit = null; C = logCardNode();
+  type(setInputs(C)[0], "80"); type(setInputs(C)[1], "45");
+  buttonOf(C, /Log set 1/).onclick();
+  const useSheet = () => {
+    type(weightBox(), "140"); up().onclick(); down().onclick();
+    bars().find(b => /^15/.test(b.text)).onclick(); app.sheetClose();
+  };
+  const copied = logState();
+  is(app.draftDirty(app.getSession().entries.w1d1e2), false, "a copied draft is not typed");
+  openPlates(C); is(weightBox().value, "80", "the sheet starts from the load on screen");
+  useSheet();
+  is(logState(), copied, "using it writes nothing: no load, no draft, no autosave, no place moved");
+  /* The card holds its own copy of the entry, so save from the card before looking. */
+  const draftOf = () => JSON.stringify(app.getSession().entries.w1d1e2.draft), draftWas = draftOf();
+  buttonOf(C, /^Adjust sets$/).onclick(); up().onclick(); app.sheetClose();
+  is([draftOf(), app.draftDirty(app.getSession().entries.w1d1e2)], [draftWas, false],
+    "and at the next save the copied draft still is not typed");
+
+  /* Typed and unlogged, then closed: the same set, the same fields, the same text. */
+  const typedLoad = setInputs(C)[0], typedReps = setInputs(C)[1];
+  type(typedLoad, "82,5"); type(typedReps, "40");
+  const typed = logState(), label = setLabel(C);
+  openPlates(C); is(weightBox().value, "82.5", "a comma load is carried in");
+  useSheet();
+  is(logState(), typed, "closing it leaves a typed set exactly as it was");
+  app.openPlateSheet(app.dayExercises()[1], "135 lb"); is(weightBox().value, "", "pounds are never shown as kilos"); app.sheetClose();
+  is([setLabel(C), setInputs(C)[0] === typedLoad, typedLoad.value, typedReps.value], [label, true, "82,5", "40"],
+    "on the same set, in the same fields, with the same text");
+
+  /* Editing a logged set: the box starts from what is being edited, and the edit is kept. */
+  chipsOf(C)[0].onclick();
+  type(setInputs(C)[0], "85");
+  const editing = logState();
+  openPlates(C); is(weightBox().value, "85", "an open edit is the current load");
+  useSheet();
+  is([logState(), app.STATE.setEdit], [editing, 0], "and is still open and unsaved afterwards");
+  buttonOf(C, /^Cancel$/).onclick();
+
+  /* Finished: no fields on screen, so it starts from what was logged. */
+  app.STATE.focus = 0; app.STATE.setEdit = null; C = logCardNode();
+  assert(!!buttonOf(C, /^Next: /), "the first exercise is finished");
+  openPlates(C); is(weightBox().value, "62.5", "a finished exercise starts from the load it was logged at");
+  useSheet();
+  assert(app.getSession().entries.w1d1e1.done, "and stays finished");
+  chipsOf(C)[0].onclick(); C = logCardNode(); type(setInputs(C)[0], "65");
+  openPlates(C); is(weightBox().value, "65", "a set opened to correct it starts from the correction");
+  app.sheetClose(); buttonOf(C, /^Cancel$/).onclick();
+
+  /* Conditioning, in every way it can be logged. */
+  loadSynthetic([{ name: "Rounds", sets: "4 rounds", reps: "5 cleans + 15 cal bike", load: "60 kg" },
+    { name: "For time", sets: "For time", reps: "21-15-9 thrusters" },
+    { name: "AMRAP", sets: "12 min AMRAP", reps: "5 cleans" },
+    { name: "EMOM", sets: "10 min EMOM", reps: "3 snatches" },
+    { name: "Ladder", sets: "21-15-9", reps: "Deadlift" }]);
+  app.SETTINGS.view = "focus";
+  app.dayExercises().forEach((ex, i) => ["quick", "details", "final"].forEach(mode => {
+    app.STATE.focus = i; app.STATE.setEdit = null;
+    const s = app.getSession(); app.circuitState(app.entryFor(s, ex), ex).mode = mode; app.saveSession(s);
+    C = logCardNode();
+    is(plates(C).length, 1, `${ex.name}, ${mode}: a Plates button with no load typed`);
+    if(!openPlates(C)) return;
+    is(weightBox().value, "", `${ex.name}, ${mode}: which opens empty`);
+    app.sheetClose();
+    const loadField = C.findAll(n => n.classList.contains("fld") || n.tagName === "INPUT")
+      .find(n => n.tagName === "INPUT" && /Only if/.test(n.getAttribute("placeholder") || ""));
+    is(!!loadField, mode !== "quick", `${ex.name}, ${mode}: has its own load field or does not`);
+    if(!loadField) return;
+    type(loadField, "52,5");
+    const before = logState();
+    openPlates(C); is(weightBox().value, "52.5", `${ex.name}, ${mode}: starts from the changed load`);
+    useSheet();
+    is([logState(), loadField.value], [before, "52,5"], `${ex.name}, ${mode}: and writes nothing back`);
+  }));
+
+  loadFixture("program.v2.sample.json");
 
   /* The setting itself: account-scoped, like painLabel, and never exported. */
   assert(app.accountScoped("plateConfig"), "plateConfig follows the account, like painLabel");
@@ -4824,6 +5294,7 @@ console.log("\nnothing renders a tracked field that is switched off");
   app.setView("list");
   assert(labelsIn(checkinCard()).some(t => /Achilles pain on waking/.test(t)),
     "the check-in uses the athlete's own label");
+  actionBtn(logCardNode(), /^Log set/).onclick(); chipsOf(logCardNode())[0].onclick();
   assert(labelsIn(logCardNode()).includes("Achilles"),
     "so does the logger's per-set row");
   assert(/achilles pain/.test(app.statusLine({}, { done: true, painDuring: "2",
@@ -5065,6 +5536,211 @@ console.log("\nProgramme: block start is a row, and editing it is one tap");
   edit.onclick();
   assert(app.blockStartRow().find(n => n.tagName === "INPUT" && n.type === "date"), "a tap reveals the date input");
   app.anchorEditing = false;
+}
+
+console.log("\nthe Programme tab: weeks, then days, then exercises");
+{
+  /* 2026-07-15 is a Wednesday in week 3 of a block that starts on 2026-06-29. */
+  const realToday = app.todayISO, wed = "2026-07-15";
+  const on = iso => { app.todayISO = () => iso; };
+  const MON = "Day 1 (Mon) - Lower", WED = "Day 2 (Wed) - Upper", FRI = "Day 3 (Fri) - Engine";
+  const program = (name, days, weeks, extra) => ({ meta: { schema: "tp-program-2", block: name,
+    athlete: "Sample", athleteId: "sample", weeks, version: 2, days, ...extra },
+    exercises: Array.from({ length: weeks }, (_, w) => days.map((day, i) => ({ id: `w${w + 1}d${i + 1}e1`,
+      week: w + 1, day, name: `${name} lift ${i + 1}`, sets: "2", reps: "5", load: `${100 + w} kg`, rpe: "RPE 7",
+      tempo: "", rest: "", logHint: "", focus: "", progression: "" }))).flat() });
+  const page = stubFor("#pageBody"), title = stubFor("#pageTitle");
+  const folds = (n = page) => n.findAll(x => x.classList.contains("planfold"));
+  const fold = (re, n) => folds(n).find(f => re.test(f.find(x => x.classList.contains("pf-t")).text));
+  const opened = () => folds().filter(f => f.open).map(f => f.children[0].text);
+  const rows = (n = page) => n.findAll(x => x.classList.contains("planrow"));
+  const row = (week, re) => rows(fold(new RegExp(`^Week ${week}$`))).find(r => re.test(r.text));
+  const says = r => r.find(n => n.classList.contains("pr-s")).text;
+  const mark = r => r.find(n => n.classList.contains("cl-mark")).getAttribute("data-state");
+  const btn = re => buttonOf(page, re);
+  const sessions = () => [...store.entries()].filter(([k]) => /^tp_(sess|early)_v1/.test(k)).sort().join("\n");
+  const train = (iso, week, day, finish) => {
+    app.gotoDate(iso, "calendar"); app.applyClaim(week, day); app.startSession();
+    if(finish == null) return;
+    const s = app.getSession(), ex = app.dayExercises()[0], e = app.entryFor(s, ex);
+    e.sets.push({ set: 1, load: "100", reps: "5", rpe: "", painDuring: "", note: "" }); app.applyDerivedSummary(e);
+    e.done = finish; app.saveSession(s);
+    if(finish) app.sealSession();
+  };
+  const fresh = (prog, anchor, today = wed) => { store.clear(); ACTIVE_ELEMENT = null; sandbox.window.scrollY = 0;
+    app.SETTINGS = { ...app.SET_DEFAULTS }; app.ACCOUNT_SETTINGS = { values: {}, at: {} };
+    app.PROGRAM = null; app.refreshSchedule(); on(today);
+    if(prog) app.loadProgram(prog); if(anchor) app.setAnchorMonday(anchor); app.sheetClose(); };
+  const block = () => fresh(program("Strength", [MON, WED, FRI], 12), "2026-06-29");
+  const open = (week, re) => { app.openProgrammePage(); row(week, re).onclick(); };
+
+  /* 1. The plan, open at the week being trained. */
+  block();
+  train("2026-06-29", 1, MON, true); train("2026-07-02", 1, WED, false); train("2026-07-13", 3, MON);
+  app.openProgrammePage();
+  assert(/Strength/.test(page.text) && /Week 3 of 12 · v2/.test(page.text), "it says which programme and which week");
+  is(opened(), ["Week 30 of 3 finished"], "and opens on the week being trained, that one only");
+  is(folds().slice(0, 3).map(f => f.children[0].text), ["Weeks 1–21 of 6 finished", "Week 11 of 3 finished", "Week 20 of 3 finished"],
+    "the weeks behind it fold into one row, with how much was finished");
+  is(folds().length, 13, "and every week of a long programme is there");
+  assert(!page.findAll(n => n.tagName === "INPUT").length, "it is for reading: no inputs");
+  assert(!/Block start|Import|Library/.test(page.text), "and none of the admin is on it");
+  is([mark(row(1, /Lower/)), says(row(1, /Lower/))], ["sealed", `Finished ${app.fmtDateLong("2026-06-29")}`], "a finished day says so, and when");
+  is([mark(row(1, /Upper/)), says(row(1, /Upper/))], ["part", `Unfinished · 0 of 1 done · ${app.fmtDateLong("2026-07-02")}`],
+    "an unfinished one says how far it got, on the date it was done");
+  is([mark(row(1, /Engine/)), says(row(1, /Engine/))], ["scheduled", "Not done"], "a day that passed with nothing says not done");
+  is(says(row(3, /Lower/)), `Started ${app.fmtDateLong("2026-07-13")} · nothing logged`, "one only started says that");
+  is(says(row(3, /Upper/)), "Today", "today's session is named");
+  is(says(row(3, /Engine/)), app.fmtDateLong("2026-07-17"), "and one still to come gives its date");
+  is([["2026-06-29", 1, /Lower/], ["2026-07-02", 1, /Upper/], ["2026-07-13", 3, /Lower/], ["2026-07-17", 3, /Engine/]]
+    .filter(([iso, w, re]) => app.calendarMark(iso) !== mark(row(w, re))), [], "each mark is the calendar's own");
+
+  /* Open and closed weeks survive the refresh every sync tick causes; the tab starts again. */
+  const five = fold(/^Week 5/); five.open = true; five.ontoggle();
+  app.renderProgrammePage();
+  is(opened().length, 2, "a week opened by hand stays open through a refresh");
+  app.openProgrammePage();
+  is(opened().length, 1, "and the tab opens at the current week again");
+
+  /* 2. Reading changes nothing. */
+  let was = sessions(), state = JSON.stringify(app.STATE);
+  sandbox.window.scrollY = 240; row(5, /Upper/).onclick();
+  is([app.APP.route, app.APP.sub, title.text], ["programme", "session", "Week 5 · Wed"], "tapping a day opens it on its own screen");
+  assert(/Strength lift 2/.test(page.text) && /104 kg/.test(page.text), "with that week's exercises as prescribed");
+  stubFor("#pageBack").onclick();
+  is([app.APP.sub, sandbox.window.scrollY], [null, 240], "back returns to the plan, where it was left");
+  row(1, /Lower/).onclick();
+  assert(/100 · 5/.test(page.text), "a logged one shows what was logged");
+  is([sessions() === was, JSON.stringify(app.STATE)], [true, state], "and reading writes nothing and moves nothing");
+  app.renderProgrammePage();
+  is(app.APP.sub, "session", "a refresh leaves it open");
+
+  /* 3. Do this today. */
+  open(4, /Engine/);
+  btn(/^Do this today$/).onclick();
+  is([app.APP.route, app.STATE.date, app.STATE.week, app.STATE.day], ["date", wed, 4, FRI], "Do this today opens it on today's date");
+  is(app.sessionsOn(wed).map(r => [r.week, r.day, r.status]), [[4, FRI, "open"]], "and starts it there");
+  assert(was.split("\n").every(line => sessions().includes(line)), "leaving every other session alone");
+  app.backFromDate();
+  is([app.APP.route, app.APP.sub], ["programme", "session"], "back goes to where it was started from");
+  assert(btn(/^Resume$/) && !btn(/today$/), "which now offers to carry on, not to start again");
+  btn(/^Resume$/).onclick();
+  is([app.APP.route, app.STATE.day], ["date", FRI], "and opens the same session");
+
+  /* Another day already on today: both are kept. */
+  open(3, /Upper/);
+  assert(/Today already has/.test(page.text), "it says when today already has another session");
+  btn(/^Do this today$/).onclick();
+  is(app.sessionsOn(wed).map(r => [r.week, r.day]).sort(), [[3, WED], [4, FRI]], "and starting this one keeps that one");
+  open(4, /Engine/); btn(/^Resume$/).onclick();
+  is([app.STATE.week, app.STATE.day], [4, FRI], "with two on one date, each opens its own");
+
+  /* The same day of another week is on today: one date holds one of them. */
+  block(); train(wed, 2, WED, false); was = sessions();
+  open(3, /Upper/); btn(/^Do this today$/).onclick();
+  assert(/Today already has/.test(stubFor("#sheetTitle").text), "the same day from another week stops, and says why");
+  is([sessions() === was, app.APP.route], [true, "programme"], "with its logged sets left in their own week");
+  sheetButton(/^Open today/).onclick();
+  is([app.STATE.week, app.STATE.day, sessions() === was], [2, WED, true], "and offers the one that is there");
+
+  /* Already logged on another date: shown, and never started twice without asking. */
+  block(); train("2026-07-13", 3, MON, true); was = sessions();
+  open(3, /Lower/);
+  assert(!btn(/^Do this today$/) && /Finished/.test(page.text), "one already logged shows what is there");
+  btn(new RegExp("^Open " + app.fmtDateLong("2026-07-13"))).onclick();
+  is([app.STATE.date, app.STATE.day, sessions() === was], ["2026-07-13", MON, true], "and opens it on its own date");
+  app.backFromDate(); btn(/^Do it again today$/).onclick();
+  is(sessions(), was, "doing it again asks first");
+  sheetButton(/^Cancel$/).onclick(); is(sessions(), was, "and can be left");
+  btn(/^Do it again today$/).onclick(); sheetButton(/^Start today$/).onclick();
+  is([app.sessionsOn(wed).map(r => [r.week, r.day, r.status]), app.sessionsOn("2026-07-13").map(r => r.status)],
+    [[[3, MON, "open"]], ["sealed"]], "a yes starts a second one and leaves the first as it was");
+
+  /* Text typed for another week goes through the usual question before anything is dropped. */
+  const odd = program("Strength", [MON, WED, FRI], 12);
+  odd.exercises.find(e => e.id === "w4d2e1").name = "Something else";
+  fresh(odd, "2026-06-29"); app.gotoDate(wed, "home");
+  const typed = app.getSession(), draft = app.entryFor(typed, app.dayExercises()[0]).draft;
+  Object.assign(draft, { load: "90", dirty: true, edited: { load: true } }); app.saveSession(typed); was = sessions();
+  open(4, /Upper/); btn(/^Do this today$/).onclick();
+  assert(/can't move to Week 4/.test(stubFor("#sheetTitle").text), "typed text that has no place in it is asked about");
+  is([sessions() === was, app.STATE.week, app.STATE.day], [true, 3, WED], "and nothing starts or is lost meanwhile");
+  app.sheetClose();
+
+  /* On another device only. */
+  block();
+  sandbox.TPSessions = sandbox.window.TPSessions = { stage(){}, getPayload: () => ({ finishedAt: "2026-07-13T09:00:00.000Z",
+      entries: [{ done: true }] }),
+    getState: () => ({ items: [{ id: "s1", block: "Strength", athlete: "Sample", date: "2026-07-13", day: MON, week: 3 }] }) };
+  app.openProgrammePage();
+  assert(/^Finished .*on another device$/.test(says(row(3, /Lower/))), "one logged on another phone is not called not done");
+  row(3, /Lower/).onclick();
+  assert(!btn(/^Open/) && !btn(/^Do this today$/) && btn(/^Do it again today$/), "nor silently started again");
+  delete sandbox.TPSessions; delete sandbox.window.TPSessions;
+
+  /* Left open past midnight, "Resume" means yesterday: the page is redrawn before anything opens. */
+  block(); train("2026-07-14", 2, WED, false); app.gotoDate("2026-07-14", "home"); on("2026-07-14");
+  app.applyClaim(3, MON); app.startSession(); was = sessions();
+  open(3, /Lower/); app.adoptDate("2026-07-17"); const held = JSON.stringify(app.STATE);
+  on(wed); btn(/^Resume$/).onclick();
+  is([app.APP.route, JSON.stringify(app.STATE) === held, sessions() === was], ["programme", true, true],
+    "a page left open past midnight redraws and claims nothing");
+  assert(btn(/^Open /) && !btn(/^Resume$/), "and then offers that session on its own date");
+
+  /* 4. Manage. */
+  app.openProgrammePage();
+  const manage = sandbox.TPProfileUI.renderProgramme, seen = [];
+  sandbox.TPProfileUI.renderProgramme = host => { seen.push("manage"); host.append(new El("div")); };
+  sandbox.TPProfileUI.renderProgrammeUpdate = host => { seen.push("update"); host.append(textNode("Update available")); };
+  app.openProgrammePage();
+  is([seen.splice(0), /Update available/.test(page.text)], [["update"], true], "a waiting update shows on the plan itself");
+  btn(/^Manage/).onclick();
+  is([seen.splice(0), title.text, stubFor("#pageBack").hidden], [["manage"], "Manage programme", false], "Manage is one tap, with a way back");
+  app.renderProgrammePage();
+  is(app.APP.sub, "manage", "and a refresh stays there");
+  stubFor("#pageBack").onclick(); is(app.APP.sub, null, "back is the plan");
+  const library = { getState: () => ({ activeId: "a", items: [
+    { id: "a", title: "Strength", weeks: 12, updatedAt: "2026-06-01", current: true },
+    { id: "b", title: "Power", weeks: 4, startDate: "2026-09-21", updatedAt: "2026-05-01" },
+    { id: "c", title: "Old one", weeks: 4, startDate: "2026-01-05", updatedAt: "2026-05-01" }] }) };
+  sandbox.TPPrograms = sandbox.window.TPPrograms = library;
+  app.openProgrammePage();
+  assert(/Power/.test(page.text) && !/Old one/.test(page.text), "the next programme in the library is announced, an old one is not");
+  rows().find(r => /Power/.test(r.text)).onclick(); is(app.APP.sub, "manage", "and leads to where it is chosen");
+  delete sandbox.TPPrograms; delete sandbox.window.TPPrograms;
+
+  app.PROGRAM = null; app.refreshSchedule(); seen.length = 0; app.openProgrammePage();
+  is([seen.splice(0), title.text], [["manage"], "Programme"], "with no programme, importing one is the whole screen");
+  sandbox.TPProfileUI.renderProgramme = manage; delete sandbox.TPProfileUI.renderProgrammeUpdate;
+
+  /* 5. A programme that runs in order has no dates to give. */
+  fresh(program("Any day", ["Day 1 - Lower", "Day 2 - Upper"], 4)); app.openProgrammePage();
+  is([says(row(1, /Lower/)), says(row(1, /Upper/))], ["Next", ""], "in order, the next session is named and no date is guessed");
+  train("2026-07-14", 2, "Day 2 - Upper", true); app.openProgrammePage();
+  is([opened().length, says(row(2, /Lower/)), says(row(1, /Lower/))], [1, "Next", "Not done"], "and it opens at the week being trained");
+
+  /* 6. tp-program-1: every week is the same rows, and says so. */
+  fresh({ meta: { block: "Old", athlete: "Sample", weeks: 3, days: [MON, WED] },
+    exercises: [MON, WED].map((day, i) => ({ id: "e" + i, day, name: "Lift " + i, sets: "3", reps: "8" })) }, "2026-07-06");
+  open(2, /Upper/);
+  assert(/Lift 1/.test(page.text) && /apply the progression rule/.test(page.text), "a tp-program-1 week reads, with its banner");
+
+  /* 7. Earlier blocks. Exercise ids repeat, so each must read off its own programme. */
+  fresh(program("Base", [MON, WED], 4), "2026-06-29"); train("2026-06-29", 1, MON, true);
+  app.loadProgram(program("Strength", [MON, WED, FRI], 4)); app.setAnchorMonday("2026-07-13"); app.sheetClose();
+  app.openProgrammePage();
+  const base = fold(/^Earlier · Base/);
+  assert(base && !base.open, "an earlier block is there, closed");
+  rows(base).find(r => /Lower/.test(r.text)).onclick();
+  assert(/Base lift 1/.test(page.text) && !/Strength lift/.test(page.text), "and reads against its own programme");
+  assert(!btn(/today$/) && btn(/^Open /), "to read, not to start");
+  app.setAnchorMonday("2026-07-20"); app.openProgrammePage();
+  is([/Base/.test(page.text), opened()], [true, ["Week 30 of 2 finished"]], "until the new block starts, the one being trained comes first");
+  rows(fold(/^Next · Strength/)).find(r => /Lower/.test(r.text)).onclick(); btn(/^Do this today$/).onclick();
+  is([app.STATE.block, app.dayExercises()[0].name], [app.programKeyOf(app.PROGRAM), "Strength lift 1"],
+    "and starting the next one early starts its own session, not the running block's");
+
+  app.todayISO = realToday; app.showRoute("home");
 }
 
 console.log("\nother activity");

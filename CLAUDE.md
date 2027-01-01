@@ -131,14 +131,14 @@ invariants:
   for one row.
 - **Never re-hardcode `inputmode="numeric"` on the reps field** — `metricOf()` decides its label,
   unit, keyboard and placeholder, and two prescriptions in five are a duration, a distance or prose.
-- **Upcoming set chips are inert** — a plan, not a destination and not a delete button. The Adjust
+- **Upcoming sets are inert** — a plan, not a destination and not a delete button. The Adjust
   sets sheet can never reduce the plan below the current set.
 - **Amber means *now*; green means *logged*.** A secondary action that borrows either competes with
   the one tap that matters, so quiet actions are muted and underlined.
 - **A typed set is never lost and never logged without a tap.** It waits in the autosaved draft
   through paging, view/day/week changes, backgrounding and reload; only Log, End exercise, or the
   `confirmTypedDrafts()` prompt that Finish and Save a copy raise commits it. Only a *dirty* draft counts
-  — a seeded copy is not a set that happened. **Anything that commits must re-render.**
+  — a filled-in value is not a set that happened. **Anything that commits must re-render.**
 
 ## Repo layout
 

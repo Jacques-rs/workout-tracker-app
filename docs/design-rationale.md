@@ -28,11 +28,17 @@ resolves to exactly one thing. That is the whole navigation model.
 
 **Home always shows today. For a programme with weekdays it never shows "the next thing"** — a home
 that silently shows tomorrow gets you doing the wrong session. On a rest day the same line points at
-the next one. A programme that runs in order has no tomorrow to show by mistake, so there the next
+the next one, and after the last block it says the block is finished: "Rest day" with nothing after
+it reads as if training goes on. A programme that runs in order has no tomorrow to show by mistake, so there the next
 session is what today is for. Earlier sessions are
 reached through a **week strip**, not a list: you almost always want the last one, and seven cells
 with the calendar's marks give that and where you are in the week in one row. Sync state is one line inside Account, never a badge on the home, so it cannot compete
 with today's session for attention.
+
+**The Programme tab is the plan, not its administration.** It opens on what is being trained;
+importing, the library and the block start are rare, so they sit one tap away behind Manage. What
+the athlete has to notice, an update or the next programme, stays on the plan. A session is opened to
+read before it can be started, because a tap made out of curiosity must not claim a date.
 
 The calendar is one continuous scroll of weeks rather than a month/block switch, because a training
 block does not care about month boundaries. It reads as a timeline.
@@ -122,12 +128,15 @@ one amber thing to press.
 no work/rest or EMOM structure for the interval timer to read, and inventing a countdown from a
 range like "20-30 sec" would be a guess dressed up as a fact. So the `Hold (s)`/`Time (min)` field
 gets a stopwatch instead: it measures what actually happened and writes the result into the field
-only on the tap that stops it, never live, so a number never appears there without the athlete
-confirming it — the same rule that keeps a copied value muted until it is typed over.
+only on the tap that stops it, never live. While it runs the main button stops it rather than
+logging, so a set is never logged with the planned time in place of the measured one.
 
-**"Last time" is never coloured as a target, and never copied.** It is a fact about the past, and
-making it green — or putting it into a field — would quietly turn it into a prescription or a set
-that did not happen. Its popup shows every set read-only. It prefers **the same programme day of the
+**Last time may fill the load, says so, and is logged only by a tap.** It is a fact about the past,
+so it is never coloured as a target, and it fills a field only where the plan leaves room for it: an
+exact load wins, and a load outside the plan's range or cap is not used. Retyping the number you
+lifted last week is the slowest part of logging, and the tag keeps the guess honest. A plan the app
+does not fully understand gets a blank, because a wrong number is one tap from the log and a blank
+costs a few keystrokes. The popup shows every set of that session read-only. It prefers **the same programme day of the
 previous week**, because an exercise trained twice a week should be compared with last Monday on a
 Monday; failing that, the most recent session. It matches on a normalised name as well as `id` so it
 keeps working across blocks — which is exactly when it is most wanted — and stays silent rather
@@ -139,9 +148,13 @@ typed set when the phone locks or you page away looked safe, but it logged sets 
 confirmed and could leave the editor on a set nobody planned. A typed set therefore waits, visibly
 marked "typed, not logged", and the two moments it would otherwise go missing — Finish and Save a
 copy — ask about it rather than deciding. For the same reason a value copied from the last set is shown
-muted under a "copied" tag until it is typed over, so a guess never looks like an entry. Pain is
-never copied: tapping Log without looking would record a stale score and hide a rise, while an
-empty one honestly reads as no reading.
+muted under a "copied" tag until it is typed over, so a guess never looks like an entry.
+The main button spells out what it will log, so the tap is the check.
+
+**Effort and pain are asked after the set, not beside it.** They are only known once the set is
+done, and four fields on screen all the time slow down the two that matter. Each question is one tap
+and goes away. Neither is ever filled in: tapping Log without looking would record a stale score and
+hide a rise, while an empty one honestly reads as no reading.
 
 **Circuits keep all of their function** — five kinds (rounds, AMRAP, EMOM, for-time, ladder) ×
 three modes (quick / details / final). Roughly one exercise per session needs it. Losing modes

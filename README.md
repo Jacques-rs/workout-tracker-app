@@ -63,7 +63,7 @@ Launch from the home-screen icon — it runs full-screen and works with no signa
 ## Using it
 
 1. Sign in from the account home, or choose **View sample programme** for the isolated demo. A known owner can also open cached training while offline.
-2. Import a programme with **Import from a file** on the **Programme** screen, or activate one from your private library. When your coach publishes a revision, Programme shows **Update available** and a dot on its tab; **Update device** takes it. Signing out preserves local data but hides it until that owner signs in again.
+2. The **Programme** screen shows the plan by week. Open any session to read it, and **Do this today** starts it on today's date. **Manage** holds **Import from a file** and your private library; with no programme yet, import is on the screen itself. When your coach publishes a revision, Programme shows **Update available** and a dot on its tab; **Update device** takes it. Signing out preserves local data but hides it until that owner signs in again.
 3. **Today** answers "what am I doing today": today's date, what is on it, one action, and this week as a strip of days. The tab bar at the bottom leads to **Calendar**, **Programme** and **Account**.
 4. **Calendar** shows the whole block, every date carrying its own state. Tap any date to open it. Training a different day than planned needs no special feature — open the date and tap **Doing a different day?** to pick the week *and* day.
 5. Open the **check-in** row at the top of the date and fill it, then train. Each date has two views, switched with the header toggle: **Overview** (every exercise, read-only, each with its status) and **Log** (one exercise and one set at a time, with the rest clock and what you lifted last time).

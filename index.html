@@ -316,13 +316,35 @@
   .mrow-val[aria-expanded="true"] .mrow-c{transform:rotate(90deg)}
   .acct-foot{display:grid;justify-items:start;gap:var(--s2)}
   .acct-foot .page-copy{margin:0;font-size:var(--t-xs)}
-  .prog-name{font-size:var(--t-lg);font-weight:800;letter-spacing:-.02em;line-height:1.2}
+  .prog-name{font-size:var(--t-lg);font-weight:800;letter-spacing:-.02em;line-height:1.2;
+    overflow-wrap:anywhere}
   .prog-meta{margin-top:3px;color:var(--muted);font-size:var(--t-sm)}
   /* Amber, because it is the one thing on this screen that wants a tap now. */
   .prog-update{color:var(--accent-ink);font-weight:700}
   .prog-active .mrow{margin-top:var(--s3);border-top:1px solid var(--line-soft)}
   .prog-active .mrow.next{margin-top:0;border-top:0}
   .prog-quiet{display:flex;gap:var(--s4);flex-wrap:wrap;margin-top:var(--s2)}
+
+  /* ---------- the programme plan ----------
+     Weeks fold open to their days; a day is one tap to read. The marks are the calendar's. */
+  .planhead{display:flex;align-items:flex-start;gap:var(--s3)}
+  .planhead .quietaction{flex:0 0 auto;min-height:var(--h-tap);margin-top:-10px}
+  .planfold{margin:0;padding:0;border-top:0;border-bottom:1px solid var(--line-soft)}
+  .planfold>summary{min-height:var(--h-tap);gap:var(--s2);color:var(--ink);font-size:var(--t-base)}
+  .planfold>summary:focus-visible{box-shadow:var(--ring)}
+  .planfold:not([open])>summary::before{transform:none}
+  .planfold[data-now="true"]>summary .pf-t{color:var(--accent-ink)}
+  .planfold .planfold,.planfold .planrow{margin-left:var(--s3);width:calc(100% - var(--s3))}
+  .planfold>:last-child{border-bottom:0}
+  .pf-t{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  .pf-n{flex:0 0 auto;color:var(--muted);font-size:var(--t-sm);font-weight:400}
+  .planrow .pr-t{display:block;font-weight:700;overflow-wrap:anywhere}
+  .pr-s{display:block;margin-top:2px;color:var(--muted);font-size:var(--t-sm)}
+  .pr-s:empty{display:none}
+  .pr-s[data-tone="done"]{color:var(--good)}
+  .pr-s[data-tone="now"]{color:var(--accent-ink);font-weight:600}
+  .planacts{display:grid;gap:var(--s2);margin-top:var(--s4)}
+  .planacts button:not(.quietaction){width:100%;min-height:var(--h-primary)}
 
   /* ---------- the calendar ----------
      Eight columns: a week label and seven days, in one continuous scroll with no
@@ -721,7 +743,6 @@
     55%{transform:scale(1.14)}
     100%{transform:scale(1)}
   }
-  .setchip.just{animation:chippop .42s cubic-bezier(.2,.8,.2,1)}
   /* Remove sits outside the scrolling strip, so a long plan cannot push it out of reach. */
   .setstrip{display:flex;align-items:flex-start;gap:var(--s2)}
   .setstrip .setchips{min-width:0}
@@ -732,11 +753,38 @@
      over, so a guess never looks like something the athlete entered. */
   .copiedtag{flex:0 0 auto;padding:2px 8px;border-radius:999px;background:var(--well);
     color:var(--muted);font-size:var(--t-xs);font-weight:700;white-space:nowrap}
-  .setgrid input.copied,.setgrid .pickerbtn.copied{color:var(--muted);font-weight:500}
+  .setgrid input.copied{color:var(--muted);font-weight:500}
+  /* One row per set. The open one is a panel holding the fields, in the "now" colour. */
+  .setrows{display:grid;gap:var(--s1);margin-bottom:var(--s3)}
+  .setrow{display:flex;align-items:center;gap:var(--s2);width:100%;min-width:0;text-align:left;
+    padding:0 var(--s2);border:0;border-radius:var(--r-sm);background:transparent}
+  .sr-n{flex:0 0 1.4em;color:var(--muted);font-size:var(--t-sm);font-weight:700}
+  .sr-v{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-weight:700}
+  .sr-x{flex:0 99 auto;min-width:72px;text-align:right;color:var(--muted);font-size:var(--t-sm);font-weight:600}
+  .setrow[data-state="done"]{min-height:var(--h-tap);background:var(--well);border:1px solid var(--line-soft)}
+  .setrow[data-state="done"] .sr-n,.setrow[data-state="done"] .sr-v{color:var(--good)}
+  .setrow[data-state="todo"]{min-height:28px;color:var(--muted)}
+  .setrow[data-state="todo"] .sr-v{font-size:var(--t-sm);font-weight:500}
+  .setrow[data-state="current"]{display:block;padding:var(--s2) var(--s3) var(--s3);
+    border:1px solid var(--accent)}
+  .setrow.just{animation:chippop .42s cubic-bezier(.2,.8,.2,1)}
+  .addnote+.addnote{margin-left:var(--s4)}
+  .srcnote{margin-top:3px;text-align:center;color:var(--muted);font-size:var(--t-xs);line-height:1.3}
+  .setask{padding:var(--s2) var(--s2) var(--s3)}
+  .setask .setlabelrow{margin-bottom:0}
+  .setask .quietaction{min-height:var(--h-tap);padding:0 var(--s2)}
+  /* Clear of the header above, and of the main button and the toast below: see showQuestion(). */
+  .setask{scroll-margin:176px 0 calc(190px + env(safe-area-inset-bottom))}
+  .askgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:6px}
+  .askgrid button{min-height:var(--h-tap);padding:0 2px;font-variant-numeric:tabular-nums}
   .setgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
   @media (min-width:360px){
     .setgrid{grid-template-columns:repeat(3,minmax(0,1fr)) 70px}
     .setgrid.nopain{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  .setgrid.next{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+  /* Intervals and mixed work are filled in as prose, too long for half a row. */
+  .setgrid.next.prose{grid-template-columns:minmax(0,1fr)}
+  .setgrid.next.prose .big:last-child input{font-size:var(--t-base)}
   /* width:100% matters below 360px, where the grid drops to two columns wider than an
      input's intrinsic width: without it the input sat narrow inside its cell and the /10
      suffix — positioned against the cell — floated outside the box it belongs to. */
@@ -762,6 +810,13 @@
   .setactions{display:flex;gap:var(--s2);margin-top:var(--s3)}
   .setactions>button{flex:1 1 0;min-width:0}
   .setactions.mainrow>button{min-height:var(--h-primary);font-size:var(--t-base)}
+  /* Rows push it down, so it stays above the bottom bar while the sets are on screen. Clip,
+     not hidden, on the card: a hidden overflow would stop it sticking. */
+  .card.logging{overflow:clip}
+  .setactions.stick{position:sticky;z-index:2;bottom:calc(60px + env(safe-area-inset-bottom));
+    margin-bottom:calc(-1*var(--s2));padding:var(--s2) 0;background:var(--panel)}
+  .card.done .setactions.stick{background:none}
+  body:not(.bar-off) .toast{bottom:calc(136px + env(safe-area-inset-bottom))}
   .setactions.subrow{margin-top:var(--s2)}
   .setactions.subrow>button{min-height:var(--h-tap);font-size:var(--t-sm)}
   .setactions.subrow:empty{display:none}
@@ -1018,6 +1073,18 @@
   .platelist-add button{flex:0 0 auto;white-space:nowrap}
   .platerow{display:flex;flex-wrap:wrap;gap:var(--s2);margin:var(--s3) 0}
   .dnote.warn{color:var(--accent-ink)}
+  .platesheet .adjustbox input{flex:1 1 0;min-width:0;min-height:var(--h-field);text-align:center;
+    font-size:var(--t-lg);font-weight:800;font-variant-numeric:tabular-nums}
+  .platesheet .adjustbox button{flex:0 0 auto}
+  .platesbtn{flex:0 0 auto;margin-left:auto;min-height:36px;padding:0 var(--s3);
+    border-radius:999px;color:var(--ink-dim);font-size:var(--t-sm);white-space:nowrap}
+  /* Three abreast cuts off last time's load on a phone this narrow, so Plates drops a line.
+     A grid, not flex-wrap: the clock's label changes as it ticks and must not move a button. */
+  @media (max-width:420px){
+    .instrument.withlast{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:var(--s1)}
+    .withlast .itimer{max-width:none}
+    .withlast .lasttime{grid-column:2}
+    .withlast .platesbtn{grid-column:1/-1;justify-self:end}}
 
   /* ---------- footer / misc ----------
      One bar, two contents: the export actions in Overview, and prev/next in Log, where
@@ -1274,13 +1341,14 @@ let PROGRAM=null, STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdi
      home       the hub — today first, the last few sessions, rows to everything else
      calendar   a continuous scroll of weeks
      date       the date view and the focus logger
-     programme  the private library, the block anchor, import
+     programme  the plan to read (`plan` is the session open and the weeks unfolded);
+                library, block anchor and import sit behind Manage
      account    the account, sync state, and the device/account settings split
      clients    a coach's linked athletes, read-only (`coach` says which one and how deep)
    `from` is where a jump to the date view came from, so back returns there rather than
    always to the hub — one level, because there is nothing deeper to remember. */
 const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",
-  coach:{athlete:null,session:null,week:0,day:""}};
+  coach:{athlete:null,session:null,week:0,day:""},plan:{at:null,open:{},scroll:0}};
 let SAMPLE_PROGRAM=null;
 let OVERVIEW_SCROLL=0;
 
@@ -1367,13 +1435,13 @@ const ACCOUNT_SUBS={
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
   data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
-/* `sub` is an Account sub-screen, and part of the route rather than a screen of its own:
-   the same page chrome, with a back arrow, and nothing else to show or hide. A tab tap
-   passes none, so the Account tab always lands on the menu. */
+/* `sub` is an Account or Programme sub-screen, and part of the route rather than a screen of
+   its own: the same page chrome, with a back arrow, and nothing else to show or hide. A tab
+   tap passes none, so the tab always lands on the menu or the plan. */
 function showRoute(route,sub){
   const known=["entry","home","calendar","date","programme","account","clients"];
   APP.route=known.indexOf(route)>=0?route:"entry";
-  APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:null;
+  APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:APP.route==="programme"?programmeSub(sub):null;
   if(APP.route!=="clients")APP.coach={athlete:null,session:null,week:0,day:""};
   /* Derived, not stored: the import and clear paths ask whether we came from a page or
      from the date view, and this is the one place that answer is computed. */
@@ -1391,11 +1459,12 @@ function showRoute(route,sub){
   document.body.classList.toggle("has-tabs",tabs);
   paintTabs();
   $("#pageBack").hidden=!(APP.sub||APP.route==="clients"&&coachCanGoBack());
+  $("#pageBack").setAttribute("aria-label",APP.route==="programme"?"Back to Programme":"Back to Account");
   /* The clients screen titles itself, because its title is a name that arrives later. */
   if(page&&APP.route!=="clients"){
     const t=$("#pageTitle"),sc=ACCOUNT_SUBS[APP.sub];
     t.textContent="";
-    t.append(sc?sc.title:PAGE_TITLES[APP.route]);
+    t.append(sc?sc.title:APP.route==="programme"?programmeTitle():PAGE_TITLES[APP.route]);
     if(sc)t.append(infoBtn(sc.title,sc.info));
   }
   if(APP.route==="entry"){
@@ -1436,16 +1505,16 @@ function paintTabs(){
 }
 function openHome(){showRoute("home");scrollTop();}
 function openCalendarPage(){showRoute("calendar");}
-function openProgrammePage(){showRoute("programme");scrollTop();}
+function openProgrammePage(){APP.plan={at:null,open:{},scroll:0};showRoute("programme");scrollTop();}
 function openAccountPage(){showRoute("account");scrollTop();}
 function openAccountSub(sub){showRoute("account",sub);scrollTop();}
 /* The entry gate. Reached by signing out, and by the sample's own way back. */
 function openProfile(){showRoute("entry");scrollTop();}
-/* Back out of the date view to wherever the jump came from — the calendar if that is
-   where the date was picked, the hub otherwise. */
+/* Back out of the date view to wherever the jump came from — the calendar or the planned
+   session if that is where the date was picked, the hub otherwise. */
 function backFromDate(){
-  const to=APP.from==="calendar"?"calendar":APP.source==="sample"?"entry":"home";
-  showRoute(to);scrollTop();
+  const to=APP.from==="calendar"||APP.from==="programme"?APP.from:APP.source==="sample"?"entry":"home";
+  showRoute(to,"session");scrollTop();
 }
 function openWorkout(source){
   APP.source=source;
@@ -1553,8 +1622,8 @@ const FIELD_DEFS=[
 /* palette + accent + mode + view are cosmetic and deliberately NOT part of the session export —
    the `tracking` block is built from FIELD_DEFS and painLabel alone, so nothing here can
    leak into a log. `sv` is a one-shot settings-migration marker — see loadSettings(). */
-/* The athlete's bar and the plates they own, for the plate calculator beside the Load
-   field (see the set editor section). An Olympic default so the screen isn't empty on
+/* The athlete's bar and the plates they own, for the plate calculator (see the
+   set editor section). An Olympic default so the screen isn't empty on
    day one; equipment, not a tracked field, so it is not in FIELD_DEFS. */
 const SET_DEFAULTS={painLabel:"Knee",palette:"a",accent:"amber",mode:"auto",view:"focus",sv:2,restCue:false,
   plateConfig:{barKg:20,plates:[25,20,15,10,5,2.5,1.25]}};
@@ -2546,18 +2615,20 @@ function blockOfSession(v,date){
   if(named.length)return named.find(b=>b===blockForDate(date))||named[named.length-1];
   return contextBlock(date);
 }
-/* Every "week|day" of a block with a session, wherever its date fell. The account's list
-   fills in what was logged on another phone; this phone's own copy is the newer one. */
-function startedInBlock(b){
-  const out=new Set(),add=(week,day)=>out.add(week+"|"+day);
-  sessionIndex().byDate.forEach((_,date)=>sessionsOn(date).forEach(r=>{
-    if(r.block===b.key)add(r.week,r.day);}));
+/* Every session of a block, oldest first, wherever its date fell. The account's list fills
+   in what was logged on another phone (`away`); this phone's own copy is the newer one. */
+function sessionsInBlock(b){
+  const out=[];
+  sessionIndex().byDate.forEach((_,date)=>sessionsOn(date).forEach(r=>{if(r.block===b.key)out.push(r);}));
   if(APP.source!=="sample"&&window.TPSessions&&TPSessions.getState)
     (TPSessions.getState().items||[]).forEach(i=>{
-      if(sessionOfProgram(i,b.program)&&!sessionsOn(i.date).some(r=>r.day===i.day))add(i.week,i.day);
+      if(sessionOfProgram(i,b.program)&&!sessionsOn(i.date).some(r=>r.day===i.day)&&
+        !out.some(r=>r.away&&r.date===i.date&&r.day===i.day))
+        out.push({id:i.id,date:i.date,week:i.week,day:i.day,block:b.key,away:true});
     });
-  return out;
+  return out.sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:0);
 }
+function startedInBlock(b){return new Set(sessionsInBlock(b).map(r=>r.week+"|"+r.day));}
 /* The next session of a block that runs in order: the first not started in the latest week
    with a session in it, then on into the weeks after. Earlier gaps are left alone, and a
    day with no exercises that week is not a session. null once nothing is left. */
@@ -2747,6 +2818,24 @@ function nextScheduled(from){
   }
   return null;
 }
+/* Has the last block on the phone ended, with nothing left to train? Fixed days end with the
+   block's last week; in order, when no session is left to offer. Asked about a date with no
+   session on it, and only from today on: an earlier date reads as it did. The sample has no
+   coach to send another. */
+function blockFinished(iso){
+  const today=todayISO();
+  if(iso<today||APP.source==="sample"||nextScheduled(today))return false;
+  const b=orderBlockOn(today);
+  if(b)return !nextInOrder(b)&&startedInBlock(b).size>0;
+  const last=contextBlock(today);
+  return !!last&&last.until<=today;
+}
+/* What follows a finished block, from the library as last read: this never asks the network. */
+function afterBlock(){
+  if(nextInLibrary().length)return {waiting:true,text:"Your next programme is ready on the Programme tab."};
+  if(programmeUpdateWaiting())return {waiting:true,text:"An update to this programme is ready on the Programme tab."};
+  return {waiting:false,text:"Your coach will send the next one."};
+}
 /* Is there a stored session under the open date + day? This is what separates "start"
    from "resume": the claim is a record on disk, not a flag in memory. */
 function sessionStored(){
@@ -2782,7 +2871,7 @@ function openDate(iso){
    match puts a set under the wrong lift, so anything short of certain is `stuck` and the
    athlete decides. See docs/architecture.md, "Changing the week or day". */
 function entryLogged(e){
-  return entryState(e)!=="todo"||["load","reps","rpe","painDuring","notes"].some(k=>txt(e[k]));
+  return entryState(e)!=="todo"||entryHolding(e)||["load","reps","rpe","painDuring","notes"].some(k=>txt(e[k]));
 }
 /* ASCII punctuation and dashes only: normName() drops every non-Latin letter, which would
    make two different exercises equal. */
@@ -2808,7 +2897,7 @@ function measuredAlike(e,a,b){
   if(ca||cb)return !!ca&&!!cb&&ca.kind===cb.kind;
   return metricOf(a).unit===metricOf(b).unit||
     !(txt(e.reps)||txtCol(e.sets,"reps").length||e.sets.some(r=>r.edit&&txt(r.edit.reps))||
-      (draftDirty(e)&&txt(e.draft.reps)));
+      entryHolding(e)||(draftDirty(e)&&!draftCopied(e.draft,"reps")&&txt(e.draft.reps)));
 }
 /* What changing `s` from one week to another would do. Changes nothing itself. */
 function planWeekMove(s,program,day,from,to){
@@ -2843,7 +2932,8 @@ function moveEntries(s,moves){
 function confirmWeekMove(stuck,week,remove){
   const body=el("div"),n=stuck.length;
   stuck.forEach(({ex,e,why})=>{
-    const what=[summaryText(e),draftDirty(e)?"a set typed, not logged":"",txt(e.notes)?"a note":""]
+    const what=[summaryText(e),draftDirty(e)?"a set typed, not logged":"",
+      entryHolding(e)?"a hold still being timed":"",txt(e.notes)?"a note":""]
       .filter(Boolean).join(" · ")||(e.done?"marked done":"started");
     body.append(el("div",{className:"sheet-stuck"},[el("strong",{},ex.name),
       el("div",{className:"sheet-copy"},why+" · "+what)]));
@@ -2864,9 +2954,11 @@ function confirmWeekMove(stuck,week,remove){
    adopted with its own block and, if the week differs, moved to the new one — the claim is
    the athlete's own correction. Any other session on the date is left alone. Nothing is
    created, so browsing weeks never litters the calendar with empty sessions, and nothing
-   is written unless the week really changes. */
-function applyClaim(week,day,removeStuck){
+   is written unless the week really changes. `block` is for a session picked from another
+   block than the date's own. */
+function applyClaim(week,day,removeStuck,block){
   const before={...STATE};
+  if(block)STATE.block=block;
   const to=Math.max(1,Math.floor(Number(week)||1));
   STATE.day=txt(day)||null;
   const stored=sessionsOn(STATE.date).find(r=>r.day===STATE.day);
@@ -2876,7 +2968,7 @@ function applyClaim(week,day,removeStuck){
     const s=getSession(),plan=planWeekMove(s,dateProgram(),STATE.day,from,to);
     if(plan.stuck.length&&!removeStuck){
       Object.assign(STATE,before);
-      confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true));
+      confirmWeekMove(plan.stuck,to,()=>applyClaim(to,day,true,block));
       return;
     }
     const undo=undoPoint(s);
@@ -2914,6 +3006,7 @@ function sealSession(){
   if(!PROGRAM||!txt(STATE.day))return null;
   const s=getSession(),undo=undoPoint(s);
   s.status="sealed";s.sealedAt=new Date().toISOString();
+  Object.values(s.entries).forEach(e=>{delete e.ask;});
   if(!saveSession(s)){undo();return null;}
   return s;
 }
@@ -3208,16 +3301,37 @@ const BLANK_SESSION={bodyweightKg:"",sleep:"",readiness:"",hrvNote:"",amPainOnWa
    draft (autosaved), shows as "typed, not logged", and Finish/Export ask about it (see
    confirmTypedDrafts). App-local: `draft` never reaches an export, and commitSet()
    builds its row from named fields. */
-/* `edited` names the fields the athlete has typed into; any other value in a seeded draft
-   is a copy of the last set and renders muted under a "copied from set N" tag. Pain is
-   never copied: logging a stale score without looking would hide a rise in pain, while
-   an empty one reads honestly as "no reading". */
+/* `edited` names the fields the athlete has typed into; fillDraft() owns the load and reps
+   it has not, and they render muted with where they came from. Effort and pain are never
+   filled in: logging a stale score without looking would hide a rise, while an empty one
+   reads honestly as "no reading". */
 function blankDraft(){return {load:"",reps:"",rpe:"",painDuring:"",note:"",dirty:false,edited:{}};}
-function seedDraft(row){return {load:txt(row.load),reps:txt(row.reps),rpe:txt(row.rpe),
-  painDuring:"",note:"",dirty:false,edited:{}};}
+function seedDraft(row){return {...blankDraft(),load:txt(row.load),reps:txt(row.reps)};}
 function draftCopied(d,k){return !!txt(d[k])&&!(d.edited&&d.edited[k]);}
 function draftEmpty(d){return !(txt(d.load)||txt(d.reps)||txt(d.rpe)||txt(d.painDuring)||txt(d.note));}
-function draftDirty(e){return !!(e&&e.draft&&e.draft.dirty&&!draftEmpty(e.draft));}
+/* Counts only what was typed, so clearing a field again does not make a typed set of the
+   values filled in beside it. A round's draft names no fields: everything in it is typed. */
+function draftDirty(e){
+  const d=e&&e.draft;
+  if(!d||!d.dirty)return false;
+  const typed=ROW_KEYS.filter(k=>d.edited&&d.edited[k]);
+  return typed.length?typed.some(k=>txt(d[k])):!draftEmpty(d);
+}
+/* A hold still being timed, on a draft or on the working copy of a logged set. It is work
+   in progress: nothing may drop it, hide it or file it under another exercise. */
+function holding(d){return !!txt(d&&d.holdStart);}
+function entryHolding(e){return holding(e.draft)||e.sets.some(r=>holding(r.edit));}
+function holdSeconds(d){
+  const t=holding(d)?new Date(d.holdStart).getTime():NaN;
+  return isNaN(t)?0:Math.max(0,Math.floor((Date.now()-t)/1000));
+}
+/* Ends the hold and writes how long it lasted. False when there was nothing to write. */
+function stopHold(d,metric){
+  const sec=holdSeconds(d);
+  if(d)d.holdStart="";
+  if(sec>0)d.reps=String(metric.unit==="min"?Math.round(sec/6)/10:sec);
+  return sec>0;
+}
 /* Three states, and every surface has to tell them apart: "done" is finished, "part" is
    something logged or typed but not finished, "todo" is untouched. The Overview status
    line, the pip strip and the progress bar all read this — before, a half-logged
@@ -3246,11 +3360,11 @@ function saveRowEdit(r){editedKeys(r).forEach(k=>{r[k]=txt(r.edit[k]);});delete 
 /* Saves only when there was something to drop, a running stopwatch included: a session
    merely looked at was not edited. */
 function cancelRowEdit(r,s){const had=editPending(r)||!!txt(r.edit&&r.edit.holdStart);delete r.edit;if(had)saveSession(s);}
-/* The row being edited, or null for the draft. An unsaved edit reopens by itself, so
-   leaving mid-edit or reloading comes back to Save / Cancel rather than hiding it. */
+/* The row being edited, or null for the draft. An unsaved edit or running hold reopens by
+   itself, so leaving mid-edit or reloading comes back to Save / Cancel rather than hiding it. */
 function editIndex(rows){
   if(STATE.setEdit!=null&&STATE.setEdit>=0&&STATE.setEdit<rows.length)return STATE.setEdit;
-  const i=rows.findIndex(editPending);
+  const i=rows.findIndex(r=>editPending(r)||holding(r.edit));
   STATE.setEdit=i<0?null:i;
   return STATE.setEdit;
 }
@@ -3479,7 +3593,7 @@ function typedEarly(date){
 function earlyHasWork(v){
   return Object.values(v.session||{}).some(txt)||Object.values(v.entries||{}).some(stored=>{
     const e={...blankEntry(),...stored};
-    return entryState(e)!=="todo"||!!txt(e.notes)||e.setTarget!=null;
+    return entryState(e)!=="todo"||entryHolding(e)||!!txt(e.notes)||e.setTarget!=null;
   });
 }
 /* The week that text was typed against, or 0 with none. */
@@ -3678,6 +3792,13 @@ function sessionsOn(date){
   const list=sessionIndex().byDate.get(txt(date));
   return list?list.slice():[];
 }
+/* What was logged under this exercise's id, where it was this exercise: ids repeat across
+   blocks and a revision can put another lift on a row, and last time's load is one tap from
+   being logged. A record with no name of its own takes its programme's. */
+function loggedById(ex){
+  const name=exerciseName(ex);
+  return (sessionIndex().byId.get(txt(ex.id))||[]).filter(r=>exerciseName(txt(r.name)?r:prescribedThen(r)||{})===name);
+}
 /* The most recent committed sets for this exercise from a session STRICTLY BEFORE
    `date`. Id first, then the normalised name; null when there is genuinely nothing,
    because the logger prints nothing rather than an empty row. */
@@ -3687,7 +3808,7 @@ function lastLoggedFor(ex,date){
   let best=null;
   /* Strictly greater, and ids are scanned first, so an id match wins a same-date tie. */
   const consider=r=>{if(r.date<date&&(!best||r.date>best.date))best=r;};
-  (idx.byId.get(txt(ex.id))||[]).forEach(consider);
+  loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
   return best;
 }
@@ -3700,7 +3821,7 @@ function previousFor(ex,date,at){
   let best=null;
   const consider=r=>{if(r.date<date&&r.block===txt(c.block)&&r.day===txt(c.day)&&
     r.week===week&&(!best||r.date>best.date))best=r;};
-  (idx.byId.get(txt(ex.id))||[]).forEach(consider);
+  loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
   return best||lastLoggedFor(ex,date);
 }
@@ -3713,6 +3834,89 @@ function prescribedThen(rec){
 }
 
 /* ---------- set mutation ---------- */
+/* What a prescription says in numbers, read only when the whole phrase is understood.
+   Anything else gives no number, because a wrong guess is one tap from being logged.
+   docs/architecture.md, "Filling in the next set", lists what is read and what is not. */
+const PLAN_N="\\d+(?:[.,](?:\\d|00|25|50|75))?(?![.,]?\\d)",PLAN_KG="kgs?|kilos?|lbs?";
+const PLAN_CAP=new RegExp("(?:\\b(?:hard\\s+)?(?:cap(?:ped)?(?:\\s+at)?|max(?:imum)?|up to|no more than)|≤|<=)\\s*:?\\s*("+
+  PLAN_N+")(\\s*(?:"+PLAN_KG+")\\b)?(?!\\s*(?:%|reps?\\b))|("+PLAN_N+")(\\s*(?:"+PLAN_KG+"))?\\s+(?:hard\\s+)?(?:cap|max(?:imum)?)\\b","gi");
+const PLAN_LOAD=new RegExp("^(?:(?:opening(?:\\s+(?:guide|load))?|start(?:ing)?|hold|sled(?:\\s*\\+|\\s+plus)?|dbs?|kbs?|dumbbells?|kettlebells?|barbell)(?![a-z])"+
+  "[\\s:]*(?:at\\s+)?)*(?:(?:~|≈|approx(?:\\.|imately)?|around|about|roughly)\\s*)?"+
+  "((?:(?:body\\s?weight|bw)\\s*)?(?:\\+|plus\\b)\\s*)?("+PLAN_N+")(?:\\s*[-–—]\\s*("+PLAN_N+"))?(\\s*(?:"+PLAN_KG+")(?![a-z]))?([^\\d%]*)$","i");
+const PLAN_RELATIVE=/%|\b(?:top set|below|off|less|minus|more|add(?:ed)?|heavier|lighter|under|over|above|than|last|previous|reduc\w*|increase)\b/i;
+const PER_SIDE=/^\s*(?:\/|each\b|per\b|an? (?:hand|side)\b)/i;
+const planText=v=>txt(v).replace(/\([^)]*\)/g," ").replace(/\s+/g," ").trim();
+/* asks: false for bodyweight and band work. known: false when last time may not stand in.
+   first: the exact load, or the bottom of the range, in the plan's own text. */
+function readLoad(ex){
+  const plan={asks:true,known:true,cap:null,capText:"",lo:null,hi:null,first:"",added:false,lb:false};
+  const all=planText(ex&&ex.load),plain=all.replace(/body\s?weight/gi,"bw");
+  if(/\b(?:bw|bands?|banded)\b/i.test(plain)&&
+     !/\d|\+|\b(?:load|plus|weights?|weighted|vest|belt|dbs?|kbs?|dumbbells?|kettlebells?|barbell|bar)\b/i.test(plain)){
+    plan.asks=plan.known=false;return plan;}
+  const rest=all.replace(PLAN_CAP,(m,a,au,b,bu)=>{
+    const n=parseNum(a||b);
+    if(plan.cap==null||n<plan.cap){plan.cap=n;plan.capText=(a||b)+(au||bu||"");plan.lb=/lb/i.test(plan.capText);}
+    return " ";
+  });
+  for(const part of rest.split(";")){
+    const p=part.replace(/\bRPE\s*-?\s*\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?/gi," ")
+      .replace(/\b\d+\s*reps?\b/gi," ").trim();
+    const m=PLAN_LOAD.exec(p),lo=m&&parseNum(m[2]),hi=m&&(m[3]?parseNum(m[3]):lo),side=m&&PER_SIDE.test(m[5]);
+    if(m&&!PLAN_RELATIVE.test(m[5])&&(m[4]||side||!m[5].trim())&&(!m[3]||hi>lo)&&
+       (!m[1]||/\bbw\b/i.test(plain))&&(plan.cap==null||lo<=plan.cap)){
+      const kg=!m[1]&&!side&&!/lb/i.test(m[4]||"");
+      return Object.assign(plan,{lo,hi,added:!!m[1],lb:/lb/i.test(m[4]||""),
+        first:kg?m[2]:((m[1]||"")+m[2]+(m[4]||"")+(side?m[5]:"")).trim()});
+    }
+    if(/\d/.test(p)||PLAN_RELATIVE.test(p)){plan.known=false;return plan;}
+  }
+  return plan;
+}
+const LOGGED_LOAD=new RegExp("^((?:(?:body\\s?weight|bw)\\s*)?(?:\\+|plus\\b)\\s*)?("+PLAN_N+")(\\s*(?:"+PLAN_KG+"))?(?![a-z])[^\\d%]*$","i");
+function loadFits(plan,v){
+  if(plan.lo==null&&plan.cap==null)return true;
+  const m=LOGGED_LOAD.exec(txt(v)),n=m&&parseNum(m[2]);
+  return !!m&&!!m[1]===plan.added&&/lb/i.test(m[3]||"")===plan.lb&&
+    (plan.lo==null||(n>=plan.lo&&n<=plan.hi))&&(plan.cap==null||n<=plan.cap);
+}
+const PLAN_REPS=new RegExp("^("+PLAN_N+")(?:\\s*[-–—]\\s*("+PLAN_N+"))?\\s*"+
+  "(s|secs?|seconds?|min(?:s|utes?)?|m|metres?|meters?|cal(?:orie)?s?)?(?![a-z])(?:\\s*reps?\\b)?(\\s*(?:\\/\\s*[a-z]|(?:each|per)\\b)[^\\d]*)?$","i");
+/* Reps, time and distance, the same way. Intervals and mixed work are filled in as the
+   programme wrote them, unless the wording leaves a number for the athlete to supply. */
+function readReps(ex){
+  const plan={lo:null,hi:null,first:""},metric=metricOf(ex),rx=planText(ex&&ex.reps).split(";")[0].trim();
+  if(metric.label==="Result"){
+    if(/^\d/.test(rx)&&!/\d\s*[-–—/]\s*\d|\bmax\b|\bamrap\b|\bas many\b|\bonly if\b|\+\s*$/i.test(rx))plan.first=rx;
+    return plan;
+  }
+  const m=PLAN_REPS.exec(rx),lo=m&&parseNum(m[1]),hi=m&&(m[2]?parseNum(m[2]):lo);
+  if(!m||!!m[3]!==!!metric.unit||(m[2]&&hi<=lo))return plan;
+  return {lo,hi,first:m[1]+(metric.unit?"":m[4]||"")};
+}
+function repsFit(plan,v){
+  const m=new RegExp("^("+PLAN_N+")(?:\\s*(?:\\/|each\\b|per\\b)[^\\d]*)?$","i").exec(txt(v)),n=m&&parseNum(m[1]);
+  return !!m&&n>=plan.lo&&n<=plan.hi;
+}
+/* The load and reps of the next set, wherever the athlete has not typed one: a copy of the
+   set just logged, or for a first set the plan, else last time, else the bottom of the
+   plan's range. Worked out on every draw, so a revised plan or a corrected set is followed.
+   Returns where each value came from. None of it counts as typed: see draftDirty(). */
+const FILL_FROM={plan:"from the plan",last:"from last time",low:"low end of the plan"};
+function fillDraft(ex,e){
+  const d=e.draft,from={},prev=e.sets[e.sets.length-1];
+  if(!d.edited.rpe)d.rpe="";
+  const put=(k,v,why)=>{if(d.edited[k])return;d[k]=txt(v);if(d[k]&&why)from[k]=why;};
+  if(prev){put("load",prev.load);put("reps",prev.reps);return from;}
+  const rec=previousFor(ex,STATE.date),last=(rec&&rec.sets[0])||{},load=readLoad(ex),reps=readReps(ex);
+  if(load.first&&load.lo===load.hi)put("load",load.first,"plan");
+  else if(load.known&&txt(last.load)&&loadFits(load,last.load))put("load",last.load,"last");
+  else put("load",load.first,"low");
+  if(reps.first&&reps.lo===reps.hi)put("reps",reps.first,"plan");
+  else if(reps.first&&repsFit(reps,last.reps))put("reps",last.reps,"last");
+  else put("reps",reps.first,"low");
+  return from;
+}
 /* The rest clock reads "time since you last logged anything", which is what you want
    between exercises as well as between sets — so the stamp is session-level, and every
    path that commits a set or a round takes the session in order to write it. There is no
@@ -3724,6 +3928,7 @@ function commitSet(e,unit,s){
     rpe:txt(e.draft.rpe),painDuring:txt(e.draft.painDuring),note:txt(e.draft.note)};
   e.sets.push(row);
   e.draft=seedDraft(row);
+  e.ask={n:row.set,key:"rpe"};
   applyDerivedSummary(e,unit);
   stampLastSet(s);
   return true;
@@ -3731,6 +3936,7 @@ function commitSet(e,unit,s){
 function deleteSet(e,idx,unit,ex){
   shrinkPlan(ex,e);
   e.sets.splice(idx,1);renumber(e);
+  if(e.ask&&e.ask.n>idx+1)e.ask.n--;
   /* An untouched draft is a copy of the last set, which may be the one just deleted. */
   if(!e.draft.dirty&&!e.draft.holdStart)
     e.draft=e.sets.length?seedDraft(e.sets[e.sets.length-1]):blankDraft();
@@ -3776,11 +3982,30 @@ function typedDrafts(s){
   });
   return list;
 }
+/* Ends every hold still running and keeps its time as a typed value, to be asked about with
+   the rest. Run before typedDrafts(), which does not see a hold on its own. */
+function stopHolds(s){
+  let stopped=false;
+  dayExercises().forEach(ex=>{
+    const e=s.entries[ex.id],metric=metricOf(ex);
+    if(!e||circuitOf(ex)||!entryHolding(e))return;
+    stopped=true;
+    if(stopHold(e.draft,metric))e.draft.dirty=e.draft.edited.reps=true;
+    e.sets.forEach(r=>stopHold(r.edit,metric));
+  });
+  if(stopped){saveSession(s);renderMain();}
+}
 /* Finish and export are where a typed set would otherwise go missing, so they ask rather
    than decide: nothing is logged without a tap, and nothing is discarded without one.
    `then` runs after either choice; `after` says in the sheet what that will be. */
 function confirmTypedDrafts(then,after){
-  const s=getSession(),list=typedDrafts(s);
+  const s=getSession();
+  stopHolds(s);
+  dayExercises().forEach(ex=>{
+    const e=s.entries[ex.id];
+    if(e&&!circuitOf(ex)&&draftDirty(e))fillDraft(ex,e);
+  });
+  const list=typedDrafts(s);
   if(!list.length){then();return;}
   const n=list.length,edits=list.filter(x=>x.row).length,body=el("div");
   list.forEach(({ex,e,spec,row})=>{
@@ -4403,12 +4628,13 @@ function openClaimPicker(){
   sheetOpen("Doing a different day?",
     ordered?`${fmtDate(STATE.date)} · this programme runs in order${suggestion?`, and next is Week ${suggestion.week} · ${dayTheme(suggestion.day)}`:""}. ${effect}`
     :suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
-              :`${fmtDate(STATE.date)} is a rest day on the schedule. ${effect}`,
+              :`${fmtDate(STATE.date)} is ${blockFinished(STATE.date)?"after the end of this block":"a rest day on the schedule"}. ${effect}`,
     wrap);
 }
 function finishSession(){const done=sealSession();renderMain();
   toast(done?"Session finished":"Session not finished");}
 function confirmFinish(){
+  stopHolds(getSession());
   if(typedDrafts(getSession()).length){
     confirmTypedDrafts(finishSession,"Choose, then the session finishes.");return;}
   const s=getSession(),exs=dayExercises();
@@ -4433,6 +4659,7 @@ function confirmReopen(){
 function dateHead(s){
   const st=openState(s);
   const box=el("div",{className:"datehead",attrs:{"data-state":st}});
+  const ended=st==="rest"&&blockFinished(STATE.date);
   const top=el("div",{className:"dh-top"});
   top.append(el("div",{className:"dh-date"},fmtDateLong(STATE.date)));
   const rel=relDay(STATE.date);
@@ -4440,7 +4667,7 @@ function dateHead(s){
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
     ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
-    :(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
+    :ended?"Block finished":(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
   const claim=el("button",{className:"quietaction"},"Doing a different day?");
@@ -4453,6 +4680,7 @@ function dateHead(s){
     if(next)box.append(el("div",{className:"dh-status"},
       next.date?`Next session · ${fmtDateLong(next.date)} · Week ${next.week} · ${dayParts(next.day).short}`
         :`Next session · Week ${next.week} · ${dayTheme(next.day)}`));
+    if(ended)box.append(el("div",{className:"dh-status"},afterBlock().text));
     quiet.append(claim);
   }else if(st==="start"){
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
@@ -4547,6 +4775,7 @@ function repaintStarted(){
    takes a stored record or an ISO date. */
 /* Progress for a session we are not standing in, so it cannot call dayExercises(). */
 function recordProgress(rec){
+  if(rec.progress)return rec.progress;
   const b=blockByKey(rec.block);
   const exs=sessionExercises(b?b.program:PROGRAM,rec.week,rec.day);
   const entries=(rec.record&&rec.record.entries)||{};
@@ -4592,6 +4821,15 @@ function homeToday(today){
     box.append(el("div",{className:"ht-action"},imp));
     return box;
   }
+  if(d.kind==="rest"&&blockFinished(today)){
+    const after=afterBlock();
+    box.append(el("div",{className:"ht-what"},el("strong",{},"Block finished")));
+    box.append(el("p",{className:"ht-note"},after.text));
+    const open=el("button",{className:after.waiting?"primary":"ghost"},"Open Programme");
+    open.onclick=openProgrammePage;
+    box.append(el("div",{className:"ht-action"},open));
+    return box;
+  }
   if(d.kind==="rest"){
     /* The one state with no action. A hub with no answer at all reads as broken, so the
        same line points at the next session. */
@@ -4618,7 +4856,8 @@ function homeToday(today){
    and its title is the way into the whole calendar. */
 function weekStrip(today){
   const box=el("div",{className:"homesection"});
-  const b=orderBlockOn(today)||blockForDate(today);
+  const rest=dateStateOf(today).kind==="rest";
+  const b=rest&&blockFinished(today)?null:orderBlockOn(today)||blockForDate(today);
   const title=el("button",{className:"hs-link"},[
     el("span",{},b?`This week · Week ${suggestedWeek(today)} of ${b.sched.weeks}`:"This week"),
     el("span",{attrs:{"aria-hidden":"true"}},"›")]);
@@ -4628,7 +4867,7 @@ function weekStrip(today){
   CAL_DOW.forEach(d=>grid.append(el("div",{className:"cal-dow"},d)));
   /* Scheduled-and-passed, offered only on a rest day: a session missed yesterday is the one
      thing you are likely to want then. Outlined, never red, and the offer is a quiet link. */
-  const missed=dateStateOf(today).kind==="rest"?lastMissed(today):null;
+  const missed=rest?lastMissed(today):null;
   const monday=mondayOf(today);
   for(let i=0;i<7;i++){
     const iso=addDays(monday,i),mark=calendarMark(iso);
@@ -4650,14 +4889,15 @@ function weekStrip(today){
   }
   return box;
 }
-/* The date the hub or the calendar on screen was drawn for. */
+/* The date the hub, the calendar or the plan on screen was drawn for. */
 let DRAWN_ON="";
-/* Redraws whichever of the two is showing once the date has moved on, and says whether it
+/* Redraws whichever of them is showing once the date has moved on, and says whether it
    did. The date view keeps its own date — see refreshDatePage(). */
 function refreshToday(){
   if(DRAWN_ON===todayISO())return false;
   if(APP.route==="home")renderHome();
   else if(APP.route==="calendar")renderCalendar();
+  else if(APP.route==="programme")renderProgrammePage();
   else return false;
   return true;
 }
@@ -4711,11 +4951,12 @@ function calendarWeek(b,monday){
    never red and never rolled forward. */
 function calendarMark(iso){
   const stored=sessionsOn(iso);
-  if(stored.length){
-    if(stored.some(r=>r.status==="sealed"))return "sealed";
-    return stored.some(r=>recordProgress(r).touched>0)?"part":"claimed";
-  }
-  return scheduleForDate(iso)?"scheduled":"none";
+  return stored.length?sessionsMark(stored):scheduleForDate(iso)?"scheduled":"none";
+}
+/* The plan marks its days with this too, so it and the calendar cannot disagree. */
+function sessionsMark(list){
+  if(list.some(r=>r.status==="sealed"))return "sealed";
+  return list.some(r=>recordProgress(r).touched>0)?"part":"claimed";
 }
 const CAL_GLYPH={sealed:"✓",part:"◐",claimed:"○",scheduled:"",none:""};
 /* Not a state: an activity rides on top of whatever the date already is, so a golf day
@@ -4801,7 +5042,9 @@ const CAL_STATE_WORDS={sealed:"finished",part:"logged, not finished",claimed:"st
   scheduled:"scheduled, not done",none:"nothing scheduled"};
 
 /* ---------- the programme screen ----------
-   The private library, and the one date the whole calendar hangs off. */
+   The plan to read, and behind Manage the library and the one date the whole calendar hangs
+   off. Reading never touches STATE: the plan draws from a block's own programme and stored
+   records, and only doToday() and openLogged() go through the claim. */
 let anchorEditing=false;
 /* A row on the active programme: the date, an info button for what it means, and the
    date itself as the way to change it. Editing reveals the input and the derived
@@ -4909,13 +5152,223 @@ function offerBlockStart(fresh){
   row.append(confirm);
   wrap.append(list,el("div",{className:"panel-edit"},other),row);
   sheetOpen(`Week 1 of “${txt(PROGRAM.meta.block)||"this block"}” starts on…`,
-    "You can change this later on Programme.",
+    "You can change this later on Programme, under Manage.",
     wrap);
+}
+/* The sub-screen, if it can still be shown: a programme can be removed or replaced under it. */
+function programmeSub(sub){
+  if(!cachedAccess()||!PROGRAM)return null;
+  return sub==="manage"||(sub==="session"&&APP.plan.at&&blockByKey(APP.plan.at.block))?sub:null;
+}
+function programmeTitle(){
+  const at=APP.plan.at;
+  return APP.sub==="manage"?"Manage programme":APP.sub==="session"?`Week ${at.week} · ${dayParts(at.day).short}`
+    :PAGE_TITLES.programme;
 }
 function renderProgrammePage(){
   const host=$("#pageBody");if(!host)return;
-  host.innerHTML="";
-  if(window.TPProfileUI&&TPProfileUI.renderProgramme)TPProfileUI.renderProgramme(host);
+  if(APP.sub&&APP.route==="programme"&&APP.sub!==programmeSub(APP.sub)){showRoute("programme");return;}
+  host.innerHTML="";DRAWN_ON=todayISO();
+  if(APP.sub==="session")renderPlanSession(host);
+  else if(cachedAccess()&&PROGRAM&&APP.sub!=="manage")renderPlan(host);
+  else if(window.TPProfileUI&&TPProfileUI.renderProgramme)TPProfileUI.renderProgramme(host);
+}
+function openPlanSub(sub,at){
+  APP.plan.at=at||null;APP.plan.scroll=currentScrollY();showRoute("programme",sub);scrollTop();
+}
+function backToPlan(){showRoute("programme");if(window.scrollTo)window.scrollTo(0,APP.plan.scroll);}
+/* The block being trained; before a new one starts that is still the last. */
+function planBlock(){
+  const today=todayISO();
+  return orderBlockOn(today)||blockForDate(today)||blocks().find(b=>b.active)||null;
+}
+/* The week it opens on: today's, or the first of a block still to start. */
+function planWeek(b){
+  const today=todayISO(),d=dateStateOf(today);
+  if(b.sched.anchorMonday>today)return 1;
+  return Math.min(b.sched.weeks,Math.max(1,d.block===b.key?d.week:suggestedWeek(today)));
+}
+/* One that is only in the account says how far it got through its saved copy. */
+function planSessions(b){
+  return sessionsInBlock(b).map(r=>{
+    if(!r.away)return r;
+    const p=TPSessions.getPayload&&TPSessions.getPayload(r.id)||{},progress=coachProgress(p);
+    const all=progress.total>0&&progress.done===progress.total;
+    return {...r,progress,status:txt(p.finishedAt)||(p.finishedAt==null&&all)?"sealed":"open"};
+  });
+}
+/* The programme's days with something in them that week, and any other day logged in it. */
+function planDays(b,week,list){
+  const days=b.sched.days.map(d=>d.label).filter(d=>sessionExercises(b.program,week,d).length||
+    list.some(r=>r.week===week&&r.day===d));
+  list.forEach(r=>{if(r.week===week&&days.indexOf(r.day)<0)days.push(r.day);});
+  return days;
+}
+function planDayName(day){
+  const short=dayParts(day).short,theme=dayTheme(day);
+  return theme.indexOf(short)===0?theme:short+" · "+theme;
+}
+/* What one planned day says: its mark, its words, and the session they are about. */
+function planState(b,week,day,list){
+  const mine=list.filter(r=>r.week===week&&r.day===day);
+  if(mine.length){
+    const mark=sessionsMark(mine),r=mine.filter(x=>sessionsMark([x])===mark).pop();
+    const p=recordProgress(r),on=fmtDateLong(r.date),far=p.total?`${p.done} of ${p.total} done`:"";
+    const bits=mark==="sealed"?["Finished "+on,p.done<p.total?far:""]:mark==="part"?["Unfinished",far,on]
+      :["Started "+on,"nothing logged"];
+    if(r.away)bits.push("on another device");
+    return {mark,rec:r,tone:mark==="sealed"?"done":mark==="part"?"now":"",words:bits.filter(Boolean).join(" · ")};
+  }
+  const today=todayISO(),d=dateStateOf(today),order=b.sched.inOrder;
+  const date=order?"":dateFor(week,day,b.sched),next=order&&nextInOrder(b);
+  const now=d.kind==="start"&&d.week===week&&d.day===day&&(!d.block||d.block===b.key);
+  const past=b.until<=today||(order?week<planWeek(b):date<today);
+  return {mark:"scheduled",rec:null,tone:now?"now":"",words:now?(order?"Next":"Today"):past?"Not done"
+    :order?(next&&next.week===week&&next.day===day?"Next":""):date===today?"Planned today":fmtDateLong(date)};
+}
+/* Folds are native disclosures, so a tap rebuilds nothing. What was opened by hand is kept
+   for the redraw every sync tick causes. */
+function planFold(key,open,title,note,kids,now){
+  const d=el("details",{className:"planfold",open:key in APP.plan.open?APP.plan.open[key]:open,
+    attrs:{"data-now":String(!!now)}},[el("summary",{},[el("span",{className:"pf-t"},title),
+    el("span",{className:"pf-n"},note)]),...kids]);
+  d.ontoggle=()=>{APP.plan.open[key]=d.open;};
+  return d;
+}
+function planRow(mark,title,words,tone,onclick){
+  const b=el("button",{className:"mrow planrow"},[
+    mark?el("span",{className:"cl-mark",attrs:{"data-state":mark,"aria-hidden":"true"}},CAL_GLYPH[mark]):null,
+    el("span",{className:"grow"},[el("span",{className:"pr-t"},title),
+      el("span",{className:"pr-s",attrs:{"data-tone":tone||""}},words)]),
+    el("span",{className:"mrow-c",attrs:{"aria-hidden":"true"}},"›")]);
+  b.onclick=onclick;
+  return b;
+}
+/* A block's weeks. `current` is the one to open, with everything before it in one fold so a
+   long programme starts where the athlete is; 0 lists them all closed. */
+function planWeeks(b,current){
+  const list=planSessions(b),over=b.until<=todayISO(),out=[],behind=[];
+  let done=0,all=0;
+  for(let w=1;w<=b.sched.weeks;w++){
+    const days=planDays(b,w,list),states=days.map(day=>planState(b,w,day,list));
+    const n=states.filter(x=>x.mark==="sealed").length,early=w<current;
+    const count=days.length&&(over||w<=current||states.some(x=>x.rec))?`${n} of ${days.length} finished`:"";
+    const rows=days.map((day,i)=>planRow(states[i].mark,planDayName(day),states[i].words,states[i].tone,
+      ()=>openPlanSub("session",{block:b.key,week:w,day})));
+    if(!rows.length)rows.push(el("p",{className:"cl-empty"},"No sessions this week."));
+    if(early){done+=n;all+=days.length;}
+    (early?behind:out).push(planFold(b.key+"|"+w,w===current,"Week "+w,count,rows,w===current&&!over));
+  }
+  return behind.length>1?[planFold(b.key+"|behind",false,"Weeks 1–"+behind.length,
+    `${done} of ${all} finished`,behind),...out]:[...behind,...out];
+}
+/* The programmes in the library that follow this one, for the plan and for afterBlock(). An
+   old one stays in the library, so it has to be dated after this block or, with no date, have
+   changed after the active one and never been trained, on this phone or another. */
+function nextInLibrary(){
+  const st=window.TPPrograms&&TPPrograms.getState?TPPrograms.getState():null;
+  const items=st&&Array.isArray(st.items)?st.items:[],active=items.find(i=>i.id===st.activeId);
+  const last=blocks().find(b=>b.active);
+  const logged=window.TPSessions&&TPSessions.getState?TPSessions.getState().items||[]:[];
+  const trained=i=>blocks().some(b=>!b.active&&txt(b.program.meta.block)===i.title)||
+    logged.some(x=>txt(x.block)===i.title);
+  return items.filter(i=>i!==active&&(i.startDate?!!last&&mondayOf(i.startDate)>last.sched.anchorMonday
+    :!!active&&i.updatedAt>active.updatedAt&&!trained(i)));
+}
+function renderPlan(host){
+  const today=todayISO(),b=planBlock();
+  if(!b)return;
+  const starts=b.sched.anchorMonday>today,week=planWeek(b),rev=progVersion(b.program);
+  const manage=el("button",{className:"quietaction"},"Manage ›");
+  manage.onclick=()=>openPlanSub("manage");
+  host.append(el("div",{className:"planhead"},[el("div",{className:"grow"},[
+    el("div",{className:"prog-name"},txt(b.program.meta.block)||"Training block"),
+    el("div",{className:"prog-meta"},[starts?"Starts "+fmtDateLong(b.sched.anchorMonday):"",
+      starts||b.until<=today?`${b.sched.weeks} weeks`:`Week ${week} of ${b.sched.weeks}`,rev?"v"+rev:""]
+      .filter(Boolean).join(" · "))]),manage]));
+  if(window.TPProfileUI&&TPProfileUI.renderProgrammeUpdate)TPProfileUI.renderProgrammeUpdate(host);
+  const plan=el("div");
+  nextInLibrary().forEach(i=>plan.append(planRow("",i.title,`Your next programme · ${i.weeks} weeks`,"now",
+    ()=>openPlanSub("manage"))));
+  plan.append(...planWeeks(b,week));
+  blocks().filter(x=>x!==b).reverse().forEach(x=>{
+    const ahead=x.sched.anchorMonday>today;
+    plan.append(planFold(x.key,false,`${ahead?"Next":"Earlier"} · ${txt(x.program.meta.block)||"Training block"}`,
+      ahead?"starts "+fmtDateShort(x.sched.anchorMonday):`${x.sched.weeks} weeks`,planWeeks(x,0)));
+  });
+  host.append(plan);
+}
+/* One planned session, to read. Its actions open a logged one on its own date or start this
+   one today; an earlier block is only for reading. */
+function renderPlanSession(host){
+  const {block,week,day}=APP.plan.at,b=blockByKey(block),today=todayISO();
+  const list=planSessions(b),mine=list.filter(r=>r.week===week&&r.day===day),st=planState(b,week,day,list);
+  const exs=sessionExercises(b.program,week,day),acts=el("div",{className:"planacts"});
+  const add=(className,label,onclick)=>{const x=el("button",{className},label);x.onclick=onclick;acts.append(x);};
+  const here=mine.filter(r=>!r.away).reverse();
+  here.forEach(r=>{const done=r.status==="sealed";
+    add(done?"ghost":"primary",r.date!==today?"Open "+fmtDateLong(r.date):done?"Review":"Resume",()=>openLogged(r));});
+  if(exs.length&&(b.active||b===planBlock())&&!mine.some(r=>r.date===today)){
+    add(mine.length?"quietaction":"primary",mine.length?"Do it again today":"Do this today",()=>doToday(b,week,day));
+    const other=sessionsOn(today).find(r=>r.day!==day);
+    if(other)acts.append(el("p",{className:"page-copy"},`Today already has ${planDayName(other.day)}. Both are kept.`));
+  }
+  host.append(el("div",{},[el("div",{className:"prog-name"},dayTheme(day)),
+    el("div",{className:"prog-meta"},txt(b.program.meta.block)),
+    el("div",{className:"pr-s",attrs:{"data-tone":st.tone}},st.words),acts]));
+  const cards=el("div"),authored=b.program.exercises.map(e=>Number(e.week)||1);
+  /* Only a v1 programme has rows for a week it did not write. */
+  if(exs.length&&week>Math.max(...authored))
+    cards.append(el("div",{className:"banner"},`Week ${week} · Week-1 numbers · apply the progression rule`));
+  if(!exs.length)cards.append(el("p",{className:"cl-empty"},"No exercises for this day in the programme."));
+  const entries=st.rec&&!st.rec.away?JSON.parse(JSON.stringify(st.rec.record.entries||{})):null;
+  exs.forEach(ex=>cards.append(planCard(ex,entries)));
+  host.append(cards);
+}
+/* An exercise as prescribed and, once its session exists, what the Overview says about it.
+   `entries` is a copy: reading a log fills in its missing keys. */
+function planCard(ex,entries){
+  const cat=catOf(ex),body=el("div",{className:"grow"},exerciseHead(ex)),row=el("div",{className:"ov-row"},body);
+  const c=el("div",{className:"card"},[el("span",{className:"rail"}),row]);
+  if(cat)c.style.setProperty("--cat",cat.color);
+  if(!entries)return c;
+  const stored=entries[ex.id]||{},e={...blankEntry(),...stored};normalizeEntry(e,stored);
+  const st=entryState(e);
+  if(st==="done")c.classList.add("done");
+  body.append(el("div",{className:"ov-status",attrs:{"data-state":st}},statusLine(ex,e)));
+  row.append(el("span",{className:"ov-badge",attrs:{"data-state":st,"aria-hidden":"true"}},STATE_BADGE[st]));
+  return c;
+}
+/* A stored session on its own date. Its week is its own, so the claim moves nothing. */
+function openLogged(r){
+  gotoDate(r.date,"programme");
+  /* Past midnight gotoDate() redraws the plan instead, and STATE is still another date's. */
+  if(APP.route==="date"&&STATE.day!==r.day)applyClaim(r.week,r.day);
+}
+/* Starts a planned session today, through the claim. A date holds one session per day label,
+   and claiming that label for another week would carry its sets across, so that is refused;
+   a session already logged on another date is started again only on a second yes. */
+function doToday(b,week,day,again){
+  const today=todayISO(),there=sessionsOn(today).find(r=>r.day===day);
+  if(there&&there.week===week&&there.block===b.key){openLogged(there);return;}
+  if(there){
+    sheetOpen("Today already has "+planDayName(day),
+      `Week ${there.week} · ${progressWords(recordProgress(there))}. A date can hold this day only once, so Week ${week} can't start today. Nothing has changed.`,
+      sheetActions("Open today's session",()=>openLogged(there)));
+    return;
+  }
+  const before=planSessions(b).filter(r=>r.week===week&&r.day===day);
+  if(before.length&&!again){
+    sheetOpen("Do this session again?",
+      `${planState(b,week,day,before).words}. Starting it today makes a second session. The first one stays as it is.`,
+      sheetActions("Start today",()=>doToday(b,week,day,true)));
+    return;
+  }
+  gotoDate(today,"programme");
+  applyClaim(week,day,false,b.key);
+  /* Typed text that has no place in this week is asked about first, and nothing is claimed. */
+  if(STATE.week!==week||STATE.day!==day||STATE.block!==b.key)return;
+  startSession();setView("focus");
 }
 /* ---------- the account screen ----------
    A menu: who you are and the sync line, then one row per setting showing its current
@@ -5384,10 +5837,10 @@ function statusLine(ex,e){
   const st=entryState(e),n=(e.sets||[]).length;
   /* No tick in the text either — the badge beside it carries that, and the line is better
      spent on what was actually logged. */
-  if(st==="done")return summaryText(e)||"Skipped — no sets logged";
-  if(st==="todo")return "Not started";
   const spec=circuitOf(ex),edited=(e.sets||[]).find(editPending);
   const unsaved=edited?` · ${spec?"round":"set"} ${edited.set} changed, not saved`:"";
+  if(st==="done")return (summaryText(e)||"Skipped — no sets logged")+unsaved;
+  if(st==="todo")return "Not started";
   if(spec){
     const c=circuitState(e,ex),rounds=Math.max(Number(c.rounds)||0,n);
     if(c.mode==="final")return summaryText(e)||"Result in progress";
@@ -5435,22 +5888,69 @@ function setRecap(r,unit){
   if(load&&reps)return load+"×"+reps;
   return load||reps||(rpe?"RPE "+rpe:"")||"✓";
 }
-/* Is there a pain reading anywhere on this entry? "0" counts — a logged zero is a real
-   reading and the whole point of asking. */
-function painLogged(e){
-  return !!(txt(e.painDuring)||txtCol(Array.isArray(e.sets)?e.sets:[],"painDuring").length);
+/* The same set in full, for its row and for the button that logs it: the button has to
+   name everything it will log, so both read from here. */
+function setSays(r,unit){
+  const load=txt(r.load),reps=txt(r.reps),plain=/^\d+(?:[.,]\d+)?$/;
+  const kg=plain.test(load)?load+" kg":load;
+  const did=!plain.test(reps)?reps:unit?`${reps} ${unit}`:kg?reps:`${reps} rep${reps==="1"?"":"s"}`;
+  return [kg,did].filter(Boolean).join(" × ");
 }
-/* Which chip to pulse, and which set's note was opened by hand. Both are "what happened
-   a moment ago" rather than state — in memory, consumed by the next redraw. */
-let JUST=null,NOTE_OPEN=null;
+function setExtras(r){
+  return [txt(r.rpe)?"RPE "+txt(r.rpe):"",
+    txt(r.painDuring)?"pain "+txt(r.painDuring):"",txt(r.note)?"note":""].filter(Boolean);
+}
+/* Which set to pulse, whose note was opened by hand, and which bodyweight exercise had its
+   load field opened. All "what happened a moment ago" rather than state, in memory only. */
+let JUST=null,NOTE_OPEN=null,LOAD_OPEN="";
 
-function advanceFrom(ex,e,s,idx,onchange,message){
-  if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
-    STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
-  }else onchange("");
-  const nudge=painAsked(ex)&&!painLogged(e)?` · no ${painLbl().toLowerCase()} logged`:"";
-  /* No button here: the toast lands over the next exercise. */
-  toast((message||"Exercise complete")+nudge);
+/* What is still to be asked about the set just logged: effort, then pain where this
+   exercise tracks it. `e.ask` is stored so a locked phone comes back to the question, and
+   never exported. An answer given by editing the set settles it too. */
+function openQuestion(ex,e){
+  const a=e.ask,row=a&&e.sets[a.n-1];
+  if(row&&a.key==="rpe"&&txt(row.rpe))a.key="pain";
+  if(row&&(a.key==="rpe"||(painAsked(ex)&&SETTINGS.painPerExercise&&!txt(row.painDuring))))return a;
+  delete e.ask;return null;
+}
+function questionNode(ex,e,s,onchange){
+  const a=openQuestion(ex,e);
+  if(!a)return null;
+  const rpe=a.key==="rpe",planned=/RPE\s*(\d+)/i.exec(txt(ex.rpe));
+  const answer=v=>{
+    const undo=undoPoint(s);
+    if(v){e.sets[a.n-1][rpe?"rpe":"painDuring"]=v;applyDerivedSummary(e,metricOf(ex).unit);}
+    if(rpe)a.key="pain";else delete e.ask;
+    openQuestion(ex,e);
+    if(!saveSession(s)){undo();toast("Answer not saved");}
+    onchange("");
+  };
+  const title=`${rpe?"How hard was":painLbl()+" in"} set ${a.n}?`;
+  const skip=el("button",{className:"quietaction",attrs:{"aria-label":"Skip: "+title}},"Skip");
+  skip.onclick=()=>answer("");
+  const grid=el("div",{className:"askgrid"});
+  const pick=(v,label)=>{const b=el("button",{attrs:{"aria-label":label}},v);b.onclick=()=>answer(v);grid.append(b);};
+  if(!rpe)for(let n=0;n<=10;n++)pick(String(n),`${painLbl()} ${n} out of 10`);
+  else{
+    /* Easy work is rated in whole points over the full scale; hard work needs the halves. */
+    const easy=planned&&+planned[1]<6;
+    for(let n=easy?1:6;n<=10;n+=easy?1:.5)pick(String(n),"RPE "+n);
+    const other=el("button",{},"Other");
+    other.onclick=()=>openRpePicker("",ex.rpe,v=>{if(v)answer(v);});grid.append(other);
+  }
+  return showQuestion(ex.id+"|"+a.n+"|"+a.key,el("div",{className:"setask",attrs:{role:"group","aria-label":title}},[
+    el("div",{className:"setlabelrow"},[el("div",{className:"setlabel"},title+(rpe?" (RPE)":" (0 to 10)")),skip]),grid]));
+}
+/* Brings a question into view once, when it is first asked. Under the sticky main button its
+   last answers would be covered, and a tap meant for a 9 would log a set or move on. */
+let ASKED="";
+function showQuestion(key,node){
+  if(key!==ASKED)setTimeout(()=>{if(node.scrollIntoView)node.scrollIntoView({block:"nearest"});});
+  ASKED=key;return node;
+}
+/* The next exercise not finished yet, or -1. Only ever looks ahead. */
+function nextExercise(s,idx){
+  return dayExercises().findIndex((x,i)=>i>idx&&!(s.entries[x.id]&&s.entries[x.id].done));
 }
 
 /* Adding a set or round, and taking it back. On a finished exercise with planned sets
@@ -5467,10 +5967,10 @@ function addSetButton(ex,e,s,onchange,className){
   b.hidden=Math.max(targetSets(ex,e),loggedCount(e))>=12;
   return b;
 }
-/* The chip strip, with Remove beside it while its last set, number `n`, is an extra one
-   not logged yet. A set already typed into takes a second tap. */
-function chipStrip(chips,ex,e,s,n,onchange){
-  if(n<=Math.max(prescribedSets(ex),loggedCount(e)))return chips;
+/* Remove, while the last set, number `n`, is an extra one not logged yet; else null. A set
+   already typed into takes a second tap. */
+function removeSetButton(ex,e,s,n,onchange){
+  if(n<=Math.max(prescribedSets(ex),loggedCount(e)))return null;
   const b=el("button",{className:"quietaction"});
   const say=t=>{b.textContent=t;b.setAttribute("aria-label",`${t} ${circuitOf(ex)?"round":"set"} ${n}`);};
   let armed=false;say("Remove");
@@ -5483,6 +5983,11 @@ function chipStrip(chips,ex,e,s,n,onchange){
     if(e.done)REOPENED=null;
     onchange("");
   };
+  return b;
+}
+function chipStrip(chips,ex,e,s,n,onchange){
+  const b=removeSetButton(ex,e,s,n,onchange);
+  if(!b)return chips;
   /* On a narrow screen the extra set is the one that would be scrolled out of sight. */
   setTimeout(()=>{chips.scrollLeft=chips.scrollWidth;});
   return el("div",{className:"setstrip"},[chips,b]);
@@ -5519,7 +6024,7 @@ function confirmEndExercise(ex,e,s,idx,onchange,metric){
     markDone(e);if(spec){if(circuitState(e,ex).mode==="final")syncFinalCircuit(ex,e);else syncCircuitSummary(e);}
     if(!saveSession(s)){undo();onchange("");
       toast(none?"Exercise not skipped":spec?"Circuit not ended":"Exercise not ended");return;}
-    if(viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
+    if((none||spec)&&viewMode()==="focus"&&idx===STATE.focus&&idx<dayExercises().length-1){
       STATE.focus=idx+1;STATE.setEdit=null;renderMain();scrollTop();
     }else onchange("");
     toast(none?"Exercise skipped":spec?"Circuit ended":`Exercise ended after ${e.sets.length} set${e.sets.length===1?"":"s"}`);
@@ -5818,8 +6323,7 @@ function lastTimeNode(ex,e){
   return node;
 }
 /* Every set of that session in a popup over the logger: a quick look, then back to the
-   same field. Read-only on purpose — nothing here copies into the draft, because a value
-   that appears in a field without being typed is a set that might not have happened. */
+   same field. Read-only: only fillDraft() puts a value from last time into a field. */
 function openPreviousSheet(ex,rec){
   const metric=metricOf(ex),pain=!!SETTINGS.painPerExercise,round=!!circuitOf(ex);
   const then=prescribedThen(rec),e=rec.entry||{};
@@ -5848,9 +6352,8 @@ function openPreviousSheet(ex,rec){
   where.push(agoWords(daysBetween(rec.date,STATE.date)));
   sheetOpen(ex.name,where.join(" · "),body);
 }
-/* The two instruments on one rule. If the clock has nothing to say it hides itself and
-   "last time" has the row to itself — on a 320×568 screen every row above the fields is
-   a row the primary action moves down by. */
+/* The two instruments and Plates on one rule. A clock with nothing to say hides itself —
+   on a 320×568 screen every row above the fields is a row the primary action moves down by. */
 function instrumentRail(ex,e,s,onchange){
   const rail=el("div",{className:"instrument"});
   /* An interval exercise swaps the rest clock for its timer: "since last set" means
@@ -5858,7 +6361,8 @@ function instrumentRail(ex,e,s,onchange){
   const clock=intervalSpec(ex,e)?intervalNode(ex,e,s,onchange||(()=>{})):restClockNode(ex,s);
   rail.append(clock);
   const last=lastTimeNode(ex,e);
-  if(last)rail.append(last);
+  if(last){rail.classList.add("withlast");rail.append(last);}
+  rail.append(plateButton(ex,e));
   startRestTick(clock);
   return rail;
 }
@@ -5871,9 +6375,10 @@ function instrumentRail(ex,e,s,onchange){
    in the field without the athlete confirming it. The only state is a start timestamp
    on the row/draft itself, so it survives a lock or reload the same way the rest clock
    and interval timer do. HOLD_TICK is the one live ticker: the editor shows one set at a
-   time, so a rebuilt button takes over from the one it replaces. */
+   time, so a rebuilt button takes over from the one it replaces. While a hold runs the main
+   button ends it instead of logging, so a set is never logged with a time nobody read. */
 let HOLD_TICK=null;
-function holdStopwatchNode(data,metric,repsInp,s,onCommit){
+function holdStopwatchNode(data,metric,repsInp,s,onCommit,onpaint){
   const btn=el("button",{className:"ghost mini holdwatch"});
   const stopTicking=()=>{if(HOLD_TICK){clearInterval(HOLD_TICK);HOLD_TICK=null;}};
   const startTicking=()=>{
@@ -5882,28 +6387,21 @@ function holdStopwatchNode(data,metric,repsInp,s,onCommit){
       paint();
     },1000);
   };
-  const elapsedSec=()=>{
-    const at=txt(data.holdStart);const t=at?new Date(at).getTime():NaN;
-    return isNaN(t)?0:Math.max(0,Math.floor((Date.now()-t)/1000));
-  };
   const paint=()=>{
-    if(!txt(data.holdStart)){btn.textContent="Time it";return;}
-    btn.textContent="Stop · "+fmtClock(elapsedSec());
+    btn.textContent=holding(data)?"Stop · "+fmtClock(holdSeconds(data)):"Time it";
+    if(onpaint)onpaint();
   };
   btn.onclick=()=>{
-    if(!txt(data.holdStart)){
+    if(!holding(data)){
       data.holdStart=new Date().toISOString();saveSession(s);
       startTicking();paint();return;
     }
-    const sec=elapsedSec();stopTicking();data.holdStart="";
-    if(sec>0){
-      data.reps=repsInp.value=String(metric.unit==="min"?Math.round(sec/6)/10:sec);
-      onCommit();
-    }
+    stopTicking();
+    if(stopHold(data,metric)){repsInp.value=data.reps;onCommit();}
     saveSession(s);paint();
   };
   stopTicking();
-  if(txt(data.holdStart))startTicking();
+  if(holding(data))startTicking();
   paint();
   return btn;
 }
@@ -5914,124 +6412,138 @@ function unsavedTag(row){
 }
 
 /* ---------- the set editor (Log view) ----------
-   Always exactly one set's fields on screen: the draft (the next new set) or, while
-   STATE.setEdit names a committed row, that row's working copy (openRowEdit) instead.
+   A row for every set: logged ones, the question about the last of them, the open one with
+   its fields, and the ones still to come. Exactly one set's fields are on screen: the draft
+   (the next new set), already filled in, or, while STATE.setEdit names a committed row, that
+   row's working copy (openRowEdit) instead.
    Every oninput here writes into the copy/draft and autosaves — nothing here may rebuild
    a container an input lives in; only a button tap (commit / save / cancel / delete /
-   finish / add-note) may call `onchange`, which redraws and — since it follows a tap, not
-   a keystroke — is free to focus a field so the keyboard never has to be reopened by hand. */
+   finish / answer / add-note) may call `onchange`, which redraws. */
 function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
   const rows=e.sets;
   const target=targetSets(ex,e);
   const metric=metricOf(ex);
   const asked=painAsked(ex);
-  if(e.done&&!isReopened(ex)){
-    if(rows.length)host.append(el("div",{className:"setrecap"},[
-      el("span",{className:"rl"},"Completed"),
-      el("span",{className:"rv tnum"},rows.map(r=>setRecap(r,metric.unit)).join(" · "))]));
-    else host.append(el("div",{className:"setlabel"},"Exercise skipped — no sets logged"));
-    const actions=el("div",{className:"setactions mainrow"});
-    const reopen=el("button",{className:"ghost"},"Reopen exercise");
-    reopen.onclick=()=>{reopenExercise(ex,e);onchange("");};
-    actions.append(reopen,addSetButton(ex,e,s,onchange,"primary"));host.append(actions);return;
-  }
+  const plan=readLoad(ex);
+  const reopenBtn=()=>{const b=el("button",{className:"ghost"},"Reopen exercise");
+    b.onclick=()=>{reopenExercise(ex,e);onchange("");};return b;};
   const editIdx=editIndex(rows);
   const draftMode=editIdx===null;
-  /* Every planned set is logged and nothing is typed: offer Finish, never a set N+1 that
-     nobody asked for. A typed draft past the plan is still shown — hiding it would lose it. */
-  const reached=draftMode&&rows.length>=target&&!draftDirty(e);
+  const finished=e.done&&!isReopened(ex)&&draftMode;
+  if(finished&&!rows.length){
+    host.append(el("div",{className:"setlabel"},"Exercise skipped — no sets logged"));
+    host.append(el("div",{className:"setactions mainrow"},[reopenBtn(),addSetButton(ex,e,s,onchange,"primary")]));return;
+  }
+  const from=fillDraft(ex,e);
+  /* Every planned set is logged and nothing is typed: offer what comes next, never a set
+     N+1 that nobody asked for. A typed draft past the plan is still shown — hiding it would
+     lose it. */
+  const reached=finished||(draftMode&&rows.length>=target&&!draftDirty(e)&&!holding(e.draft));
   const curPos=draftMode?rows.length:editIdx;
   const curNum=curPos+1;
   const total=reached?rows.length:Math.max(target,curNum,rows.length+(draftMode?1:0));
-
-  /* What has actually gone in, spelled out. Without it, committing changes almost nothing
-     on screen — the next draft is seeded from the set just logged, so the fields read the
-     same — and nothing feels recorded. */
-  if(rows.length){
-    host.append(el("div",{className:"setrecap"},[
-      el("span",{className:"rl"},"Logged"),
-      el("span",{className:"rv tnum"},rows.map(r=>setRecap(r,metric.unit)).join(" · "))]));
-  }
+  const data=draftMode?e.draft:openRowEdit(rows[editIdx]);
 
   const just=(JUST&&JUST.id===ex.id)?JUST.n:0;
   JUST=null;
-  const chips=el("div",{className:"setchips"});
+  const list=el("div",{className:"setrows"}),now=el("div",{className:"setrow",attrs:{"data-state":"current"}}),later=[];
+  const remove=draftMode&&!reached?removeSetButton(ex,e,s,total,onchange):null;
+  const question=draftMode?questionNode(ex,e,s,onchange):null;
   for(let i=0;i<total;i++){
-    if(i<rows.length){
-      /* A logged set: tap to edit it (Save/Cancel/Delete live in the field group below). */
-      const chip=el("button",{className:"setchip"+(i+1===just?" just":""),
-        attrs:{"data-state":i===editIdx?"current":"done",
-          "aria-label":`Set ${i+1} — ${setRecap(rows[i],metric.unit)}. Tap to edit.`}},String(i+1));
-      chip.onclick=()=>{
-        if(i===editIdx&&editPending(rows[i])){toast(`Save or cancel the change to set ${i+1} first`);return;}
-        STATE.setEdit=(i===editIdx)?null:i;onchange();};
-      chips.append(chip);
-    }else if(i===curPos){
-      /* The slot being typed into. Inert — you are already here. */
-      chips.append(el("span",{className:"setchip",
-        attrs:{"data-state":"current","aria-label":"Set "+(i+1)+", in progress"}},String(i+1)));
+    if(i===curPos)list.append(now);
+    else if(i<rows.length){
+      /* A logged set: tap to change anything about it, effort and pain included. */
+      const r=rows[i],says=setSays(r,metric.unit),extras=setExtras(r);
+      if(!txt(r.load)&&plan.asks)extras.push("add load");
+      const row=el("button",{className:"setrow"+(i+1===just?" just":""),
+        attrs:{"data-state":"done","aria-label":`Set ${i+1}, logged: ${[says].concat(setExtras(r)).filter(Boolean).join(", ")}. Tap to change.`}},[
+        el("span",{className:"sr-n tnum"},String(i+1)),
+        el("span",{className:"sr-v tnum"},"✓ "+says),
+        el("span",{className:"sr-x"},extras.join(" · ")||"change")]);
+      row.onclick=()=>{STATE.setEdit=i;onchange();};
+      list.append(row);
+      if(question&&e.ask.n===i+1)list.append(question);
     }else{
-      /* An upcoming slot is a plan, not a destination and not a delete button. It must
-         stay a plain placeholder: it reads as "jump to set 4", so a live control here
-         would drop sets on one unconfirmed tap. The count is changed by Add a set, its
-         Remove (chipStrip) and the Adjust sets sheet. */
-      chips.append(el("span",{className:"setchip",
-        attrs:{"data-state":"todo","aria-hidden":"true"}},String(i+1)));
+      /* An upcoming set is a plan, not a destination and not a delete button. It must stay
+         inert: it reads as "jump to set 4", so a live control here would drop sets on one
+         unconfirmed tap. The count is changed by Add a set, Remove and Adjust sets. */
+      const v=el("span",{className:"sr-v tnum"});
+      const row=el("span",{className:"setrow",attrs:{"data-state":"todo"}},[el("span",{className:"sr-n tnum"},String(i+1)),v]);
+      later.push(v);
+      list.append(remove&&i===total-1?el("div",{className:"setstrip"},[row,remove]):row);
     }
   }
-  /* A strip holding one chip says nothing that "Set 1 of 1" doesn't, and it costs 40px of
-     height on every warm-up and every AMRAP row — which is what pushes the primary action
-     off a 320px screen. */
-  if(total>1)host.append(draftMode?chipStrip(chips,ex,e,s,total,onchange):chips);
+  host.append(list);
 
   if(reached){
-    host.append(el("div",{className:"setlabelrow"},
-      el("div",{className:"setlabel"},`All ${rows.length} planned sets logged`)));
-    const mainrow=el("div",{className:"setactions mainrow"});
-    const finish=el("button",{className:"primary"},"Finish exercise");
-    finish.onclick=()=>{const undo=undoPoint(s);markDone(e);
-      if(!saveSession(s)){undo();onchange("");toast("Exercise not finished");return;}
-      advanceFrom(ex,e,s,idx,onchange,`Exercise complete · ${rows.length} sets logged`);};
-    mainrow.append(finish);
+    host.append(el("div",{className:"setlabel"},rows.length<target?`Finished after ${rows.length} of ${target} sets`:
+      `All ${rows.length} planned sets logged`));
+    /* The screen stays put after the last set; only this tap moves on. */
+    const to=nextExercise(s,idx),next=el("button",{className:"primary"},
+      to>=0?`Next: ${dayExercises()[to].name}`:finished?"Back to Overview":"Finish exercise");
+    next.onclick=()=>{
+      if(!finished){const undo=undoPoint(s);markDone(e);
+        if(!saveSession(s)){undo();onchange("");toast("Exercise not finished");return;}}
+      if(to>=0)goFocus(to);else if(finished)setView("list");else onchange("");
+    };
     const subrow=el("div",{className:"setactions subrow"});
+    if(finished)subrow.append(reopenBtn());
     subrow.append(addSetButton(ex,e,s,onchange,"ghost"));
-    host.append(mainrow,subrow);
+    host.append(el("div",{className:"setactions mainrow stick"},next),subrow);
     return;
   }
 
-  const data=draftMode?e.draft:openRowEdit(rows[editIdx]);
   const copied=k=>draftMode&&draftCopied(data,k);
   const labelRow=el("div",{className:"setlabelrow"});
   labelRow.append(el("div",{className:"setlabel"},`Set ${curNum} of ${total}`));
-  const tag=draftMode&&rows.length&&!data.dirty&&["load","reps","rpe"].some(copied)?
+  const tag=draftMode&&rows.length&&!data.dirty&&["load","reps"].some(copied)?
     el("span",{className:"copiedtag"},`copied from set ${rows.length}`):null;
   if(tag)labelRow.append(tag);
   const unsaved=draftMode?null:unsavedTag(rows[editIdx]);
   if(unsaved)labelRow.append(unsaved);
-  host.append(labelRow);
+  if(remove&&curPos===total-1)labelRow.append(remove);
+  now.append(labelRow);
 
-  const grid=el("div",{className:"setgrid"+(SETTINGS.painPerExercise?"":" nopain")});
+  /* What the main button will do, in full, and the sets after it. Repainted on every
+     keystroke and every second of a hold, so it only ever sets text. */
+  let commit=null,watch=null;
+  const paintSays=()=>{
+    const says=setSays(data,metric.unit);
+    later.forEach(n=>{n.textContent=setSays(e.draft,metric.unit);});
+    if(!commit)return;
+    commit.textContent=watch&&holding(data)?"Stop the hold · "+fmtClock(holdSeconds(data)):
+      draftMode?[`Log set ${curNum}`,says].concat(setExtras(data)).filter(Boolean).join(" · "):`Save set ${curNum}`;
+  };
+  /* Where a filled-in value came from goes under its field, and leaves with the first
+     keystroke in it. A cap is only ever said, never filled in. */
+  const srcNote=k=>{
+    const n=el("div",{className:"srcnote"}),cap=k==="load"&&plan.cap!=null?`max ${plan.capText}`:"";
+    n._paint=()=>{n.textContent=[data.edited&&data.edited[k]?"":FILL_FROM[from[k]],cap].filter(Boolean).join(" · ")||
+      (k==="load"&&draftMode&&!rows.length&&!txt(data.load)?"add now or later":"");};
+    n._paint();return n;
+  };
+  const grid=el("div",{className:"setgrid"+(draftMode?" next"+(metric.label==="Result"?" prose":""):SETTINGS.painPerExercise?"":" nopain")});
   const commonAttrs={autocapitalize:"off",autocorrect:"off",spellcheck:"false"};
   /* Typing marks the field edited — it turns full colour and the copied tag goes — and the
      draft typed, so it shows as "typed, not logged" until a tap logs it. Repaint only. */
   const onFieldInput=(k,inp)=>{
     if(draftMode){e.draft.dirty=true;e.draft.edited[k]=true;
-      if(inp)inp.classList.remove("copied");if(tag)tag.hidden=true;}
+      if(inp)inp.classList.remove("copied");if(tag)tag.hidden=true;
+      loadSrc._paint();repsSrc._paint();}
     else unsaved.hidden=!editPending(rows[editIdx]);
-    saveSession(s);
+    paintSays();saveSession(s);
   };
-  /* Set once the plate-calculator button below exists, so its one keystroke handler can
-     toggle it without rebuilding anything else in the row. */
-  let plateBtn=null;
   const loadInp=el("input",{type:"text",value:data.load??"",className:copied("load")?"copied":"",
     attrs:{placeholder:"kg",inputmode:"decimal","aria-label":"Load",...commonAttrs}});
-  loadInp.oninput=()=>{data.load=loadInp.value;onFieldInput("load",loadInp);
-    if(plateBtn)plateBtn.hidden=parseNum(loadInp.value)===null;};
+  loadInp.oninput=()=>{data.load=loadInp.value;onFieldInput("load",loadInp);};
   /* The two values the athlete is actually aiming at get the instrument treatment: big
      tabular numerals on a rule. Marked here rather than by grid position, so reordering
      the row cannot silently move the emphasis. */
-  const loadField=field("Load",loadInp);loadField.className="big";
-  grid.append(loadField);
+  const loadField=field("Load",loadInp),loadSrc=srcNote("load");loadField.className="big";
+  loadField.append(loadSrc);
+  /* Bodyweight and band work is not asked for one, but it can be added. */
+  const showLoad=!draftMode||plan.asks||!!txt(data.load)||data.edited.load||LOAD_OPEN===ex.id;
+  if(showLoad)grid.append(loadField);
   /* Not inputmode="numeric": that is a digits-only keypad on iOS, and two prescriptions
      in five here are a duration, a distance or prose. metricOf() decides what this field
      is called, what unit it carries and which keyboard it opens. */
@@ -6040,16 +6552,13 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
       "aria-label":metric.label+(ex.reps?", prescribed "+txt(ex.reps):""),
       autocapitalize:metric.autocap,autocorrect:"off",spellcheck:"false"}});
   repsInp.oninput=()=>{data.reps=repsInp.value;onFieldInput("reps",repsInp);};
-  const repsField=field(metric.fieldLabel,repsInp);repsField.className="big";
-  grid.append(repsField);
-  /* text + inputmode, not type=number: a number input reports "" while the value is an
-     incomplete float like "7.", so the autosaved RPE would flicker to blank mid-type.
-     This is also what lets RPE hold a half point ("7.5") — see CLAUDE.md. */
-  const rpeInp=rpeButton(data.rpe,ex.rpe,v=>{data.rpe=v;onFieldInput("rpe");onchange("");});
-  if(copied("rpe"))rpeInp.classList.add("copied");
-  grid.append(field("RPE",rpeInp));
-  if(SETTINGS.painPerExercise){
-    const painInp=el("input",{type:"number",value:data.painDuring??"",className:copied("painDuring")?"copied":"",
+  const repsField=field(metric.fieldLabel,repsInp),repsSrc=srcNote("reps");repsField.className="big";
+  repsField.append(repsSrc);grid.append(repsField);
+  /* Effort and pain are asked once the set is logged (questionNode), so their fields are
+     here only when a logged set is opened to change it. */
+  if(!draftMode)grid.append(field("RPE",rpeButton(data.rpe,ex.rpe,v=>{data.rpe=v;onFieldInput("rpe");onchange("");})));
+  if(!draftMode&&SETTINGS.painPerExercise){
+    const painInp=el("input",{type:"number",value:data.painDuring??"",
       attrs:{min:0,max:10,placeholder:"0",
         "aria-label":painLbl()+(asked?" — this exercise asks for it":"")}});
     const painWhy=guardPain(painInp,v=>{data.painDuring=v;onFieldInput("painDuring",painInp);});
@@ -6061,19 +6570,10 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
        above keeps the full wording. */
     grid.append(field(painLblShort(),painInp,"/10",asked?"asked":""),painWhy);
   }
-  host.append(grid);
-  /* A quiet button beside the Load field, same tier as "last time" and "Adjust sets" —
-     never a primary action — opening the per-side plate breakdown for what was just
-     typed. Hidden entirely, never disabled, whenever the load does not parse as a plain
-     number: the same fail-safe stance metricOf() takes elsewhere. Pure UI tool; it is
-     never part of the session export. */
-  plateBtn=el("button",{className:"quietaction",type:"button"},"Plate breakdown");
-  plateBtn.onclick=()=>openPlateSheet(ex,parseNum(loadInp.value));
-  plateBtn.hidden=parseNum(data.load)===null;
-  host.append(el("div",{className:"setnoteinp"},plateBtn));
+  now.append(grid);
   if(metric.unit==="s"||metric.unit==="min")
     host.append(el("div",{className:"setnoteinp"},
-      holdStopwatchNode(data,metric,repsInp,s,()=>onFieldInput("reps",repsInp))));
+      watch=holdStopwatchNode(data,metric,repsInp,s,()=>onFieldInput("reps",repsInp),paintSays)));
 
   const noteOpen=!!txt(data.note)||
     !!(NOTE_OPEN&&NOTE_OPEN.id===ex.id&&NOTE_OPEN.n===curNum&&NOTE_OPEN.edit===!draftMode);
@@ -6090,16 +6590,22 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
        down a row for nothing. */
     const add=el("button",{className:"ghost mini addnote"},"+ note");
     add.onclick=()=>{NOTE_OPEN={id:ex.id,n:curNum,edit:!draftMode};onchange("note");};
-    host.append(el("div",{className:"setnoteinp"},add));
+    const extra=el("div",{className:"setnoteinp"},add);
+    if(!showLoad){const b=el("button",{className:"ghost mini addnote"},"+ load");
+      b.onclick=()=>{LOAD_OPEN=ex.id;onchange("load");};extra.append(b);}
+    host.append(extra);
   }
+  if(focusOn==="load"&&loadInp.focus)loadInp.focus();
 
   /* Two rows, and neither wraps: one unmistakable primary action, and the quieter things
      beneath it at equal width. The main set action remains the obvious next tap. */
-  const mainrow=el("div",{className:"setactions mainrow"});
+  const mainrow=el("div",{className:"setactions mainrow stick"});
   const subrow=el("div",{className:"setactions subrow"});
+  commit=el("button",{className:"primary"});
   if(!draftMode){
-    const save=el("button",{className:"primary"},`Save set ${curNum}`);
-    save.onclick=()=>{const undo=undoPoint(s);
+    commit.onclick=()=>{
+      if(watch&&holding(data)){watch.onclick();return;}
+      const undo=undoPoint(s);
       saveRowEdit(rows[editIdx]);applyDerivedSummary(e,metric.unit);
       if(!saveSession(s)){undo();onchange();toast(`Change to set ${curNum} not saved`);return;}
       STATE.setEdit=null;onchange();};
@@ -6110,30 +6616,28 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     del.onclick=()=>{
       if(!armed){armed=true;del.textContent="Tap again to delete";del.classList.add("armed");
         setTimeout(()=>{armed=false;},4000);return;}
+      /* One set short is not finished; correcting a value in a finished exercise is. */
+      if(e.done)reopenExercise(ex,e);
       deleteSet(e,editIdx,metric.unit,ex);STATE.setEdit=null;saveSession(s);onchange();
     };
-    mainrow.append(save);
     subrow.append(cancel,del);
   }else{
     const finalPlanned=rows.length===target-1;
-    const commit=el("button",{className:"primary"},finalPlanned?"Log final set":
-      (rows.length<target?`Log set ${curNum} of ${target}`:"Log another set"));
     commit.onclick=()=>{
+      if(watch&&holding(data)){watch.onclick();return;}
       const undo=undoPoint(s);
       /* Say why nothing happened — silence here cannot be told apart from a dead app. */
-      if(!commitSet(e,metric.unit,s)){toast("Nothing to log yet — add a load, "+
-        metric.label.toLowerCase()+" or RPE");return;}
+      if(!commitSet(e,metric.unit,s)){toast(`Nothing to log yet — add ${showLoad?"a load or ":""}${metric.label.toLowerCase()}`);return;}
       const n=e.sets.length;
       if(finalPlanned)markDone(e);
       if(!saveSession(s)){undo();onchange();toast(`Set ${n} not logged`);return;}
       JUST={id:ex.id,n};
       if(navigator.vibrate)try{navigator.vibrate(12);}catch(err){}
-      if(finalPlanned){
-        advanceFrom(ex,e,s,idx,onchange,`Exercise complete · ${n} sets logged`);}
-      else{toast(`Set ${n} logged · ${setRecap(e.sets[n-1],metric.unit)}`);onchange();}
+      toast(finalPlanned?`Exercise complete · ${n} sets logged`:`Set ${n} logged · ${setSays(e.sets[n-1],metric.unit)}`);
+      onchange();
     };
-    mainrow.append(commit);
   }
+  paintSays();mainrow.append(commit);
   host.append(mainrow,subrow);
 
   if(draftMode){const secondary=el("div",{className:"setsecondary"});
@@ -6141,7 +6645,7 @@ function buildSetEditor(host,ex,e,s,idx,onchange,focusOn){
     adjust.onclick=()=>openAdjustSets(ex,e,s,onchange);
     const n=rows.length+(draftDirty(e)?1:0);
     const end=el("button",{className:"quietaction"},n?`End after ${n} of ${target}`:"Skip exercise");
-    end.onclick=()=>confirmEndExercise(ex,e,s,idx,onchange,metric);
+    end.onclick=()=>{if(watch&&holding(data))watch.onclick();confirmEndExercise(ex,e,s,idx,onchange,metric);};
     secondary.append(addSetButton(ex,e,s,onchange,"quietaction"),adjust,end);host.append(secondary);}
 
 }
@@ -6165,29 +6669,67 @@ function greedyPlateBreakdown(perSide,plates){
 /* Trims float noise (40.00000000000001) without hardcoding a decimal count the plates
    themselves don't need. */
 function fmtKg(n){return String(Math.round(Number(n)*100)/100);}
+/* The load on screen: an open edit, the draft, or a circuit's own load field. With no load
+   field showing (finished, or Quick rounds) it is what the exercise was logged at. */
+function currentLoad(ex,e){
+  const row=STATE.setEdit==null?null:e.sets[STATE.setEdit];
+  if(row)return txt((row.edit||row).load);
+  const spec=circuitOf(ex),fields=!(e.done&&!isReopened(ex))&&(!spec||circuitState(e,ex).mode==="details");
+  return txt(fields?e.draft.load:e.load);
+}
+/* Reads the load at the tap, so typing never has to repaint the button. */
+function plateButton(ex,e){
+  const b=el("button",{className:"ghost platesbtn",type:"button"},"Plates");
+  b.onclick=()=>openPlateSheet(ex,currentLoad(ex,e));return b;
+}
+/* Past this it is a typing slip, and working it out would draw thousands of plates. */
+const PLATE_MAX_KG=1000,PLATE_STEP_KG=2.5;
+/* A scratch pad: it is handed a load and never the entry, so it cannot write to the log.
+   The bar picked here lasts as long as the sheet; the saved one is changed in Account. */
 function openPlateSheet(ex,load){
-  const cfg=plateConfigOf();
+  const cfg=plateConfigOf(),start=/lb/i.test(load)?null:parseNum(load);   /* the sheet is in kilos */
+  let bar=cfg.barKg;
   const body=el("div",{className:"platesheet"});
-  if(load==null){
-    body.append(el("p",{className:"dnote"},"Type a load to see the breakdown."));
-  }else if(load<cfg.barKg){
-    body.append(el("p",{className:"dnote"},`Below the bar (${fmtKg(cfg.barKg)}kg) — no plates needed.`));
-  }else{
-    const perSide=(load-cfg.barKg)/2;
-    const{used,shortfall}=greedyPlateBreakdown(perSide,cfg.plates);
-    body.append(el("p",{className:"dnote"},
-      `${fmtKg(load)}kg on a ${fmtKg(cfg.barKg)}kg bar · ${fmtKg(perSide)}kg per side`));
+  const box=el("input",{type:"text",value:start==null?"":fmtKg(start),
+    attrs:{inputmode:"decimal",autocomplete:"off",placeholder:"kg","aria-label":"Total weight, kg"}});
+  const out=el("div",{className:"plateout",attrs:{"aria-live":"polite"}});
+  const say=(words,cls)=>out.append(el("p",{className:"dnote"+(cls||"")},words));
+  const paint=()=>{
+    const kg=parseNum(box.value);
+    out.innerHTML="";
+    if(kg==null){say("Type a weight to see the plates.");return;}
+    if(kg<bar){say(`Lighter than the ${fmtKg(bar)}kg bar.`);return;}
+    if(kg>PLATE_MAX_KG){say("That is too heavy to work out. Check the weight.");return;}
+    const perSide=(kg-bar)/2,{used,shortfall}=greedyPlateBreakdown(perSide,cfg.plates);
     const row=el("div",{className:"platerow"});
     if(used.length)used.forEach(p=>row.append(el("span",{className:"platechip"},fmtKg(p)+"kg")));
     else row.append(el("span",{className:"platechip empty"},"Bar only"));
-    body.append(row);
+    out.append(row);
+    say(`${fmtKg(kg)}kg on a ${fmtKg(bar)}kg bar · ${fmtKg(perSide)}kg each side`);
     /* Never silently rounded away: a plate set that can't make the exact number says so. */
-    if(shortfall>0)body.append(el("p",{className:"dnote warn"},
-      `+${fmtKg(shortfall)}kg not available from your plates.`));
-  }
+    if(shortfall>0)say(`${fmtKg(shortfall*2)}kg can’t be made up with your plates.`," warn");
+  };
+  box.oninput=paint;
+  const step=(sign,label,name)=>{
+    const b=el("button",{type:"button",attrs:{"aria-label":name}},label);
+    b.onclick=()=>{const kg=parseNum(box.value);
+      box.value=fmtKg(kg==null?bar:Math.max(0,kg+sign*PLATE_STEP_KG));paint();};
+    return b;
+  };
+  const bars=el("div",{className:"seg",attrs:{role:"group","aria-label":"Bar"}});
+  [20,15,cfg.barKg].filter((kg,i,all)=>all.indexOf(kg)===i).forEach(kg=>{
+    const b=el("button",{type:"button",attrs:{"aria-pressed":String(kg===bar)}},fmtKg(kg)+"kg bar");
+    b.onclick=()=>{bar=kg;bars.querySelectorAll("button").forEach(x=>
+      x.setAttribute("aria-pressed",String(x===b)));paint();};
+    bars.append(b);
+  });
   const close=el("button",{className:"ghost"},"Close");close.onclick=sheetClose;
-  body.append(el("div",{className:"sheet-actions"},close));
-  sheetOpen("Plate breakdown",(ex&&ex.name)||"",body);
+  body.append(el("span",{className:"lbl"},"Total weight (kg)"),
+    el("div",{className:"adjustbox"},[step(-1,"−","2.5kg lighter"),box,step(1,"+","2.5kg heavier")]),
+    bars,out,el("p",{className:"seg-note"},"This never changes your log."),
+    el("div",{className:"sheet-actions"},close));
+  paint();
+  sheetOpen("Plates",(ex&&ex.name)||"",body);
 }
 
 /* ---------- summary & notes (collapsed, inside Log view) ----------
@@ -6504,7 +7046,7 @@ function buildCircuitEditor(host,ex,e,s,idx,onchange){
 function logCard(ex,s,idx){
   const e=entryFor(s,ex);
   const cat=catOf(ex);
-  const c=el("div",{className:"card"+(e.done?" done":"")});
+  const c=el("div",{className:"card logging"+(e.done?" done":"")});
   if(cat)c.style.setProperty("--cat",cat.color);
   c.append(el("span",{className:"rail"}));
   c.append(...exerciseHead(ex));
@@ -6670,7 +7212,8 @@ $("#tabCalendar").onclick=openCalendarPage;
 $("#tabProgramme").onclick=openProgrammePage;
 $("#tabClients").onclick=openClientsPage;
 $("#tabAccount").onclick=openAccountPage;
-$("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();else openAccountPage();};
+$("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();
+  else if(APP.route==="programme")backToPlan();else openAccountPage();};
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
 /* All three, because an installed iPhone app can resume without a visibility change. */
