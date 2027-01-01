@@ -12,6 +12,10 @@
     auth: root.TPAuth,
     sessions: root.TPSessions,
     storage: root.localStorage,
+    /* Another open tab wrote to storage. No key means all of it was cleared. */
+    watch: changed => root.addEventListener("storage", event => {
+      if (event.key === exported.LOCAL_KEY || event.key === null) changed();
+    }),
     publicKey: root.TPAuthConfig && root.TPAuthConfig.pushPublicKey,
     device: {
       userAgent: String(nav.userAgent || ""),
@@ -110,6 +114,17 @@
     }
 
     function anyOn() { return on || updates; }
+
+    /* A switch changed in another tab. Taken up, or this tab's next write would undo it; what
+       this one remembers telling the account may no longer hold, so it is told again. */
+    function followOtherTab() {
+      const record = read();
+      if (busy || (record.on === on && record.updates === updates)) return;
+      on = record.on; updates = record.updates;
+      savedEndpoint = ""; scheduled = "";
+      if (record.id) told.set(record.id, null);
+      emit();
+    }
 
     function authState() {
       return auth && auth.getState ? auth.getState() : { status: "unavailable" };
@@ -338,6 +353,7 @@
         options = { ...options, ...(nextOptions || {}) };
         if (initialized) return;
         initialized = true;
+        if (deps.watch) deps.watch(followOtherTab);
         if (sessions && sessions.subscribe) { seenSync = text(sessions.getState().lastSyncedAt); sessions.subscribe(handleSessions); }
         if (auth && auth.beforeSignOut) auth.beforeSignOut(() => anyOn() ? stop() : null);
         if (auth && auth.subscribe) auth.subscribe(handleAuth);

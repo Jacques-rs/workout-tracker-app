@@ -126,6 +126,10 @@ console.log("\nnothing in the stylesheet is missing from the tables");
     assert(r && /background:linear-gradient\(var\(--accent-soft\),var\(--accent-soft\)\),var\(--panel\)/.test(r.body),
       `${s} is tinted over the card's own colour`); });
 
+  /* Firefox fades a hint unless told not to. */
+  const hint = app.find(r => r.sel.includes("::placeholder"));
+  assert(hint && /(?:^|;)\s*opacity:1(?:;|$)/.test(hint.body.trim()), "hint text is not faded by the browser");
+
   const faded = [...new Set(app.filter(r => /(?:^|;)\s*opacity:(?!1\b)/.test(r.body)).map(r => r.sel))].sort();
   assert(JSON.stringify(faded) === JSON.stringify(FADED), "only " + FADED.join(", ") + " are faded, not " +
     (faded.filter(s => !FADED.includes(s)).join(", ") || "anything else"));

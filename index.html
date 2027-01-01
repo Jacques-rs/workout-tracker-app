@@ -500,7 +500,7 @@
      RPE jump sideways as it is typed, which reads as the field fighting you. */
   input,textarea{font-weight:600}
   input{font-variant-numeric:tabular-nums}
-  input::placeholder,textarea::placeholder{color:var(--placeholder);font-weight:400}
+  input::placeholder,textarea::placeholder{color:var(--placeholder);font-weight:400;opacity:1}
   /* Number spinners are unusable with a chalked thumb and steal ~15px of field width —
      enough that a pain score of "10" was being clipped in the narrow Pain column. */
   input[type=number]{-moz-appearance:textfield;appearance:textfield}
@@ -1267,8 +1267,9 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
   on:"tp_on_v1",
   sess:(d,day)=>`tp_sess_v1::${d}::${day}`,
   demoSess:(d,day)=>`tp_demo_sess_v1::${d}::${day}` };
-/* `date` is the primary axis and always starts at TODAY — the app never opens another date,
-   because a screen that silently shows another day gets you doing the wrong session.
+/* `date` is the primary axis and a launch always starts at TODAY — the app never opens another
+   date, because a screen that silently shows another day gets you doing the wrong session.
+   Only a refresh, which redraws the screen already showing, keeps the date (restorePlace()).
    `week`, `day` and `block` (the programKey of the block the date is read against) are
    DERIVED from it: read off the claim when a session is stored on that date, else the
    schedule's suggestion. Nothing about the position is
@@ -1283,7 +1284,7 @@ const LS = { prog:"tp_program_v1", set:"tp_settings_v1",
    up by a reader that has no business reading it. */
 const LEGACY_KEYS=["tp_pos_v1","tp_demo_pos_v1"];
 let PROGRAM=null, STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdit:null};
-/* Cold starts always land on the entry gate. `route` is which of the five surfaces is
+/* A launch lands on the entry gate until access is known. `route` is which surface is
    showing; `source` changes the local session namespace while a workout is open. Both
    are runtime-only and neither reaches an export.
      entry      the sign-in / sample gate, owned by profile-ui
@@ -1391,6 +1392,7 @@ const ACCOUNT_SUBS={
    tap passes none, so the tab always lands on the menu or the plan. */
 function showRoute(route,sub){
   const known=["entry","home","calendar","date","programme","account","clients"];
+  if(route==="date"&&APP.route!=="date")OPENED_ON=todayISO();
   APP.route=known.indexOf(route)>=0?route:"entry";
   APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:APP.route==="programme"?programmeSub(sub):null;
   if(APP.route!=="clients")APP.coach={athlete:null,session:null,week:0,day:""};
@@ -1512,6 +1514,9 @@ function stepBack(){
   else if(PAGE_TITLES[APP.route])openHome();
 }
 function syncBack(){
+  savePlace();
+  /* Until the screen is the one the history belongs to, there is nothing to match it with. */
+  if(HELD||(APP.route==="clients"&&APP.coach.athlete&&!coachClients().length))return;
   if(BACK.moving||BACK.timer||!window.history||!window.history.pushState)return;
   BACK.timer=setTimeout(()=>{
     BACK.timer=null;
@@ -1527,6 +1532,57 @@ function onPopState(ev){
   else for(let n=was-at;n>0&&backDepth()>0;n--)stepBack();
   syncBack();
 }
+/* ---------- keeping your place over a refresh ----------
+   Session storage outlives a refresh but not closing the app, so a launch still starts on
+   Home. It names a screen and nothing that was typed or read. HELD is what the last page
+   left, kept until the sign-in check lets the app open. A phone also reloads an app it
+   dropped while idle, so a place counts only just after the page was left. See
+   docs/architecture.md, "Refreshing". */
+const PLACE="tp_place_v1",PLACE_MS=60000;
+/* The day the date view was opened on, and whether its week and day were picked by hand. */
+let OPENED_ON="",PICKED=false;
+let HELD=readPlace();
+function readPlace(){
+  try{
+    const p=JSON.parse(sessionStorage.getItem(PLACE)||"null");
+    const age=p?Date.now()-p.left:-1;
+    if(!(age>=0&&age<=PLACE_MS))return null;
+    /* A session opened yesterday is not where today starts. */
+    return p.on===todayISO()&&(p.route==="date"||PAGE_TITLES[p.route])?p:null;
+  }catch(e){return null;}
+}
+function savePlace(){
+  if(HELD)return;
+  try{
+    if(APP.source==="sample"||(APP.route!=="date"&&!PAGE_TITLES[APP.route])){
+      sessionStorage.removeItem(PLACE);return;
+    }
+    const ex=APP.route==="date"&&viewMode()==="focus"?dayExercises()[STATE.focus]:null;
+    sessionStorage.setItem(PLACE,JSON.stringify({left:Date.now(),
+      on:APP.route==="date"?OPENED_ON:todayISO(),route:APP.route,sub:APP.sub,from:APP.from,
+      coach:APP.coach,plan:{at:APP.plan.at,open:APP.plan.open},
+      date:STATE.date,week:STATE.week,day:STATE.day,block:STATE.block,picked:PICKED,ex:ex?ex.id:""}));
+  }catch(e){}
+}
+function restorePlace(p){
+  APP.from=p.from||"home";APP.coach={...APP.coach,...p.coach};APP.plan={...APP.plan,...p.plan};
+  if(p.route!=="date"){showRoute(p.route,p.sub);return;}
+  adoptDate(p.date);
+  /* A stored session says its own week. The place is believed only for a day picked by hand
+     and not started, which is recorded nowhere else; a suggestion is worked out afresh. */
+  const stored=sessionsOn(STATE.date).find(r=>r.day===p.day),b=stored||!p.picked?null:blockByKey(p.block);
+  if(stored){STATE.week=stored.week;STATE.day=stored.day;STATE.block=stored.block||STATE.block;}
+  else if(b&&dayLabels(b.program).includes(p.day)){
+    STATE.day=p.day;STATE.block=p.block;STATE.week=earlyWeek()||p.week;PICKED=true;
+  }
+  resetFocus();
+  /* Exercise ids repeat across blocks, so an id alone could name another session's. */
+  const same=STATE.week===p.week&&STATE.day===p.day&&STATE.block===p.block;
+  const at=p.ex&&same?dayExercises().findIndex(ex=>ex.id===p.ex):-1;
+  if(at>=0){STATE.focus=at;VIEW="focus";}
+  showRoute("date");renderAll();
+}
+function authLoading(){return !!window.TPAuth&&TPAuth.getState().status==="loading";}
 function openCachedWorkout(){
   if(!cachedAccess()){showSurface("profile");if(window.TPAuthUI)TPAuthUI.open("sign-in");return;}
   const value=cachedProgram();
@@ -2940,6 +2996,7 @@ function openState(s){
 function adoptDate(iso){
   const d=dateStateOf(iso);
   STATE.date=d.date;STATE.week=d.week;STATE.day=d.day;STATE.block=d.block||"";STATE.setEdit=null;
+  PICKED=false;
   resetFocus();
   return d;
 }
@@ -3066,7 +3123,7 @@ function applyClaim(week,day,removeStuck,block){
       return;
     }
   }
-  STATE.week=to;
+  STATE.week=to;PICKED=true;
   STATE.setEdit=null;
   resetFocus();
   renderHeader();
@@ -3224,6 +3281,13 @@ function clearCachedProgram(){
   if(window.TPProfileUI)TPProfileUI.render();
 }
 async function boot(){
+  /* A notification that had to open the app. Read before the sign-in check below, which may
+     open the screen. Cleared, or a reload would open Programme again. */
+  if(window.location&&window.location.hash==="#programme"){
+    APP.notice=true;
+    if(window.history&&window.history.replaceState)
+      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
+  }
   loadSettings();
   applyTheme();          /* head script already painted it; this keeps meta + state in sync */
   if(window.TPAuthUI)TPAuthUI.init({toast});
@@ -3260,7 +3324,10 @@ async function boot(){
     TPCoach.init();
     TPCoach.subscribe(()=>{
       paintTabs();
-      if(APP.route==="clients")renderClientsPage();
+      if(APP.route!=="clients")return;
+      renderClientsPage();syncBack();
+      /* After a refresh the client is on screen before the list that allows reading them. */
+      if(APP.coach.athlete&&TPCoach.getState().watching!==APP.coach.athlete)syncCoachWatch();
     });
   }
   if(window.TPSessions)TPSessions.init({
@@ -3344,27 +3411,25 @@ async function boot(){
       }
       /* Gaining access on the gate is what turns a cold sign-in into the hub. */
       if(APP.route==="entry"&&cachedAccess()){bootSurface();return;}
+      if(HELD&&!authLoading()){HELD=null;syncBack();}
       /* Signing in or out changes whether consent applies at all; the account screen
          shows sign-in state, so it follows an auth change through here too. */
       consentChanged();
     });
     TPAuth.init();
   }
-  /* A notification that had to open the app. Cleared, or a reload would open Programme again. */
-  if(window.location&&window.location.hash==="#programme"){
-    APP.notice=true;
-    if(window.history&&window.history.replaceState)
-      window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);
-  }
-  bootSurface();
+  /* Access already known opened its screen from the subscription above; a second pass would
+     lose the place the first one used. */
+  if(APP.route==="entry")bootSurface();
 }
 /* Drop the loaded programme and everything derived from it, without touching the
    sessions on disk — those are the training record, not a cache. */
 function forgetProgram(){
   PROGRAM=null;SCHEDULE=null;BLOCKS=null;APP.source=null;invalidateSessionIndex();
 }
-/* Where a cold start lands. The hub answers "what am I doing today", which needs the
-   cached programme in hand — so it is loaded here rather than on the way into a workout. */
+/* Where a launch lands; a refresh goes back to its own screen. The hub answers "what am I
+   doing today", which needs the cached programme in hand — so it is loaded here rather than
+   on the way into a workout. */
 function bootSurface(){
   if(cachedAccess()&&!PROGRAM){
     const cached=cachedProgram();
@@ -3373,7 +3438,11 @@ function bootSurface(){
       refreshSchedule();invalidateSessionIndex();adoptDate(todayISO());
     }
   }
-  showRoute(cachedAccess()&&PROGRAM?"home":"entry");
+  /* A tapped notification says where to go, over the screen that was left. */
+  const ready=cachedAccess()&&!!PROGRAM,place=APP.notice?null:HELD;
+  if(ready||!authLoading())HELD=null;
+  if(ready&&place)restorePlace(place);
+  else showRoute(ready?"home":"entry");
   followNotice();
 }
 
@@ -5907,7 +5976,7 @@ function renderClientSession(host,client,data){
   const rec=data.sessions.find(r=>r.id===APP.coach.session);
   setPageTitle(clientName(client,data));
   if(!rec){
-    host.append(el("p",{className:"page-copy"},data.status==="loading"?"Loading…":"This session is no longer in their account."));
+    host.append(el("p",{className:"page-copy"},data.status==="loading"||data.status==="idle"?"Loading…":"This session is no longer in their account."));
     return;
   }
   host.append(el("div",{},[el("div",{className:"prog-name"},`${relDay(rec.date)} · ${fmtDateLong(rec.date)}`),
@@ -5921,7 +5990,8 @@ function renderClientDay(host,client,data){
   host.append(el("div",{},[el("div",{className:"prog-name"},`Week ${c.week} · ${dayParts(c.day).short}`),
     el("div",{className:"prog-meta"},dayTheme(c.day)+" · not logged")]));
   const exs=program?sessionExercises(program.payload,c.week,c.day):[];
-  if(!exs.length)host.append(el("p",{className:"cl-empty"},"Nothing prescribed for this day."));
+  if(!exs.length)host.append(el("p",{className:"cl-empty"},
+    data.status==="loading"||data.status==="idle"?"Loading…":"Nothing prescribed for this day."));
   const list=el("div");
   exs.forEach(ex=>{
     const card=el("div",{className:"card"}),cat=catOf(ex);
@@ -5941,7 +6011,8 @@ function renderClientsPage(){
   const client=st.clients.find(x=>x.id===c.athlete);
   if(!client){
     setPageTitle("Clients");
-    host.append(el("p",{className:"page-copy"},"This client is no longer linked to your account."));
+    host.append(el("p",{className:"page-copy"},st.status==="loading"||st.status==="idle"?"Loading…"
+      :st.error?st.error.message:"This client is no longer linked to your account."));
     return;
   }
   const data=TPCoach.athlete(c.athlete);
@@ -7480,10 +7551,13 @@ $("#pageBack").onclick=()=>{if(APP.route==="clients")coachBack();
 if(window.addEventListener)window.addEventListener("popstate",onPopState);
 /* The sign-in dialog belongs to another module, so its opening and closing is read after the tap. */
 if(document.addEventListener)document.addEventListener("click",syncBack);
-/* A reload starts on Home but keeps the history it had. */
+/* A refresh keeps the history it had. */
 BACK.at=Number(window.history&&window.history.state&&window.history.state.depth)||0;
 /* Each screen sets its own scroll, and the browser's would land on top of it. */
 if(window.history&&"scrollRestoration" in window.history)window.history.scrollRestoration="manual";
+/* When the page was left, which is what tells a refresh from a reload after a long idle. */
+if(window.addEventListener)window.addEventListener("pagehide",savePlace);
+if(document.addEventListener)document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")savePlace();});
 /* A hidden tab stops the live poll, and coming back reads at once. */
 if(document.addEventListener)document.addEventListener("visibilitychange",syncCoachWatch);
 /* All three, because an installed iPhone app can resume without a visibility change. */
