@@ -5797,7 +5797,7 @@ function programmeCard(p,update){
   /* A next one that already has its Monday ends this one the day before. */
   const next=p.status==="running"&&!p.endDate?nextPicked():null,cut=next?addDays(next.startDate,-1):"";
   if(cut&&!(p.plannedEnd&&p.plannedEnd<cut))rest.endDate=cut;
-  rest.stopReason=reasonShown(p.stopReason);
+  rest.stopReason=healthAllowed()?p.stopReason:"";
   return {...rest,title:programmeName(program),weeks:b.sched.weeks,inOrder,done,
     planned:sessionsMissing(p,b,list)?0:planned,
     stoppedWeek:p.status!=="stopped"?0:inOrder?last:ran==null?0:Math.min(b.sched.weeks,Math.floor(ran/7)+1),
@@ -5923,12 +5923,9 @@ function openStart(key){
   sheetOpen(`Start “${name}”`,"Which Monday is week 1?",wrap,()=>{open=false;});
   refreshOutline(true).then(read=>{if(read&&open)paint();});
 }
-/* The reasons offered. The one that is health data follows the health-data consent, as the health
-   fields do: without consent it is neither offered nor shown. */
-const STOP_REASONS=["New programme needed","Ill or hurt","Travelling","Other"],HEALTH_REASON="Ill or hurt";
-function reasonShown(reason){
-  return healthAllowed()||(reason!==HEALTH_REASON&&STOP_REASONS.includes(reason))?reason:"";
-}
+/* A reason may name an injury, so all of it follows the health-data consent, as the health fields
+   do: without consent none is asked for, stored or shown, and stopping works the same. */
+const STOP_REASONS=["New programme needed","Ill or hurt","Travelling","Other"];
 function openStop(v){
   const wrap=el("div"),chips=el("div",{className:"rpe-grid wide",attrs:{role:"group","aria-label":"Reason"}});
   const date=el("input",{type:"date",attrs:{"aria-label":"End date"}}),go=el("button",{className:"primary"},"Stop here");
@@ -5940,7 +5937,7 @@ function openStop(v){
     return {min,max};
   };
   const paint=()=>picks.forEach(({r,b})=>b.setAttribute("aria-pressed",String(r===reason)));
-  const picks=STOP_REASONS.filter(r=>r!==HEALTH_REASON||healthAllowed()).map(r=>{
+  const picks=STOP_REASONS.map(r=>{
     const b=el("button",{},r);
     b.onclick=()=>{reason=reason===r?"":r;paint();};
     chips.append(b);return {r,b};
@@ -5951,15 +5948,17 @@ function openStop(v){
       toast(min===max?"The end date has to be "+fmtDateLong(min):`Pick a date from ${fmtDateLong(min)} to ${fmtDateLong(max)}`);return;
     }
     sheetClose();
-    if(!endProgramme(v.key,typed,reason))return;
+    if(!endProgramme(v.key,typed,healthAllowed()?reason:""))return;
     const later=typed>todayISO();
     TPProgrammeUI.show(later?"now":"past");repaintProgrammes();scrollTop();
     toast(later?"Ends "+fmtDateLong(typed):"Moved to Past");
   };
   limit();paint();
-  wrap.append(el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"End date"),date]),
+  wrap.append(el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"End date"),date]));
+  if(healthAllowed())wrap.append(
     el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"Reason for your coach (optional)"),chips]),
-    sheetNote("","The reason is saved to your account. Only you and your coach can see it."),sheetRow(go));
+    sheetNote("","Only you and your coach can see the reason."));
+  wrap.append(sheetRow(go));
   sheetOpen(`Stop “${v.title}” here?`,
     "This ends the programme early. Everything you logged is kept. You can undo this until you start another programme.",wrap,()=>{open=false;});
   refreshOutline(true).then(read=>{if(read&&open)limit();});

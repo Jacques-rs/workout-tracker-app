@@ -55,8 +55,8 @@ library.
 
 ## Health-data consent
 
-Pain per exercise, pain on waking, sleep, bodyweight and HRV / notes are health data, recorded on
-an account only with the athlete's explicit consent. Readiness and training are not, and are always
+Pain per exercise, pain on waking, sleep, bodyweight, HRV / notes and the reason for stopping a
+programme are health data, recorded on an account only with the athlete's explicit consent. Readiness and training are not, and are always
 logged. What it promises:
 
 - **Asked once, in the app.** The first open after sign-in asks; Not now is a decision too. The
@@ -86,8 +86,8 @@ When an athlete started and ended each programme, so every phone agrees. What it
 - **It never looks like an update.** The dates have their own table because every write to `programs`
   moves the `revision` that phones and coaches compare.
 - **No coach reads it yet.** `stop_reason` may name an injury ("Ill or hurt"), so a `coach_*`
-  function that returns it has to treat it as health data, behind the consent check. The app offers and
-  shows that reason only with consent in force, and tells the athlete that only they and their coach can see it.
+  function that returns it has to treat it as health data, behind the consent check. The app asks for,
+  stores and shows a reason only with consent in force.
 - It is in `export_own_account()`, and goes with its programme or the account.
 
 **The migration can follow the app.** Without the table the app keeps the records on the phone, shows

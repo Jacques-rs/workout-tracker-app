@@ -302,8 +302,8 @@ Every action is one write to a record, from a tap, and `arrange()` works out the
   untaken. Another phone goes by stamps: the end that start caused carries the same one. If the start
   replaced a programme nobody had trained, only the first phone can undo it.
 - **Undoing an end** is allowed until another programme starts.
-- **The reason** is one of `STOP_REASONS`. "Ill or hurt" is health data: without consent in force it is
-  neither offered nor shown.
+- **The reason** is one of `STOP_REASONS` and is health data: without consent in force none is asked for,
+  stored or shown, and stopping works the same.
 
 ## The derived schedule, and claims
 

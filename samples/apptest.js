@@ -7100,12 +7100,13 @@ const startTest = removeTest.then(async () => {
   let net = true, account = null, programs = null, records = null;
   const clientOf = acc => {
     const down = { data: null, error: { code: "network_error", message: "Failed to fetch" } }, answer = f => async () => net ? f() : down;
+    const noTable = { data: null, error: { code: "PGRST205", message: "no table" } }, kept = f => answer(() => acc.missing ? noTable : f());
     const copy = r => JSON.parse(JSON.stringify(r));
     return { from: table => {
       if(table === "programme_records") return {
-        select: answer(() => ({ data: [...acc.records.values()].map(copy), error: null })),
-        insert: rows => ({ select: answer(() => { rows.forEach(r => acc.records.set(r.program_id, copy(r))); return { data: copy(rows), error: null }; }) }),
-        update: change => ({ eq: (_, id) => ({ lte: (_, at) => ({ select: answer(() => {
+        select: kept(() => ({ data: [...acc.records.values()].map(copy), error: null })),
+        insert: rows => ({ select: kept(() => { rows.forEach(r => acc.records.set(r.program_id, copy(r))); return { data: copy(rows), error: null }; }) }),
+        update: change => ({ eq: (_, id) => ({ lte: (_, at) => ({ select: kept(() => {
           const r = acc.records.get(id); if(!r || r.changed_at > at) return { data: [], error: null };
           Object.assign(r, change); return { data: [copy(r)], error: null }; }) }) }) }) };
       return { select: () => ({ is: () => ({ order: answer(() => ({ data: acc.programs.filter(r => !r.deleted_at).map(copy), error: null })) }) }),
@@ -7259,7 +7260,7 @@ const startTest = removeTest.then(async () => {
   await set(); was = logs(); tab();
   assert(!btn(/^Finish programme$/), "before the last week there is no Finish");
   btn(/^Stop here$/).onclick(); const date = () => body.find(n => n.tagName === "INPUT");
-  assert(/Stop “Alpha” here\?.*ends the programme early/.test(words()) && /Only you and your coach can see it/.test(words()), "Stop asks, says it ends early, and who sees the reason");
+  assert(/Stop “Alpha” here\?.*ends the programme early/.test(words()) && /Only you and your coach can see the reason/.test(words()), "Stop asks, says it ends early, and who sees the reason");
   is([date().value, date().getAttribute("min"), date().getAttribute("max")], [TODAY, "2026-07-01", "2026-08-09"], "today, between the last session and the planned end");
   for(const bad of ["2026-06-30", "2026-08-10", ""]){ date().value = bad; if(bad) sheet(/^Stop here$/).onclick(); is(now(), "Alpha", `an end on “${bad}” is refused`); }
   date().value = "2026-07-04"; sheet(/^Ill or hurt$/).onclick(); sheet(/^Stop here$/).onclick(); await settle();
@@ -7285,8 +7286,11 @@ const startTest = removeTest.then(async () => {
   /* The reason is health data. */
   const consent = sandbox.TPConsent.decision; sandbox.TPConsent.decision = { ...consent, action: "declined" };
   await set(); tab(); btn(/^Stop here$/).onclick();
-  is([!!sheet(/^Ill or hurt$/), !!sheet(/^Travelling$/)], [false, true], "without the health-data consent, that reason is not asked for"); app.sheetClose();
-  await boot(stopped, TODAY); tab(/^Past/); page.findAll(n => n.classList.contains("mrow"))[0].onclick();
+  assert(!sheet(/^(Ill or hurt|Travelling|Other)$/) && !/reason/i.test(words()), "without the health-data consent, no reason is asked for");
+  sheet(/^Stop here$/).onclick(); is([now(), place(A).endDate, place(A).stopReason], [undefined, TODAY, ""], "and stopping works without one");
+  sandbox.TPConsent.decision = consent; await set(); tab(); btn(/^Stop here$/).onclick(); sheet(/^Travelling$/).onclick();
+  sandbox.TPConsent.decision = { ...consent, action: "withdrawn" }; sheet(/^Stop here$/).onclick(); is(place(A).stopReason, "", "nor is one stored if consent goes while it is open");
+  await set(); await boot(stopped, TODAY); tab(/^Past/); page.findAll(n => n.classList.contains("mrow"))[0].onclick();
   assert(!/hurt/.test(page.text), "nor shown"); sandbox.TPConsent.decision = consent;
   app.repaintProgrammes(); assert(/Reason: Ill or hurt/.test(page.text), "with it, it is");
 
@@ -7359,6 +7363,25 @@ const startTest = removeTest.then(async () => {
   account = world([], []); await boot({}, TODAY, false); await app.acceptProgramImport(B, true); start(null, 0); const unsent = save();
   is([now(), held()], ["Bravo", "Bravo"], "added and started with no signal"); await boot(unsent, TODAY);
   is([account.programs.length, account.records.size, now()], [1, 1, "Bravo"], "it reaches the account once there is one");
+
+  /* The account has no table for the records yet: all of it works, kept on the phone alone. */
+  {
+    account = world([["a", A], ["b", B]], trainedA); account.missing = true; await boot(phoneOf(A), TODAY); was = logs();
+    const again = async (day = TODAY, signal = true) => { await sync(); await boot(save(), day, signal); tab(); };
+    const quiet = () => records.getState().status === "unavailable" && !records.getState().error && !/could not|failed|error|account/i.test(page.text + stubFor("#toast").textContent);
+    tab(); btn(/^Stop here$/).onclick(); assert(!/account/i.test(words()), "with no table, the sheet does not say the account has it");
+    sheet(/^Travelling$/).onclick(); sheet(/^Stop here$/).onclick(); await again();
+    is([now(), place(A).endDate, place(A).stopReason, quiet()], [undefined, TODAY, "Travelling", true], "a stop holds over a restart, with no error shown");
+    tab(/^Past/); btn(/^Undo, put/).onclick(); await again(); is([now(), place(A).endDate, held(), quiet()], ["Alpha", "", "Alpha", true], "and so does undoing it");
+    start(null, 0); await again(); is([now(), held(), place(A).endDate, quiet()], ["Bravo", "Bravo", "2026-07-05", true], "a start holds");
+    btn(/^Undo start$/).onclick(); await again(); is([now(), held(), next(), app.SCHEDULE.anchorMonday, place(A).endDate, quiet()], ["Alpha", "Alpha", ["Bravo"], "2026-06-01", "", true], "and so does undoing it");
+    start(); await again("2026-07-20", false); is([now(), held()], ["Bravo", "Bravo"], "a picked start arrives");
+    btn(/^Undo start$/).onclick(); await again("2026-08-12"); btn(/^Finish programme$/).onclick(); sheet(/^Finish programme$/).onclick(); await again("2026-08-12");
+    is([now(), place(A).endDate, place(A).status, quiet()], [undefined, "2026-08-09", "ended", true], "a finish holds");
+    tab(/^Past/); btn(/^Undo, put/).onclick(); await again("2026-08-12"); is([now(), place(A).endDate, logs() === was], ["Alpha", "", true], "and so does undoing it, with every session as it was");
+    is(account.records.size, 0, "nothing reached the account"); account.missing = false; await sync();
+    is([account.records.size > 0, now()], [true, "Alpha"], "until the table is there, when it is sent");
+  }
 
   /* A phone with no room left. */
   await set(); was = logs(); const full = sandbox.localStorage.setItem;
