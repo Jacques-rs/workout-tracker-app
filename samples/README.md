@@ -19,7 +19,9 @@ on disk. Test both programme fixtures after any change to import, filtering, or 
 
 | File | Direction it checks |
 |---|---|
-| `apptest.js` (node) | Account-first entry, isolated sample storage, and the app reading a **good** programme correctly: week filtering, per-set round-trip and export shape. |
+| `apptest.js` (node) | Account-first entry, isolated sample storage, and the app reading a **good** programme correctly: week filtering, per-set round-trip and export shape. Every control on the main screens has a spoken name that covers its visible words. |
+| `contrasttest.js` (node) | Text reaches 4.5:1 on every surface it sits on, in every palette, mode and accent, and on `privacy.html`. It fails on a theme colour or a tinted rule it does not know. |
+| `spoken.js` | Not a test: what a screen reader calls a control, shared by `apptest.js` and `profiletest.js`. |
 | `authtest.js` / `profiletest.js` (node) | Authentication ownership/access states and the profile UI's loading, signed-out, authenticated, offline, library and conflict behavior. |
 | `programstoretest.js` (node) | Private programme list/import/activate/remove behavior, including local-first offline import retry, session identity matching and soft deletion. |
 | `coachstoretest.js` (node) | The coach's client view: only a linked account is a coach, one full read then a live poll of recent dates only, the poll stops when unwatched or signed out, offline keeps the last read, the newest of a session and its conflict copy wins, and nothing reaches device storage. The screen itself (read-only, consent-blanked readings hidden) is in `apptest.js`. |

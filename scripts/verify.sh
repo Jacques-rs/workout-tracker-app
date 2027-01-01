@@ -63,6 +63,9 @@ python3 athlete/skills/program-builder/scripts/validate_program.py \
 echo "==> Running app logic smoke tests"
 node samples/apptest.js
 
+echo "==> Checking text contrast in every theme"
+node samples/contrasttest.js
+
 echo "==> Running authentication state tests"
 node samples/authtest.js
 

@@ -2,6 +2,7 @@
 "use strict";
 
 const profileModule = require("../js/profile-ui.js");
+const { spoken, problems } = require("./spoken.js");
 
 let failures = 0;
 function ok(condition, message) {
@@ -105,13 +106,16 @@ ui.init({
   infoButton(title, copy) {
     const item = document.createElement("button");
     item.className = "infobtn"; item.setAttribute("data-info", copy);
+    item.setAttribute("aria-label", "About " + title);
     return item;
   }
 });
 
 /* What a client must never read: the store's own vocabulary. */
 const JARGON = /conflict|local[- ]only|cloud|sync|queued|json|elsewhere/i;
-function render(next) { state = next; ui.render(); return profileBody.textContent; }
+const unnamed = new Set();
+const names = host => { problems(host).forEach(problem => unnamed.add(problem)); return host; };
+function render(next) { state = next; ui.render(); return names(profileBody).textContent; }
 function button(label, host = profileBody) {
   return host.findAll(item => item.tagName === "BUTTON").find(item => item.textContent === label);
 }
@@ -143,6 +147,10 @@ ok(!/2026-08-14/.test(copy), "a copy not on this device is not on the menu itsel
 ok(ui.offDeviceCount() === 1, "but it is counted, so the menu can say it is there");
 const dataHost = new Element("div");
 ui.renderAccountData(dataHost);
+names(dataHost);
+same(["Save a copy", "Copy"].map(label => spoken(button(label, dataHost))),
+  ["Save a copy: Day 1 - Strength, 2026-08-14", "Copy: Day 1 - Strength, 2026-08-14"],
+  "a saved session's buttons say which session they copy");
 ok(/2026-08-14/.test(dataHost.textContent) && /Squat/.test(dataHost.textContent) &&
   /Moved well/.test(dataHost.textContent), "and stays readable under Your data");
 button("Save a copy", dataHost).onclick(); button("Copy", dataHost).onclick();
@@ -161,6 +169,9 @@ ui.render();
 ok(/Cloud conditioning block/.test(profileBody.textContent), "the profile lists another private cloud programme");
 ok(/suggested start Mon 2 Feb/.test(profileBody.textContent),
   "a coach-published block shows the start it suggests before it is activated");
+same(names(profileBody).findAll(item => ["Use on this device", "Remove"].includes(item.textContent)).map(spoken),
+  ["Use on this device: Cloud conditioning block", "Remove: Cloud conditioning block"],
+  "a listed programme's buttons say which programme they act on");
 button("Use on this device").onclick();
 
 copy = render({ status: "offline-owner", user: null,
@@ -176,7 +187,7 @@ ok(/Offline\. What you log is saved on this device · 1 workout will save to you
   "offline says where the training is and that it saves itself later");
 ok(!/All training saved/.test(copy), "and never claims the account has everything");
 const offlineData = new Element("div");
-ui.renderAccountData(offlineData);
+names((ui.renderAccountData(offlineData), offlineData));
 ok(/Extra version · 1\/1 exercises/.test(offlineData.textContent), "recoverable conflicts are clearly labelled");
 ok(!JARGON.test(copy.replace("Cloud conditioning block", "") + offlineData.textContent),
   "neither screen uses sync jargon, the athlete's own programme title aside");
@@ -340,6 +351,8 @@ setTimeout(() => {
   ui.init({ dayLabel: (day, date) => `${day} on ${date}` });
   ok(/Monday - Lower on 2026-08-12/.test(listed("synced")),
     "a copy's day is named by the app, which knows the date it was done");
+
+  same([...unnamed], [], "every control on the profile screens above has a spoken name that covers its words");
 
   console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
   process.exit(failures ? 1 : 0);
