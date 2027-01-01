@@ -94,6 +94,18 @@ function harness(options) {
   let remote = options.remote === undefined ? null : options.remote;
   const calls = { pull: 0, push: 0 };
   let nextError = options.error || null;
+  const write = accept => ({
+    select: () => ({
+      single: async () => {
+        calls.push++;
+        if (nextError) { const error = nextError; nextError = null; throw error; }
+        const row = accept();
+        remote = { settings: row.settings, field_updated_at: row.field_updated_at,
+          revision: 1, updated_at: "now" };
+        return { data: remote, error: null };
+      }
+    })
+  });
   const listeners = new Set();
   let authValue = options.auth || { status: "authenticated",
     user: { id: "user-1", email: "one@example.invalid", verified: true } };
@@ -113,21 +125,23 @@ function harness(options) {
               }
             };
           },
-          upsert(row) {
-            return {
-              select() {
-                return {
-                  maybeSingle: async () => {
-                    calls.push++;
-                    if (nextError) { const error = nextError; nextError = null; throw error; }
-                    if (row.owner_id !== "user-1") throw new Error("wrong owner");
-                    remote = { settings: row.settings, field_updated_at: row.field_updated_at,
-                      revision: 1, updated_at: "now" };
-                    return { data: remote, error: null };
-                  }
-                };
-              }
-            };
+          /* No upsert, and update() refuses owner_id, as the database does. */
+          insert(row) {
+            return write(() => {
+              if (row.owner_id !== "user-1") throw new Error("wrong owner");
+              if (remote) throw new Error("the account already has a settings row");
+              return row;
+            });
+          },
+          update(change) {
+            return { eq(column, value) {
+              return write(() => {
+                if (column !== "owner_id" || value !== "user-1") throw new Error("wrong owner");
+                if ("owner_id" in change) throw new Error("permission denied for table user_settings");
+                if (!remote) throw new Error("there is no settings row to update");
+                return change;
+              });
+            } };
           }
         };
       }

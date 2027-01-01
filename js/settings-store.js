@@ -157,20 +157,18 @@
       return { values: objectOf(row.settings), at: objectOf(row.field_updated_at) };
     }
 
-    /* Insert-or-update by primary key. The owner id is sent explicitly because the
-       conflict target needs it; RLS still refuses any other value. */
-    async function push(record) {
+    /* Never an upsert: that also writes owner_id on conflict, a column the athlete has no
+       right to update, so the database refuses the whole save. Two phones creating the row
+       at once leaves one refused, and its next sync merges. */
+    async function push(record, exists) {
       const owner = ownerId();
       if (!owner) throw new Error("Sign in to save your tracked fields.");
-      const result = await client().from("user_settings").upsert({
-        owner_id: owner,
-        settings: recordOf(record).values,
-        field_updated_at: recordOf(record).at
-      }, { onConflict: "owner_id" }).select(COLUMNS).maybeSingle();
+      const change = { settings: recordOf(record).values, field_updated_at: recordOf(record).at };
+      const table = client().from("user_settings");
+      const result = await (exists
+        ? table.update(change).eq("owner_id", owner)
+        : table.insert({ owner_id: owner, ...change })).select(COLUMNS).single();
       if (result.error) throw result.error;
-      return result.data
-        ? { values: objectOf(result.data.settings), at: objectOf(result.data.field_updated_at) }
-        : recordOf(record);
     }
 
     async function performSync() {
@@ -186,7 +184,7 @@
           writeLocal(merged);
           if (options.onMerged) options.onMerged(merged);
         }
-        if (hasNewer(merged, theirs)) await push(merged);
+        if (hasNewer(merged, theirs)) await push(merged, !!theirs);
         pending = false;
         emit({ status: "ready", error: null });
       } catch (error) {
