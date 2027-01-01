@@ -85,8 +85,9 @@ When an athlete started and ended each programme, so every phone agrees. What it
   fast phone clock cannot win for ever.
 - **It never looks like an update.** The dates have their own table because every write to `programs`
   moves the `revision` that phones and coaches compare.
-- **No coach reads it yet.** `stop_reason` is free text and may name an injury, so a `coach_*`
-  function that returns it has to treat it as health data, behind the consent check.
+- **No coach reads it yet.** `stop_reason` may name an injury ("Ill or hurt"), so a `coach_*`
+  function that returns it has to treat it as health data, behind the consent check. The app offers and
+  shows that reason only with consent in force, and tells the athlete that only they and their coach can see it.
 - It is in `export_own_account()`, and goes with its programme or the account.
 
 **The migration can follow the app.** Without the table the app keeps the records on the phone, shows

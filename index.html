@@ -838,6 +838,7 @@
   .sheet-actions>button{flex:1 1 0;min-height:var(--h-tap)}
   .rpe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2)}
   .rpe-grid button{min-height:48px;padding:8px 4px;font-variant-numeric:tabular-nums}
+  .rpe-grid.wide{grid-template-columns:1fr 1fr}
   .rpe-grid button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);
     border-color:var(--accent)}
   .pickerbtn{width:100%;min-height:var(--h-field);text-align:center;font-size:var(--t-md);
@@ -1413,6 +1414,7 @@ const ACCOUNT_SUBS={
 function showRoute(route,sub){
   const known=["entry","home","calendar","date","programme","account","clients"];
   if(route==="date"&&APP.route!=="date")OPENED_ON=todayISO();
+  const left=APP.route==="date"&&route!=="date";
   APP.route=known.indexOf(route)>=0?route:"entry";
   APP.sub=APP.route==="account"&&ACCOUNT_SUBS[sub]?sub:APP.route==="programme"?programmeSub(sub):null;
   if(APP.route!=="clients")APP.coach={athlete:null,session:null,week:0,day:""};
@@ -1446,6 +1448,8 @@ function showRoute(route,sub){
     if(window.TPProfileUI)TPProfileUI.render();
     setTimeout(()=>{const h=$("#profileTitle");if(h&&h.focus)h.focus();},0);
   }
+  if(left)alignPhone();
+  if(APP.route!=="date")catchUp();
   if(APP.route==="home")renderHome();
   if(APP.route==="calendar")renderCalendar();
   if(APP.route==="programme")renderProgrammePage();
@@ -2701,7 +2705,7 @@ function dateFor(week,dayLabel,sched){
    block, past its last week, or a weekday the programme does not train — a rest day. A
    programme that runs in order has no dates at all; see nextInOrder(). */
 function scheduleForDate(date,sched){
-  if(!sched){const b=blockForDate(date);return b?scheduleForDate(date,b.sched):null;}
+  if(!sched){const b=blockForDate(date);return b&&!(blockEnded(b)&&date>=todayISO())?scheduleForDate(date,b.sched):null;}
   const s=sched;
   if(s.inOrder)return null;
   const diff=daysBetween(s.anchorMonday,date);
@@ -2731,32 +2735,38 @@ function writeArchive(list){
   try{localStorage.setItem(LS.blocks,JSON.stringify(list));}catch(e){}
   BLOCKS=null;invalidateSessionIndex();
 }
-/* Derived cache, oldest first: {key, program, sched, until, active}. `until` is the
-   Monday after the block's last owned week. A block that runs in order takes as long as it
-   takes, so it owns every date until the next block starts. Dropped by refreshSchedule and
-   writeArchive. */
+/* Derived cache, oldest first: {key, program, sched, until, active, waiting, end}. `until` is
+   the day after the block's last owned one: the end of its weeks, the next block's Monday or
+   the day after `end`, whichever is first. A block that runs in order takes as long as it takes,
+   so it has no end of weeks. `waiting` is one whose start was picked and is not in use yet; see
+   holdStarts(). `end` is the recorded last day. Dropped by refreshSchedule, writeArchive and
+   settleRecords. */
 const NO_END="9999-12-31";
 let BLOCKS=null;
 function blocks(){
   if(BLOCKS)return BLOCKS;
-  const list=[];
+  const list=[],records=recordStore()?recordStore().read().records:{};
   const activeKey=PROGRAM?programKeyOf(PROGRAM):"";
   (APP.source==="sample"?[]:readArchive()).forEach(b=>{
     const key=programKeyOf(b.program);
     if(key===activeKey||list.some(x=>x.key===key))return;
-    list.push({key,program:b.program,sched:scheduleFor(b.program,mondayOf(b.anchorMonday)),active:false});
+    list.push({key,program:b.program,sched:scheduleFor(b.program,mondayOf(b.anchorMonday)),active:false,waiting:!!b.waiting});
   });
-  if(PROGRAM&&SCHEDULE)list.push({key:activeKey,program:PROGRAM,sched:SCHEDULE,active:true});
+  if(PROGRAM&&SCHEDULE)list.push({key:activeKey,program:PROGRAM,sched:SCHEDULE,active:true,waiting:false});
   list.sort((a,b)=>a.sched.anchorMonday<b.sched.anchorMonday?-1:a.sched.anchorMonday>b.sched.anchorMonday?1:0);
   list.forEach((b,i)=>{
     const next=list[i+1];
     const natural=b.sched.inOrder&&(next||b.active)?NO_END:addDays(b.sched.anchorMonday,b.sched.weeks*7);
     b.until=next&&next.sched.anchorMonday<natural?next.sched.anchorMonday:natural;
+    b.end=records[b.key]&&records[b.key].startDate?records[b.key].endDate:"";
+    if(b.end&&addDays(b.end,1)<b.until)b.until=addDays(b.end,1);
   });
   BLOCKS=list;
   return list;
 }
 function blockByKey(key){return blocks().find(b=>b.key===key)||null;}
+/* Stopped or finished, its last day included: nothing in it is offered from today on. */
+function blockEnded(b){return !!b.end&&b.end<=todayISO();}
 /* The block whose weeks hold this date, or null: before the first, between two, or past
    the last. */
 function blockForDate(iso){
@@ -2817,10 +2827,9 @@ function nextInOrder(b){
    are not guessed. The active programme comes first, even one started before another. */
 function orderBlockOn(iso){
   if(iso!==todayISO())return null;
-  const active=blocks().find(b=>b.active);
-  if(active&&active.sched.inOrder&&active.sched.anchorMonday<=iso)return active;
-  const b=blockForDate(iso);
-  return b&&b.sched.inOrder?b:null;
+  const active=blocks().find(b=>b.active),b=blockForDate(iso);
+  if(active&&active.sched.inOrder&&active.sched.anchorMonday<=iso&&!blockEnded(active)&&!(b&&b.waiting))return active;
+  return b&&b.sched.inOrder&&!blockEnded(b)?b:null;
 }
 /* The programme and schedule of the open date. Everything that draws or exports a
    session asks these rather than PROGRAM, which is only the block being imported into. */
@@ -2855,12 +2864,13 @@ function unarchiveBlock(key){
   writeArchive(list.filter(b=>b!==hit));
   return mondayOf(hit.anchorMonday);
 }
-/* Where a new block should start: the Monday after the latest earlier block ends, or
-   this week if that has already passed. A programme's own meta.startDate wins. */
+/* The first Monday of a programme put on this phone with no start recorded: the Monday after the
+   latest earlier block ends, or this week if that has already passed. A programme's own
+   meta.startDate wins. Starting one asks instead; see openStart(). */
 function suggestedStart(program){
   const declared=(program&&program.meta&&program.meta.startDate)||"";
   const thisMonday=mondayOf(todayISO());
-  const prev=readArchive().slice().sort((a,b)=>a.anchorMonday<b.anchorMonday?-1:1).pop();
+  const prev=readArchive().filter(b=>!b.waiting).sort((a,b)=>a.anchorMonday<b.anchorMonday?-1:1).pop();
   let prevEnd=prev?addDays(mondayOf(prev.anchorMonday),
     Math.max(1,Math.floor(Number(prev.program.meta.weeks)||1))*7):"";
   /* Its week count says nothing about when it ended; its last session does. */
@@ -2870,9 +2880,8 @@ function suggestedStart(program){
     prevEnd=last?addDays(mondayOf(last),7):"";
   }
   if(parseISO(declared)&&(!prev||mondayOf(declared)>mondayOf(prev.anchorMonday)))
-    return {monday:mondayOf(declared),why:"declared",prev,prevEnd};
-  if(prevEnd&&prevEnd>thisMonday)return {monday:prevEnd,why:"after",prev,prevEnd};
-  return {monday:thisMonday,why:"now",prev,prevEnd};
+    return mondayOf(declared);
+  return prevEnd&&prevEnd>thisMonday?prevEnd:thisMonday;
 }
 /* The Monday most of these sessions, as {date, week}, say week 1 began. */
 function weekOneOf(sessions){
@@ -2920,8 +2929,30 @@ function recoverBlocks(){
    js/programme-records.js decides, from each programme's record; this section gathers what it
    needs, and keeps the record and the block anchor the same. Nothing here writes a session.
    See "Programme records" in docs/architecture.md. */
-/* When each programme in the account was trained, or null until it has been read. */
-let OUTLINE=null;
+/* When each programme in the account was trained: {programId, date, week} for every session, as
+   last read, or null if never. Kept on the phone, so the week check, the end date and undo know
+   of another phone's sessions with no signal. `OUTLINE_READ` is when this run read it. */
+const OUTLINE_KEY="tp_outline_v1";
+let OUTLINE=readOutline(),OUTLINE_READ=0;
+function readOutline(){
+  try{
+    const list=JSON.parse(localStorage.getItem(OUTLINE_KEY)||"null");
+    return Array.isArray(list)?list.filter(x=>x&&txt(x.programId)&&parseISO(x.date)):null;
+  }catch(e){return null;}
+}
+/* True when it was read. One that is a minute old will do for everything but a question the
+   athlete is being asked. */
+async function refreshOutline(fresh){
+  if(!window.TPSessions||!TPSessions.outline)return false;
+  if(!fresh&&OUTLINE_READ&&Date.now()-OUTLINE_READ<60000)return true;
+  try{
+    const list=await TPSessions.outline();
+    if(!cachedAccess())return false;
+    OUTLINE=list;OUTLINE_READ=Date.now();
+    try{localStorage.setItem(OUTLINE_KEY,JSON.stringify(list));}catch(e){}
+    return true;
+  }catch(e){return false;}
+}
 function recordStore(){return APP.source!=="sample"&&window.TPProgrammeRecords||null;}
 /* The account's programmes as {id, key, row}, the one each key stands for first: the active
    one, else the newest. Importing a file twice makes two rows of one programme. */
@@ -2940,12 +2971,15 @@ function programmeItems(){
   const plannedFor=p=>{const d=txt(p.meta.startDate);return parseISO(d)?mondayOf(d):"";};
   const add=(key,program,more)=>items.set(key,{key,program,ids:[],weeks:Math.max(1,Math.floor(Number(program.meta.weeks)||1)),
     planned:plannedFor(program),createdAt:"",inOrder:false,start:"",...more});
-  blocks().forEach(b=>add(b.key,b.program,{onPhone:true,active:b.active,block:b,start:b.sched.anchorMonday,inOrder:b.sched.inOrder}));
+  /* With no signal the library leaves out the one in use, and its id is what the outline goes by. */
+  const activeId=mine?activeProgrammeId():"";
+  blocks().forEach(b=>add(b.key,b.program,{onPhone:true,ids:b.active&&activeId?[activeId]:[],active:b.active,block:b,start:b.sched.anchorMonday,inOrder:b.sched.inOrder}));
+  const records=recordStore()?recordStore().read().records:{};
   if(mine)libraryRows().forEach(({id,key,row})=>{
     if(!items.has(key))add(key,row.payload,{inOrder:willRunInOrder(row.payload)});
     const item=items.get(key);
-    if(!item.ids.length)item.createdAt=row.createdAt;
-    item.ids.push(id);
+    if(!item.createdAt)item.createdAt=row.createdAt;
+    if(!item.ids.includes(id))item.ids.push(id);
   });
   const st=mine&&window.TPSessions&&TPSessions.getState?TPSessions.getState():null;
   const account=st&&st.items||[],ids=new Set([...items.values()].flatMap(i=>i.ids));
@@ -2953,13 +2987,20 @@ function programmeItems(){
     const here=i.block?sessionsInBlock(i.block):account.filter(x=>ids.has(x.programId)
       ?i.ids.includes(x.programId):sessionOfProgram(x,i.program));
     const logged=here.concat((mine&&OUTLINE||[]).filter(x=>i.ids.includes(x.programId))).filter(x=>parseISO(x.date));
-    const trained=logged.length>0||!!(i.block&&!i.active);
-    return {...i,trained,trainedHere:!!i.block&&(!i.active||here.some(x=>!x.away)),
-      sure:!st||!!OUTLINE||(st.status==="ready"&&!st.hasMore),
+    const kept=!!i.block&&!i.active&&!i.block.waiting,trained=logged.length>0||kept;
+    return {...i,trained,trainedHere:kept||!!i.block&&here.some(x=>!x.away),
+      sure:!st||OUTLINE_READ>0||(st.status==="ready"&&!st.hasMore),
+      complete:!!(records[i.key]&&records[i.key].endDate)&&allLogged(i.program,i.weeks,here,logged),
       start:i.start||(trained?weekOneOf(logged):""),
       lastLogged:logged.map(x=>x.date).sort().pop()||"",
       unfinished:i.inOrder&&Math.max(0,...logged.map(x=>Math.floor(Number(x.week)||1)))<i.weeks};
   });
+}
+/* Every planned session was logged. An outline entry has no day, so there its date stands in. */
+function allLogged(program,weeks,here,logged){
+  const days=dayEntries(program);let planned=0;
+  for(let week=1;week<=weeks;week++)planned+=days.filter(d=>sessionExercises(program,week,d.label).length).length;
+  return planned>0&&Math.max(new Set(here.map(x=>x.week+"|"+x.day)).size,new Set(logged.map(x=>x.week+"|"+x.date)).size)>=planned;
 }
 function arranged(items){
   const store=recordStore(),kept=store?store.read():{records:{},sorted:true};
@@ -3004,8 +3045,13 @@ function adoptStarts(records){
 function settleRecords(){
   const store=recordStore();
   if(!store||!cachedAccess())return false;
-  const moved=adoptStarts(store.read().records),{sorted}=store.read();
-  store.keep(arranged(programmeItems()).keep.filter(k=>k.onPhone||sorted));
+  BLOCKS=null;invalidateSessionIndex();
+  const was=store.read().records,moved=adoptStarts(was),{sorted}=store.read(),places=arranged(programmeItems());
+  store.keep(places.keep.filter(k=>k.onPhone||sorted));
+  const due=places.now&&blockByKey(places.now.key),undo=readUndo();
+  if(due&&due.waiting&&!(undo&&undo.key===due.key&&undo.start===due.sched.anchorMonday))rememberStart(due.key,phoneProgramme(),was);
+  holdStarts();
+  BLOCKS=null;invalidateSessionIndex();
   return moved;
 }
 /* After each reading of the library. The one-time sort waits for the account's records, so a
@@ -3016,19 +3062,17 @@ async function syncRecords(){
   if(!store||!window.TPPrograms||!TPPrograms.isListed||!TPPrograms.isListed())return;
   const before=JSON.stringify(store.read());
   settleRecords();
-  const {status}=await store.sync();
-  if(!OUTLINE&&window.TPSessions&&TPSessions.outline){
-    try{OUTLINE=await TPSessions.outline();}catch(e){}
-  }
+  const {status}=await store.sync(),known=await refreshOutline();
   if(APP.source==="sample"||!cachedAccess()||!TPPrograms.isListed())return;
-  if(OUTLINE&&!store.read().sorted&&(status==="ready"||status==="unavailable"))
+  if(known&&!store.read().sorted&&(status==="ready"||status==="unavailable"))
     store.keep(arranged(programmeItems()).keep,true);
   else settleRecords();
-  if(JSON.stringify(store.read())!==before)repaintProgrammes();
+  if(alignPhone()||JSON.stringify(store.read())!==before)repaintProgrammes();
 }
 /* The account changed a date. An open date is left as it is: it may hold a field mid-word. */
 function recordsMerged(){
-  if(settleRecords()&&APP.route!=="date")adoptDate(STATE.date);
+  const moved=settleRecords();
+  if((alignPhone()||moved)&&APP.route!=="date")adoptDate(STATE.date);
   repaintProgrammes();
 }
 function repaintProgrammes(){
@@ -3044,26 +3088,29 @@ function recordSwitch(was,program){
   if(!store||!start)return;
   const key=programKeyOf(program),old=was?programKeyOf(was):"",{records}=store.read();
   if(old===key)return;
-  const mine=records[key];
-  if(!mine||mine.startDate!==start||mine.endDate)store.put(key,{startDate:start,endDate:"",stopReason:""});
+  const mine=records[key],kept=!!mine&&mine.startDate===start;
+  if(!kept)store.put(key,{startDate:start,endDate:"",stopReason:""});
   const before=records[old];
   if(before&&before.startDate>=start&&!before.endDate&&!blockByKey(old)){
     const d=txt(was.meta.startDate),planned=parseISO(d)?mondayOf(d):"";
-    store.put(old,{startDate:"",endDate:planned&&planned<=start?todayISO():"",stopReason:""});
+    store.put(old,{startDate:"",endDate:planned&&planned<=start?todayISO():"",stopReason:""},kept?mine.at:"");
   }
   settleRecords();
 }
-/* The active programme's first Monday moved. One that had been cut short the day before it is
-   opened again, for settleRecords() to end where it now should. */
+/* The active programme's first Monday moved. The one its start had ended is opened again, for
+   settleRecords() to end where it now should, and shares the new stamp, so undo finds it. */
 function recordMove(was,monday){
   const store=recordStore();
   if(!store||!PROGRAM)return;
-  const key=programKeyOf(PROGRAM),{records}=store.read();
+  const key=programKeyOf(PROGRAM),{records}=store.read(),mine=records[key],at=new Date().toISOString();
   Object.keys(records).forEach(k=>{
     const r=records[k];
-    if(k!==key&&was&&r.startDate&&!r.stopReason&&r.endDate===addDays(was,-1))store.put(k,{endDate:""});
+    if(k!==key&&was&&mine&&r.startDate&&r.endDate&&!r.stopReason&&r.at>=mine.at&&
+      (r.endDate===addDays(was,-1)||r.at===mine.at))store.put(k,{endDate:""},at);
   });
-  if(!records[key]||records[key].startDate!==monday)store.put(key,{startDate:monday});
+  if(!mine||mine.startDate!==monday)store.put(key,{startDate:monday},at);
+  const undo=readUndo();
+  if(undo&&undo.key===key)writeUndo({...undo,start:monday});
   settleRecords();
 }
 /* Removed from the phone. A trained one ends today at the latest; `entry` is its archive entry. */
@@ -3077,6 +3124,196 @@ function recordRemoval(program,entry){
   const planned=runsInOrder(program)?"":addDays(start,Math.max(1,Math.floor(Number(program.meta.weeks)||1))*7-1);
   const end=planned&&planned<today?planned:today;
   store.put(key,{startDate:start,endDate:end<start?start:end,stopReason:""});
+}
+
+/* ---------- starting, stopping and finishing ----------
+   Each is one write to a programme's record, always from a tap, and arrange() works out the rest.
+   This section then makes the phone train from what the records say, and can take the last start
+   or end back. Nothing here reads or writes more of a session than its date. See "Starting and
+   ending" in docs/architecture.md. */
+/* A first Monday the athlete picked that has not come yet. */
+function pickedStart(r){return !!r&&!!r.startDate&&!r.endDate&&r.startDate>todayISO();}
+function recordsNow(){return recordStore()?recordStore().read().records:{};}
+function programmeName(program){return txt(program.meta.block)||"Training programme";}
+/* The programme in use, as activate() can put it back: this phone's own copy, at the revision it
+   was taken, so undoing never brings an update the athlete has not accepted. */
+function phoneProgramme(){
+  if(!PROGRAM||APP.source==="sample")return null;
+  const at=window.TPPrograms&&TPPrograms.getActiveIdentity?TPPrograms.getActiveIdentity():null;
+  return {program:PROGRAM,id:at?at.id:"",revision:at&&at.revision||0,pending:!!(at&&at.pending)};
+}
+/* What the last start here changed: {key, start, was, mine, records}. `was` is the programme it
+   replaced and `records` every other record it altered, as they were. Another phone has none of
+   this and goes by arrange()'s `undo`. */
+const UNDO_KEY="tp_programme_undo_v1";
+function readUndo(){
+  try{
+    const u=JSON.parse(localStorage.getItem(UNDO_KEY)||"null");
+    return u&&txt(u.key)&&u.records&&typeof u.records==="object"?u:null;
+  }catch(e){return null;}
+}
+function writeUndo(u){try{localStorage.setItem(UNDO_KEY,JSON.stringify(u));}catch(e){}}
+function rememberStart(key,was,before){
+  const after=recordsNow(),records={};
+  Object.keys(before).forEach(k=>{
+    if(k!==key&&JSON.stringify(before[k])!==JSON.stringify(after[k]))records[k]=before[k];
+  });
+  writeUndo({key,start:after[key]?after[key].startDate:"",mine:before[key]||null,records,
+    was:was&&programKeyOf(was.program)!==key?was:null});
+}
+/* What can be taken back now: a start until a session is logged in it, an end until another
+   programme starts. `mine` is this phone's own memory of the start, if it still fits. */
+function undoable(){
+  if(!recordStore()||!window.TPProgrammeRecords.arrange)return {start:"",end:"",replaced:"",mine:null};
+  const {undo}=arranged(programmeItems()),records=recordsNow(),m=readUndo(),n=records[undo.start];
+  const mine=m&&n&&m.key===undo.start&&m.start===n.startDate?m:null;
+  /* It put an untrained programme back in Next, and only the phone it was done on knows its dates. */
+  const unknown=!!n&&!mine&&Object.keys(records).some(k=>k!==undo.start&&!records[k].startDate&&records[k].at===n.at);
+  const end=undo.end&&(isActive(undo.end)||libraryRows().some(r=>r.key===undo.end))?undo.end:"";
+  return {start:unknown?"":undo.start,end,replaced:undo.replaced,mine};
+}
+/* A start picked for later keeps its programme on this phone, as a block of its own, so the day
+   can come with no signal. Until it is in use the copy follows the account, as Next shows it. */
+function holdStarts(){
+  if(APP.source==="sample")return;
+  const records=recordsNow(),list=readArchive(),rows=libraryRows(),mine=cachedProgram(),active=mine?programKeyOf(mine):"";
+  const listed=!!(window.TPPrograms&&TPPrograms.isListed&&TPPrograms.isListed());
+  const kept=list.filter(b=>!b.waiting),out=kept.slice();
+  Object.keys(records).forEach(key=>{
+    const r=records[key],old=list.find(b=>b.waiting&&programKeyOf(b.program)===key),hit=rows.find(x=>x.key===key);
+    if(!r.startDate||r.endDate||key===active||r.startDate!==mondayOf(r.startDate))return;
+    if(kept.some(b=>programKeyOf(b.program)===key||mondayOf(b.anchorMonday)===r.startDate))return;
+    if(!(old||pickedStart(r))||!(hit||(old&&!listed)))return;
+    out.push({anchorMonday:r.startDate,program:hit?hit.row.payload:old.program,waiting:true,
+      id:hit?hit.id:old.id,revision:hit?hit.row.revision:old.revision,pending:hit?!!hit.row.pending:!!old.pending});
+    defaultOrder(hit?hit.row.payload:old.program,true);
+  });
+  /* No longer picked, but a session was logged ahead in it, and that reads against this copy. */
+  list.forEach(({anchorMonday,program,waiting})=>{
+    const key=programKeyOf(program);
+    if(waiting&&key!==active&&!out.some(b=>programKeyOf(b.program)===key)&&
+      readPersonalSessions().some(r=>sessionOfProgram(r.session,program)))out.push({anchorMonday,program});
+  });
+  if(JSON.stringify(out)!==JSON.stringify(list))writeArchive(out);
+}
+/* Puts a programme on this phone from the best copy it has: the one it was using, the one it kept,
+   else the account's. Its start comes from its record. */
+function bringProgramme(key){
+  const u=readUndo(),was=u&&u.was&&programKeyOf(u.was.program)===key?u.was:null;
+  const held=readArchive().find(b=>programKeyOf(b.program)===key)||null,hit=libraryRows().find(r=>r.key===key)||null;
+  const program=was?was.program:held&&!held.waiting?held.program:hit?hit.row.payload:held?held.program:null;
+  if(!program)return false;
+  const id=was&&was.id||hit&&hit.id||held&&held.id||"";
+  if(!id||!window.TPPrograms||!TPPrograms.activate){
+    if(window.TPPrograms&&TPPrograms.release)TPPrograms.release();
+    loadProgram(program);return true;
+  }
+  const same=hit&&JSON.stringify(hit.row.payload)===JSON.stringify(program);
+  const {ok}=TPPrograms.activate(id,{payload:program,
+    revision:was&&!was.pending?was.revision:same?hit.row.revision:hit||was?0:held.revision||0,
+    pending:hit?!!hit.row.pending:!!(was&&was.pending)});
+  /* No room for it: the one before is still what the phone holds. */
+  if(!ok){PROGRAM=cachedProgram();refreshSchedule();}
+  return ok;
+}
+/* Nothing is in use on this phone: the programme goes back to waiting in the library. */
+function putProgrammeAway(){
+  if(window.TPPrograms&&TPPrograms.release)TPPrograms.release();
+  [LS.prog,LS.sched].concat(LEGACY_KEYS).forEach(k=>localStorage.removeItem(k));
+  PROGRAM=null;SCHEDULE=null;BLOCKS=null;invalidateSessionIndex();
+  STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdit:null};
+}
+/* Train from what the records say, where that follows from a tap already made: a picked day has
+   come, or a start was taken back, here or on another phone. One started on another phone is not
+   brought here; that is its own button. Waits while a date is open, which may hold a field
+   mid-word: every date already reads against its own block. True when the phone changed. */
+function alignPhone(){
+  if(!recordStore()||!window.TPProgrammeRecords.arrange||!cachedAccess()||APP.route==="date")return false;
+  const items=programmeItems(),{now}=arranged(items),key=PROGRAM?programKeyOf(PROGRAM):"",nowKey=now?now.key:"";
+  const held=blocks().filter(b=>b.waiting),due=held.find(b=>b.key===nowKey);
+  const mine=items.find(i=>i.key===key),r=recordsNow()[key],undo=readUndo();
+  let changed=false;
+  if(due){
+    changed=bringProgramme(nowKey);
+    if(changed)toast(`“${programmeName(due.program)}” has started`);
+  }else if(!PROGRAM){
+    if(held.length)changed=bringProgramme(held[0].key);
+  }else if(mine&&!mine.trained&&r&&!r.startDate){
+    const back=nowKey||(undo&&undo.was?programKeyOf(undo.was.program):"")||(held[0]?held[0].key:"");
+    changed=!!back&&back!==key&&bringProgramme(back);
+    if(!changed&&!nowKey){putProgrammeAway();changed=true;}
+  }
+  if(undo&&!undoable().mine){try{localStorage.removeItem(UNDO_KEY);}catch(e){}}
+  return changed;
+}
+/* On an event that may have crossed midnight. */
+function catchUp(){
+  if(!cachedAccess()||APP.source==="sample"||!recordStore())return;
+  const today=todayISO();
+  if(!blocks().some(b=>b.waiting&&b.sched.anchorMonday<=today))return;
+  settleRecords();alignPhone();
+}
+/* The Mondays a programme can start on, soonest first: this week, unless a session of another
+   programme is already logged in it, and the two after, with the coach's own date. */
+function startChoices(key){
+  const items=programmeItems(),mine=items.find(i=>i.key===key),r=recordsNow()[key],today=mondayOf(todayISO());
+  const last=items.filter(i=>i.key!==key).map(i=>i.lastLogged).sort().pop()||"";
+  const from=last>=today?addDays(mondayOf(last),7):today,list=[];
+  /* One that was trained from that Monday keeps it, even if this phone holds none of its sessions. */
+  const free=m=>!blocks().some(b=>b.key!==key&&!b.waiting&&b.sched.anchorMonday===m&&(items.find(i=>i.key===b.key)||{}).trained);
+  for(let m=from;list.length<3;m=addDays(m,7))if(free(m))list.push(m);
+  const planned=mine?mine.planned:"",picked=pickedStart(r)?r.startDate:"";
+  [planned,picked].forEach(m=>{if(m&&m>=from&&free(m)&&!list.includes(m))list.push(m);});
+  list.sort();
+  return {list,planned,last,best:list.includes(picked)?picked:list.includes(planned)?planned:list[0]};
+}
+function startProgramme(key,monday){
+  const store=recordStore(),before=recordsNow(),at=new Date().toISOString(),blank={startDate:"",endDate:"",stopReason:""};
+  if(!store||!startChoices(key).list.includes(monday))return false;
+  const was=phoneProgramme(),now=monday<=todayISO();
+  if(!store.put(key,{...blank,startDate:monday},at)){
+    toast("Could not save it. Free up space on this device, then try again.");return false;
+  }
+  Object.keys(before).forEach(k=>{if(k!==key&&pickedStart(before[k]))store.put(k,blank,at);});
+  BLOCKS=null;
+  if(now&&!isActive(key)&&!bringProgramme(key)){
+    Object.keys(before).concat(key).forEach(k=>store.put(k,before[k]||blank,at));
+    settleRecords();toast("Programme unavailable");return false;
+  }
+  settleRecords();
+  if(now)rememberStart(key,was,before);
+  alignPhone();
+  return true;
+}
+/* The days a programme can end on. The coach's plan ends it at the latest, and a next one that
+   already has its Monday sooner. One that runs in order has no planned end, so today is the last. */
+function endLimits(key){
+  const p=placeOf(key),i=programmeItems().find(x=>x.key===key);
+  const min=[p.startDate,i?i.lastLogged:""].sort().pop(),next=nextPicked();
+  const max=[p.plannedEnd||todayISO(),next?addDays(next.startDate,-1):""].filter(Boolean).sort()[0];
+  return {min,max:max<min?min:max};
+}
+function nextPicked(){const records=recordsNow();return programmePlaces().next.find(p=>pickedStart(records[p.key]))||null;}
+function endProgramme(key,endDate,stopReason){
+  const store=recordStore();
+  if(!store)return false;
+  if(!store.put(key,{endDate,stopReason})){
+    toast("Could not save it. Free up space on this device, then try again.");return false;
+  }
+  settleRecords();adoptDate(STATE.date);
+  return true;
+}
+function undoStart(key){
+  const store=recordStore(),u=undoable(),at=new Date().toISOString();
+  if(u.start!==key)return false;
+  const back=u.mine?{...u.mine.records}:{},was=u.mine&&u.mine.mine;
+  if(u.replaced&&!back[u.replaced])back[u.replaced]={...recordsNow()[u.replaced],endDate:"",stopReason:""};
+  const put=(k,{startDate,endDate,stopReason})=>store.put(k,{startDate,endDate,stopReason},at);
+  Object.keys(back).forEach(k=>put(k,back[k]));
+  /* Its own date comes back only if that is still ahead: a day that has come would start it again. */
+  put(key,was&&(pickedStart(was)||!was.startDate)?was:{startDate:"",endDate:"",stopReason:""});
+  settleRecords();alignPhone();adoptDate(todayISO());
+  return true;
 }
 
 /* ---------- what a date is ----------
@@ -3150,7 +3387,7 @@ function nextScheduled(from){
   for(let d=start<first?first:start;d&&d<=last;d=addDays(d,1)){
     const b=blockForDate(d);
     if(b&&b.sched.inOrder){
-      const next=b.until>todayISO()?nextInOrder(b):null,opens=b.sched.anchorMonday;
+      const next=b.until>todayISO()&&!blockEnded(b)?nextInOrder(b):null,opens=b.sched.anchorMonday;
       if(next)return {date:opens>todayISO()?opens:"",week:next.week,day:next.day};
       d=addDays(b.until,-1);continue;
     }
@@ -3169,11 +3406,18 @@ function blockFinished(iso){
   const b=orderBlockOn(today);
   if(b)return !nextInOrder(b)&&startedInBlock(b).size>0;
   const last=contextBlock(today);
-  return !!last&&last.until<=today;
+  return !!last&&(last.until<=today||blockEnded(last));
 }
 /* What follows a finished block, from the library as last read: this never asks the network. */
+function endedWords(iso){
+  const b=contextBlock(iso),p=b&&placeOf(b.key);
+  return p&&p.status==="stopped"?"Programme stopped":"Block finished";
+}
 function afterBlock(){
-  if(programmePlaces().next.length)return {waiting:true,text:"Your next programme is ready on the Programme tab."};
+  const places=programmePlaces();
+  if(places.now&&!blockByKey(places.now.key))
+    return {waiting:true,text:`“${programmeName(places.now.program)}” is running on another device. Open it on the Programme tab to use it here.`};
+  if(places.next.length)return {waiting:true,text:"Your next programme is ready on the Programme tab."};
   if(programmeUpdateWaiting())return {waiting:true,text:"An update to this programme is ready on the Programme tab."};
   return {waiting:false,text:"Your coach will send the next one."};
 }
@@ -3387,7 +3631,10 @@ function loggedWords(s){
 function forgetSession(key){
   localStorage.removeItem(key);delete UNSAVED[key];paintUnsaved();invalidateSessionIndex();
   const date=key.startsWith(LS.sessPrefix)?key.slice(LS.sessPrefix.length).split("::")[0]:"";
-  if(OUTLINE&&date)OUTLINE=OUTLINE.filter(x=>x.date!==date);
+  if(OUTLINE&&date){
+    OUTLINE=OUTLINE.filter(x=>x.date!==date);
+    try{localStorage.setItem(OUTLINE_KEY,JSON.stringify(OUTLINE));}catch(e){}
+  }
 }
 function syncedSessions(){return APP.source==="personal"&&window.TPSessions&&TPSessions.remove?TPSessions:null;}
 function removeSession(){
@@ -3433,16 +3680,16 @@ function loadProgram(obj){
   PROGRAM=obj;localStorage.setItem(LS.prog,JSON.stringify(obj));
   const demo=$("#demoBanner");if(demo)demo.hidden=true;
   /* The anchor is resolved and persisted here, so it is a fact about this import rather
-     than about whenever it is next opened. A block coming back out of the archive brings
-     its own; a new one gets the suggested start, and the sheet to change it. */
-  let fresh=null,began="";
+     than about whenever it is next opened. A start already recorded wins, then the one a block
+     coming back out of the archive brings; anything else gets the suggested start. */
+  BLOCKS=null;
+  let fresh=false,began="";
   if(!storedAnchor(obj)){
     const back=unarchiveBlock(key),record=(recordStore()?recordStore().read().records:{})[key];
-    /* Started on another phone already, so its week 1 is known. */
-    began=record&&!record.endDate&&record.startDate===mondayOf(record.startDate)&&
+    began=record&&record.startDate&&record.startDate===mondayOf(record.startDate)&&
       !anchorTaken(key,record.startDate)?record.startDate:"";
     if(began||back)saveAnchor(obj,began||back);
-    else{fresh=suggestedStart(obj);saveAnchor(obj,fresh.monday);}
+    else{fresh=true;saveAnchor(obj,suggestedStart(obj));}
   }
   /* A revision that changes how many weeks there are is a new block, but not a new
      programme: it takes over the choice. */
@@ -3456,9 +3703,20 @@ function loadProgram(obj){
      claim picker. */
   adoptDate(todayISO());
   renderAll();resetViewScroll();
-  if(fresh)offerBlockStart(fresh);
 }
 function acceptProgramImport(obj,fromProfile=APP.surface==="profile"){
+  /* A file of the programme in use is a revision of it. Any other waits in Next until it is
+     started. */
+  if(window.TPPrograms&&TPPrograms.addProgram&&obj&&obj.meta&&Array.isArray(obj.exercises)&&
+    !(cachedProgram()&&programKeyOf(cachedProgram())===programKeyOf(obj))){
+    return TPPrograms.addProgram(obj).then(result=>{
+      if(!result.ok){toast(result.error&&result.error.message||"Could not add the programme");return result;}
+      if(APP.source==="sample"){forgetProgram();APP.source="personal";}
+      followProgramme(programKeyOf(obj));
+      toast(result.pending?"Added · still to save to your account":"Programme added");
+      return result;
+    });
+  }
   if(window.TPPrograms&&TPPrograms.importProgram){
     const pending=TPPrograms.importProgram(obj);
     return Promise.resolve(pending).then(result=>{
@@ -3627,7 +3885,7 @@ async function boot(){
 /* Drop the loaded programme and everything derived from it, without touching the
    sessions on disk — those are the training record, not a cache. */
 function forgetProgram(){
-  PROGRAM=null;SCHEDULE=null;BLOCKS=null;OUTLINE=null;APP.source=null;invalidateSessionIndex();
+  PROGRAM=null;SCHEDULE=null;BLOCKS=null;OUTLINE=null;OUTLINE_READ=0;APP.source=null;invalidateSessionIndex();
   TPProgrammeUI.show("now");
 }
 /* Where a launch lands; a refresh goes back to its own screen. The hub answers "what am I
@@ -3636,9 +3894,10 @@ function forgetProgram(){
 function bootSurface(){
   if(cachedAccess()&&!PROGRAM){
     const cached=cachedProgram();
-    if(cached){
+    OUTLINE=OUTLINE||readOutline();
+    if(cached||readArchive().some(b=>b.waiting)){
       PROGRAM=cached;APP.source="personal";
-      refreshSchedule();invalidateSessionIndex();settleRecords();adoptDate(todayISO());
+      refreshSchedule();invalidateSessionIndex();settleRecords();alignPhone();adoptDate(todayISO());
     }
   }
   /* A tapped notification says where to go, over the screen that was left. */
@@ -5078,7 +5337,7 @@ function dateHead(s){
   box.append(top);
   box.append(el("div",{className:"dh-what"},txt(STATE.day)
     ?[el("strong",{},"Week "+STATE.week)," · ",dayParts(STATE.day,STATE.date).short," · ",dayTheme(STATE.day,STATE.date)]
-    :ended?"Block finished":(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
+    :ended?endedWords(STATE.date):(dateSchedule()||{}).inOrder?"No session on this date":"Rest day — nothing scheduled"));
   const action=el("div",{className:"dh-action"});
   const quiet=el("div",{className:"dh-quiet"});
   const claim=el("button",{className:"quietaction"},"Doing a different day?");
@@ -5211,7 +5470,7 @@ function lastMissed(from){
     const d=addDays(from,-i);
     if(!d||d<list[0].sched.anchorMonday)break;
     const b=blockForDate(d);
-    if(b&&b.sched.inOrder)return null;
+    if(b&&(b.sched.inOrder||blockEnded(b)))return null;
     const hit=scheduleForDate(d);
     if(!hit)continue;
     if(sessionsOn(d).length)return null;
@@ -5226,16 +5485,17 @@ function homeToday(today){
     el("div",{className:"ht-date"},fmtDateLong(today)),
     el("span",{className:"ht-rel"},"Today")]));
   if(d.kind==="noprogram"){
-    box.append(el("div",{className:"ht-what"},"No programme loaded"));
-    box.append(el("p",{className:"ht-note"},"Import the programme your coach sent."));
-    const imp=el("button",{className:"primary"},"Import a programme");
+    const next=programmePlaces().next.length>0;
+    box.append(el("div",{className:"ht-what"},next?"Nothing running":"No programme loaded"));
+    box.append(el("p",{className:"ht-note"},next?"Start your next programme when you're ready.":"Import the programme your coach sent."));
+    const imp=el("button",{className:"primary"},next?"Open Programme":"Import a programme");
     imp.onclick=openProgrammePage;
     box.append(el("div",{className:"ht-action"},imp));
     return box;
   }
   if(d.kind==="rest"&&blockFinished(today)){
     const after=afterBlock();
-    box.append(el("div",{className:"ht-what"},el("strong",{},"Block finished")));
+    box.append(el("div",{className:"ht-what"},el("strong",{},endedWords(today))));
     box.append(el("p",{className:"ht-note"},after.text));
     const open=el("button",{className:after.waiting?"primary":"ghost"},"Open Programme");
     open.onclick=openProgrammePage;
@@ -5340,6 +5600,7 @@ let DRAWN_ON="";
    did. The date view keeps its own date — see refreshDatePage(). */
 function refreshToday(){
   if(DRAWN_ON===todayISO())return false;
+  catchUp();
   if(APP.route==="home")renderHome();
   else if(APP.route==="calendar")renderCalendar();
   else if(APP.route==="programme")renderProgrammePage();
@@ -5532,11 +5793,16 @@ function programmeCard(p,update){
     });
     return {week,label:"Week "+week,current:week===current,days};
   });
-  const ran=daysBetween(p.startDate,p.endDate);
-  return {...rest,title:txt(program.meta.block)||"Training programme",weeks:b.sched.weeks,inOrder,done,
+  const ran=daysBetween(p.startDate,p.endDate),picked=p.status==="waiting"&&pickedStart(recordsNow()[p.key]);
+  /* A next one that already has its Monday ends this one the day before. */
+  const next=p.status==="running"&&!p.endDate?nextPicked():null,cut=next?addDays(next.startDate,-1):"";
+  if(cut&&!(p.plannedEnd&&p.plannedEnd<cut))rest.endDate=cut;
+  rest.stopReason=reasonShown(p.stopReason);
+  return {...rest,title:programmeName(program),weeks:b.sched.weeks,inOrder,done,
     planned:sessionsMissing(p,b,list)?0:planned,
     stoppedWeek:p.status!=="stopped"?0:inOrder?last:ran==null?0:Math.min(b.sched.weeks,Math.floor(ran/7)+1),
-    update:update&&p.programId===update.id?{reason:update.changeNote}:null,grid};
+    update:update&&p.programId===update.id?{reason:update.changeNote}:null,picked,
+    over:p.status==="running"&&inOrder&&!b.away&&list.length>0&&!nextInOrder(b),grid};
 }
 function programmeView(){
   const places=programmePlaces(),update=waitingUpdate(),card=p=>programmeCard(p,update);
@@ -5565,21 +5831,155 @@ function useProgramme(id){
   if(APP.route==="entry")showSurface("profile");
   else followProgramme(programKeyOf(PROGRAM));
 }
-/* The way to start one until the programme itself can be started: it is put on this phone, and a
-   new one then asks which Monday is week 1. */
-function useButton(v){
-  const here=v.status==="running"?!!blockByKey(v.key):isActive(v.key);
-  if(here||!v.programId||(v.status!=="running"&&v.status!=="waiting"))return null;
-  const b=el("button",{className:programmePlaces().now?"ghost":"primary",
-    attrs:{"aria-label":"Use on this device: "+v.title}},"Use on this device");
-  b.onclick=()=>useProgramme(v.programId);
+/* The one action that matters for a programme. One running from another phone can be put on this
+   one, with the start it has. */
+function programmeAction(v,over){
+  const now=programmePlaces().now,act=(className,label,onclick)=>{
+    const b=el("button",{className,attrs:{"aria-label":label+": "+v.title}},label);b.onclick=onclick;return b;};
+  if(!recordStore())return null;
+  if(v.status==="running")return [
+    over&&!nextPicked()?act("primary","Finish programme",()=>openFinish(v)):null,
+    !blockByKey(v.key)&&v.programId?act(over?"ghost":"primary","Use on this device",()=>useProgramme(v.programId)):null];
+  if(v.status==="waiting"||v.status==="never-started"){
+    const busy=v.picked||now&&!TPProgrammeUI.isOver(programmeCard(now),todayISO());
+    return act(busy?"ghost":"primary",v.picked?"Change start date":"Start",()=>openStart(v.key));
+  }
+  return null;
+}
+/* The quiet ones, which end a programme or take the last step back. */
+function programmeEnds(v,over){
+  if(!recordStore())return null;
+  const act=(label,onclick)=>{const b=el("button",{className:"quietaction",attrs:{"aria-label":label+": "+v.title}},label);b.onclick=onclick;return b;};
+  const record=recordsNow()[v.key]||{};
+  if(v.status==="running")return [
+    undoable().start===v.key?act("Undo start",()=>{
+      const done=undoStart(v.key);if(done)followProgramme(v.key);else repaintProgrammes();
+      toast(done?"Undone":"A session is logged in it, so it stays");}):null,
+    record.endDate?act("Keep going, don’t stop",()=>{if(endProgramme(v.key,"","")){repaintProgrammes();toast("Carrying on");}})
+      :over?null:act("Stop here",()=>openStop(v))];
+  if(v.picked)return act("Cancel this start",()=>{
+    recordStore().put(v.key,{startDate:"",endDate:"",stopReason:""});
+    settleRecords();alignPhone();adoptDate(todayISO());followProgramme(v.key);toast("Start cancelled");});
+  return undoEndButton(v);
+}
+function undoEndButton(v){
+  if((v.status!=="ended"&&v.status!=="stopped")||undoable().end!==v.key)return null;
+  const b=el("button",{className:"quietaction",attrs:{"aria-label":"Undo, put it back in Now: "+v.title}},"Undo, put it back in Now");
+  b.onclick=()=>{
+    if(undoable().end!==v.key){repaintProgrammes();toast("Another programme has started since");return;}
+    if(!endProgramme(v.key,"",""))return;
+    TPProgrammeUI.show("now");repaintProgrammes();scrollTop();toast("Undone");
+  };
   return b;
+}
+/* A sheet's own paragraph. `strong` is the part that must not be missed. */
+function sheetNote(strong,words){return el("p",{className:"page-copy"},[strong?el("strong",{},strong):null,words]);}
+function sheetRow(go){
+  const cancel=el("button",{className:"ghost"},"Cancel");cancel.onclick=sheetClose;
+  return el("div",{className:"sheet-actions"},[cancel,go]);
+}
+/* Which Monday is week 1, and what that does to the programme in Now, said before it does it. */
+function openStart(key){
+  const p=placeOf(key);if(!p)return;
+  const name=programmeName(p.program),wrap=el("div"),list=el("div",{className:"daylist"}),says=el("div");
+  const go=el("button",{className:"primary"},"Start now");
+  let pick="",open=true;
+  const paint=()=>{
+    const c=startChoices(key),today=todayISO(),now=programmePlaces().now,cut=()=>addDays(pick,-1);
+    if(!c.list.includes(pick))pick=c.best;
+    let on=null;
+    list.innerHTML="";says.innerHTML="";
+    c.list.forEach(m=>{
+      const note=m===c.planned?"your coach's date":m===mondayOf(today)?"this week":"";
+      const b=el("button",{className:"dayitem",attrs:{"aria-pressed":String(m===pick)}},
+        el("span",{className:"dwrap"},[el("span",{className:"dday"},fmtDateLong(m)),note?el("span",{className:"dtheme"},note):null]));
+      b.onclick=()=>{pick=m;paint().focus();};
+      list.append(b);if(m===pick)on=b;
+    });
+    if(now&&now.key!==key){
+      const old=programmeName(now.program),end=now.endDate||now.plannedEnd,item=programmeItems().find(i=>i.key===now.key);
+      if(TPProgrammeUI.isOver(programmeCard(now),today))says.append(sheetNote("",`“${old}” moves to Past ${pick>today?"on that day":"now"}.`));
+      else if(pick<=today&&item&&!item.trained)says.append(sheetNote(`This replaces “${old}”`,", which has nothing logged in it."));
+      else if(end&&cut()>=end)says.append(sheetNote("",`“${old}” will be finished by then, and moves to Past.`));
+      else says.append(sheetNote(`This ends “${old}” early`,`, on ${fmtDateLong(cut())}. What you logged in it is kept.`));
+    }
+    const next=nextPicked();
+    if(next&&next.key!==key)says.append(sheetNote("",`“${programmeName(next.program)}” will no longer start on ${fmtDateLong(next.startDate)}.`));
+    go.textContent=pick>today?"Start on "+fmtDateLong(pick):"Start now";
+    return on;
+  };
+  go.onclick=()=>{
+    /* Another phone may have logged a session, or midnight passed, since this was drawn. */
+    if(!startChoices(key).list.includes(pick)){paint();toast("That week can't be used any more. Choose again.");return;}
+    const now=pick<=todayISO();
+    sheetClose();
+    if(!startProgramme(key,pick)){repaintProgrammes();return;}
+    if(APP.route==="entry"&&PROGRAM)showSurface("profile");
+    else{followProgramme(key);if(now)scrollTop();}
+    toast(now?`“${name}” has started`:"Starts "+fmtDateLong(pick));
+  };
+  paint();
+  wrap.append(list,says,sheetRow(go));
+  sheetOpen(`Start “${name}”`,"Which Monday is week 1?",wrap,()=>{open=false;});
+  refreshOutline(true).then(read=>{if(read&&open)paint();});
+}
+/* The reasons offered. The one that is health data follows the health-data consent, as the health
+   fields do: without consent it is neither offered nor shown. */
+const STOP_REASONS=["New programme needed","Ill or hurt","Travelling","Other"],HEALTH_REASON="Ill or hurt";
+function reasonShown(reason){
+  return healthAllowed()||(reason!==HEALTH_REASON&&STOP_REASONS.includes(reason))?reason:"";
+}
+function openStop(v){
+  const wrap=el("div"),chips=el("div",{className:"rpe-grid wide",attrs:{role:"group","aria-label":"Reason"}});
+  const date=el("input",{type:"date",attrs:{"aria-label":"End date"}}),go=el("button",{className:"primary"},"Stop here");
+  let reason="",open=true;
+  const limit=()=>{
+    const {min,max}=endLimits(v.key),today=todayISO();
+    date.setAttribute("min",min);date.setAttribute("max",max);
+    if(!date.value||date.value<min)date.value=today<min?min:today>max?max:today;
+    return {min,max};
+  };
+  const paint=()=>picks.forEach(({r,b})=>b.setAttribute("aria-pressed",String(r===reason)));
+  const picks=STOP_REASONS.filter(r=>r!==HEALTH_REASON||healthAllowed()).map(r=>{
+    const b=el("button",{},r);
+    b.onclick=()=>{reason=reason===r?"":r;paint();};
+    chips.append(b);return {r,b};
+  });
+  go.onclick=()=>{
+    const typed=date.value,{min,max}=limit();
+    if(!parseISO(typed)||typed<min||typed>max){
+      toast(min===max?"The end date has to be "+fmtDateLong(min):`Pick a date from ${fmtDateLong(min)} to ${fmtDateLong(max)}`);return;
+    }
+    sheetClose();
+    if(!endProgramme(v.key,typed,reason))return;
+    const later=typed>todayISO();
+    TPProgrammeUI.show(later?"now":"past");repaintProgrammes();scrollTop();
+    toast(later?"Ends "+fmtDateLong(typed):"Moved to Past");
+  };
+  limit();paint();
+  wrap.append(el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"End date"),date]),
+    el("div",{className:"panel-edit"},[el("div",{className:"lbl"},"Reason for your coach (optional)"),chips]),
+    sheetNote("","The reason is saved to your account. Only you and your coach can see it."),sheetRow(go));
+  sheetOpen(`Stop “${v.title}” here?`,
+    "This ends the programme early. Everything you logged is kept. You can undo this until you start another programme.",wrap,()=>{open=false;});
+  refreshOutline(true).then(read=>{if(read&&open)limit();});
+}
+function openFinish(v){
+  const count=v.planned>0?`You did ${v.done} of ${v.planned} sessions. `:"";
+  sheetOpen(`Finish “${v.title}”?`,count+"It moves to Past. You can undo this until you start another programme.",
+    sheetActions("Finish programme",()=>{
+      const p=placeOf(v.key),today=todayISO();if(!p)return;
+      /* All done before the last day: it ends today, or with a session dated after it. */
+      const {min}=endLimits(v.key),end=[p.plannedEnd,min>today?min:today].filter(Boolean).sort()[0];
+      if(!endProgramme(v.key,end<p.startDate?p.startDate:end,""))return;
+      TPProgrammeUI.show("past");repaintProgrammes();scrollTop();toast("Moved to Past");
+    }));
 }
 /* In the account, and gone from the list once removed there: a trained one stays on this phone,
    because its sessions read against it. */
 function canRemoveProgramme(key){
   const b=blockByKey(key);
-  return APP.source!=="sample"&&(!b||b.active)&&libraryRows().some(r=>r.key===key);
+  return APP.source!=="sample"&&(!b||b.active||b.waiting)&&libraryRows().some(r=>r.key===key);
 }
 async function removeProgramme(key){
   const p=placeOf(key);
@@ -5591,6 +5991,9 @@ async function removeProgramme(key){
     const result=await TPPrograms.remove(id);
     if(!result.ok){toast(result.error&&result.error.message||"Remove failed");return;}
   }
+  const store=recordStore(),b=blockByKey(key);
+  if(store&&b&&b.waiting)store.forget(key);
+  settleRecords();alignPhone();repaintProgrammes();
   toast("Programme removed");
 }
 function setRunInOrder(key,on){
@@ -5608,6 +6011,10 @@ function openStartDate(){
     `Follows “${txt(before.program.meta.block)||"the last programme"}”, which ends ${fmtDate(addDays(before.until,-1))}.`));
   const inp=el("input",{type:"date",value:SCHEDULE.anchorMonday,attrs:{"aria-label":"Start date"}});
   wrap.append(el("div",{className:"panel-edit"},inp),sheetActions("Change start date",()=>{
+    /* Into a week another programme was trained in, it would take those sessions' days. */
+    const to=mondayOf(inp.value),key=programKeyOf(PROGRAM);
+    const clash=to<SCHEDULE.anchorMonday&&programmeItems().find(i=>i.key!==key&&i.lastLogged>=to&&i.lastLogged<SCHEDULE.anchorMonday);
+    if(to&&clash){toast(`“${programmeName(clash.program)}” has sessions logged that week`);return;}
     const set=setAnchorMonday(inp.value);
     /* Normalised to a Monday, so week arithmetic can never drift by a few days. */
     toast(set?"Week 1 starts "+fmtDate(set):inp.value?"Another programme already starts that week":"Pick a valid date");
@@ -5622,7 +6029,7 @@ function programmeOpen(){return TPProgrammeUI.place().key?1:0;}
 TPProgrammeUI.init({
   onDay:(key,week,day)=>openPlanSub("session",{block:key,week,day}),
   onUseUpdate:()=>{const item=waitingUpdate();if(item)useProgramme(item.id);},
-  onStartDate:openStartDate,canStartDate:isActive,
+  onStartDate:openStartDate,canStartDate:key=>isActive(key)&&(placeOf(key)||{}).status==="running",
   onRunInOrder:setRunInOrder,canRunInOrder:key=>{const p=placeOf(key);return !!p&&APP.source!=="sample"&&namesNoWeekday(p.program);},
   onRemove:key=>removeProgramme(key),canRemove:canRemoveProgramme,
   onLeave:()=>{if(!programmeOpen())APP.plan.list=currentScrollY();},
@@ -5631,63 +6038,9 @@ TPProgrammeUI.init({
     if(window.scrollTo)window.scrollTo(0,back?APP.plan.list:0);
     syncBack();
   },
-  mainAction:useButton,
+  mainAction:programmeAction,endActions:programmeEnds,rowAction:undoEndButton,
   nowNote:()=>window.TPProfileUI&&TPProfileUI.libraryNote?TPProfileUI.libraryNote():null
 });
-/* The one question a new block asks: which Monday is week 1. The suggestion is already
-   saved before this opens, so closing it keeps that — the import is never undone by a
-   dismissed sheet. */
-function offerBlockStart(fresh){
-  if(!PROGRAM)return;
-  const prevName=fresh.prev?txt(fresh.prev.program.meta.block)||"the last block":"";
-  const thisMonday=mondayOf(todayISO()),nextMonday=addDays(thisMonday,7);
-  const early=m=>{
-    const n=fresh.prevEnd&&fresh.prevEnd>m?daysBetween(m,fresh.prevEnd)/7:0;
-    return n?` · ends “${prevName}” ${n} week${n>1?"s":""} early`:"";
-  };
-  const opts=[];
-  const add=(monday,note)=>{if(monday&&!opts.some(o=>o.monday===monday))opts.push({monday,note});};
-  add(fresh.monday,fresh.why==="declared"?"the programme's own start date"+early(fresh.monday)
-    :fresh.why==="after"?`after “${prevName}” ends`:"this week");
-  add(thisMonday,"this week"+early(thisMonday));
-  add(nextMonday,"next week"+early(nextMonday));
-  let pick=fresh.monday;
-  const wrap=el("div");
-  const list=el("div",{className:"daylist"});
-  const other=el("input",{type:"date",value:"",attrs:{"aria-label":"Another start date"}});
-  const confirm=el("button",{className:"primary"},"Start block");
-  const paint=()=>{
-    list.innerHTML="";
-    opts.forEach(o=>{
-      const b=el("button",{className:"dayitem",attrs:{"aria-pressed":String(o.monday===pick)}},[
-        el("span",{className:"dwrap"},[el("span",{className:"dday"},fmtDate(o.monday)),
-          el("span",{className:"dtheme"},o.note)])]);
-      b.onclick=()=>{pick=o.monday;other.value="";paint();};
-      list.append(b);
-    });
-  };
-  other.onchange=()=>{
-    const m=mondayOf(other.value);
-    if(!m)return;
-    add(m,"the Monday of the week you picked"+early(m));
-    pick=m;paint();
-  };
-  confirm.onclick=()=>{
-    sheetClose();
-    const set=setAnchorMonday(pick);
-    toast(set?"Week 1 starts "+fmtDate(set):"Another block already starts that week");
-    adoptDate(STATE.date);
-    if(APP.route==="date")renderAll();else showRoute(APP.route);
-    if(APP.route==="programme")followProgramme(programKeyOf(PROGRAM));
-  };
-  paint();
-  const row=el("div",{className:"sheet-actions"});
-  row.append(confirm);
-  wrap.append(list,el("div",{className:"panel-edit"},other),row);
-  sheetOpen(`Week 1 of “${txt(PROGRAM.meta.block)||"this block"}” starts on…`,
-    "You can change this later, at the bottom of the programme's page.",
-    wrap);
-}
 /* The planned session, if it can still be shown: a programme can be removed or replaced under it. */
 function programmeSub(sub){
   return sub==="session"&&cachedAccess()&&APP.plan.at&&placeOf(APP.plan.at.block)?sub:null;

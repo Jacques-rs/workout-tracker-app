@@ -42,6 +42,11 @@ order, removing) sits at the bottom of the programme it is about instead of on a
 session is opened to read before it can be started, because a tap made out of curiosity must not
 claim a date.
 
+**A programme ends because the athlete says so.** After its last week it stays in Now with Finish
+programme: people run a week late, and an app that files it away by itself hides the sessions still to
+do. Stopping early asks, because it is rarer and changes what the coach sees. Both, and a start, can be
+taken back for as long as nothing has been built on them, which is why none needs a stern warning.
+
 The calendar is one continuous scroll of weeks rather than a month/block switch, because a training
 block does not care about month boundaries. It reads as a timeline.
 
@@ -74,9 +79,10 @@ the first session alone, because those sets were that day's work, and the date l
 
 **Blocks follow one another and never overlap.** Every date belongs to at most one block, so the
 schedule never offers two prescriptions for one day; a new block that starts early cuts the old one
-short at its anchor, and the old block's *logged* dates are untouched because claims win. A new
-block **asks** which Monday is week 1, with the Monday after the previous block preselected — a
-silent default is how a block lands on top of the last week of the one before it. A trained block
+short at its anchor, and the old block's *logged* dates are untouched because claims win. Starting
+one **asks** which Monday is week 1, with the coach's date preselected, and says what it ends and when
+before it does — a silent default is how a block lands on top of the last week of the one before it. A
+week already trained in is never offered, so two programmes cannot both claim it. A trained block
 that is replaced stays on the phone, because exercise ids are positional and a past session read
 against the next block's programme would put its sets under the wrong names; an untrained one is
 simply replaced, so a mis-import does not push the next start back.

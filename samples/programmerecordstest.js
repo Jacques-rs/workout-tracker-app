@@ -94,6 +94,30 @@ const find = (places, key) => [places.now, ...places.next, ...places.past].find(
     "a recorded end and its reason stand, even for the programme on the phone");
 }
 
+/* ---------- what can be taken back ---------- */
+{
+  const T1 = "2026-09-07T09:00:00.000Z", T2 = "2026-10-12T09:00:00.000Z", MON = "2026-10-12";
+  const pair = (a, b, more) => arrange([archived("a", "2026-09-28"), active("b", MON, { trained: false, trainedHere: false, ...more })], { a, b }, TODAY, true);
+  const a = { startDate: "2026-09-28", at: T1 }, b = { startDate: MON, at: T2 };
+  const p = pair(a, b);
+  assert.deepEqual([p.undo, p.past[0].endDate], [{ start: "b", replaced: "a", end: "" }, "2026-10-11"], "a start with nothing logged, and what it ended");
+  assert.equal(stored(p).a.at, recordOf(b).at, "the end carries the start's stamp, so another phone can pair them");
+  assert.deepEqual(pair(stored(p).a, b).undo, p.undo, "which still holds once it is stored");
+  assert.equal(pair(a, b, { trained: true }).undo.start, "", "a logged session ends it");
+  assert.equal(pair(a, { ...b, at: SORTED.onPhone }).undo.start, "", "what the sort worked out was no tap");
+  const byHand = { startDate: "2026-09-28", endDate: "2026-10-09", at: T1 };
+  assert.equal(pair(byHand, b).undo.replaced, "", "one already stopped by hand is not reopened with it");
+  const trimmed = pair({ ...byHand, endDate: "2026-10-13" }, b);
+  assert.deepEqual([trimmed.past[0].endDate, trimmed.undo.replaced], ["2026-10-11", ""], "nor one the start only cut shorter");
+  const end = e => arrange([active("a", "2026-09-28")], { a: { ...a, endDate: e, at: T2 } }, TODAY, true);
+  assert.deepEqual([end("2026-10-12").undo.end, end("2026-10-12").now], ["a", null], "a stop, until another starts");
+  assert.deepEqual([end("2026-10-20").now.status, end("2026-10-20").now.endDate, end("2026-10-20").undo.end], ["running", "2026-10-20", ""],
+    "an end still to come leaves it in Now until that day is over");
+  assert.equal(end(TODAY).now, null, "and one of today is over");
+  const early = done => arrange([active("a", "2026-09-21", { complete: done })], { a: { startDate: "2026-09-21", endDate: "2026-10-13", at: T2 } }, TODAY, true).past[0].status;
+  assert.deepEqual([early(false), early(true)], ["stopped", "ended"], "finished a few days early with every session done is not stopped early");
+}
+
 /* Any mix of programmes: one place each, one Now, no shared dates, and nothing left to settle. */
 {
   let seed = 7;
@@ -281,6 +305,15 @@ const rec = (key, startDate, endDate, at) => ({ key, record: { startDate, endDat
     await other.store.sync(); await fast.store.sync();
     assert.deepEqual([fast, other].map(p => p.store.read().records.a.endDate), ["2026-10-13", "2026-10-13"],
       "a phone whose clock runs ahead does not undo what another does next");
+  }
+  {
+    /* A start and the end it caused, from a clock that runs ahead. */
+    const table = account({ now: "2026-10-14T10:00:00.000Z" }), one = phone(table, LIBRARY), ahead = "2026-10-14T15:00:00.000Z";
+    one.store.keep([rec("a", "2026-09-07", "", SORTED.trainedHere)], true); await one.store.sync();
+    one.store.put("b", { startDate: "2026-10-12" }, ahead); one.store.keep([rec("a", "2026-09-07", "2026-10-11", ahead)]);
+    await one.store.sync(); await settled();
+    assert.equal(Date.parse(table.rows.get("id-a").changed_at), Date.parse(table.rows.get("id-b").changed_at),
+      "still share one stamp after the server holds it back");
   }
   {
     /* The same file imported twice is one programme with two rows, and one never in the account. */

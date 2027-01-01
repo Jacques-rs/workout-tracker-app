@@ -92,8 +92,8 @@ order in the file** — keep additions in the matching section, and if you add o
 11. **what the programme says to capture** — `parseHints(ex)` (the `Capture` chips), `painAsked(ex)`/`programPainSite()`. Read-only readers of the prescription, all pure.
 12. **where the athlete is in the block** — `suggestedWeek()` and the position helpers. Position is always derived, never stored.
 13. **the derived schedule** — `WEEKDAYS`/`parseWeekday()`, `dayEntries()`, `programKeyOf()`, `anchorFor()`/`saveAnchor()`/`setAnchorMonday()`, `scheduleFor(program)`, `refreshSchedule()` and the live `SCHEDULE`, then the two directions: `dateFor(week, dayLabel)` and `scheduleForDate(date)`. Also `runsInOrder()`, `defaultOrder()` and `keepFixedDays()` — see [Running in order](#running-in-order).
-14. **the block timeline** — `blocks()` (the derived, date-ordered list), `blockForDate()`/`contextBlock()`, `blockOfSession()`, `sessionsInBlock()`/`startedInBlock()`/`nextInOrder()`/`orderBlockOn()`, `dateProgram()`/`dateSchedule()`, `retireActiveBlock()`/`unarchiveBlock()`, `suggestedStart()`, `weekOneOf()`, `recoverBlocks()`.
-15. **Now, Next and Past** — `programmePlaces()`, `programmeItems()`, `settleRecords()`, `syncRecords()`, `adoptStarts()`, and `recordSwitch()`/`recordMove()`/`recordRemoval()`, which the programme actions call. See [Programme records](#programme-records).
+14. **the block timeline** — `blocks()` (the derived, date-ordered list), `blockForDate()`/`contextBlock()`, `blockOfSession()`, `sessionsInBlock()`/`startedInBlock()`/`nextInOrder()`/`orderBlockOn()`, `dateProgram()`/`dateSchedule()`, `retireActiveBlock()`/`unarchiveBlock()`, `suggestedStart()`, `weekOneOf()`, `recoverBlocks()`, `blockEnded()`.
+15. **Now, Next and Past** — `programmePlaces()`, `programmeItems()`, `settleRecords()`, `syncRecords()`, `adoptStarts()`, and `recordSwitch()`/`recordMove()`/`recordRemoval()`, which the programme actions call. See [Programme records](#programme-records). Then **starting, stopping and finishing** — `startChoices()`, `startProgramme()`, `endLimits()`, `endProgramme()`, `undoable()`, `undoStart()`, and what makes the phone follow: `holdStarts()`, `alignPhone()`, `bringProgramme()`, `catchUp()`. See [Starting and ending](#starting-and-ending).
 16. **what a date is** — `dateStateOf(iso)` (the five states), `nextScheduled()`, `blockFinished(iso)` and `afterBlock()` (see [The end of a block](#the-end-of-a-block)), `sessionStored()`, `openState()`, `adoptDate()`, `openDate()`, `planWeekMove()`, `confirmWeekMove()`, `applyClaim(week, day)` (with a block, for a session picked from another one), `startSession()`.
 17. **sealing** — `sealSession()`, `unsealSession()`, `markExported()`. Local, works with the radio off, and an edit never un-seals. Then **removing a session** — `confirmRemoveSession()`, `removeSession()`, `droppedElsewhere(key)`; see "Removing a session". Also `prescribedSets(ex)`/`targetSets(ex, e)`, and `setPlan()`/`shrinkPlan()`, which write the day's set count.
 18. **session persistence** — `sessionKey()` (empty when no day is claimed, so a stray autosave cannot file a `::null` record), `earlyKey()`, `typedEarly()`, `sessionBegun()`, `getSession()`, `saveSession()`, and the failed-write path `sessionRaw()`, `storeSession()`, `undoPoint()` (see "Autosave"). Device storage always completes before `TPSessions.stage()` snapshots personal work for asynchronous sync.
@@ -109,7 +109,7 @@ order in the file** — keep additions in the matching section, and if you add o
 28. **the date view** — `dateHead()`, `sessionList()`, `repaintDateHead()`, `refreshDatePage()`, `dateFoot()`, `sessionProgressLine()`, `sealLine()`, `openClaimPicker()` (week and day together, the current selection preselected), `confirmFinish()`, `confirmReopen()`.
 29. **the hub** — `renderHome()`/`homeToday()`/`homeUnfinished()`/`weekStrip()`, `refreshToday()`, `refreshOnResume()`, `recordProgress()` (progress for a session we are *not* standing in, so it cannot call `dayExercises()`), `lastMissed()`.
 30. **the calendar** — `renderCalendar()`, `calendarRange()`, `calendarWeek()`, `calendarMark()`, `sessionsMark()` (the mark for a set of stored sessions, which the plan uses too), `calendarPain()`, `calendarLegend()`.
-31. **the programme screen** — `offerBlockStart()` (the new-block start sheet), then what `js/programme-ui.js` is given: `programmeView()`/`programmeCard()` (the view model), `planOf()` (a programme as a block to read, on this phone or not), `sessionsMissing()`, `drawProgrammes()`, and its callbacks `useProgramme()`/`useButton()`, `openStartDate()`, `setRunInOrder()`, `removeProgramme()`/`canRemoveProgramme()`; `programmeOpen()`, `followProgramme()`, `programmeSub()`/`programmeTitle()`, `renderProgrammePage()`; then one planned session: `planWeek()`, `planSessions()`, `planDays()`, `planState()` (a day's mark and words), `renderPlanSession()`, `planCard()`, `openLogged()`, `doToday()`.
+31. **the programme screen** — what `js/programme-ui.js` is given: `programmeView()`/`programmeCard()` (the view model), `planOf()` (a programme as a block to read, on this phone or not), `sessionsMissing()`, `drawProgrammes()`, and its callbacks `programmeAction()`/`programmeEnds()`/`undoEndButton()` with their sheets `openStart()`, `openStop()` and `openFinish()`, `useProgramme()`, `openStartDate()`, `setRunInOrder()`, `removeProgramme()`/`canRemoveProgramme()`; `programmeOpen()`, `followProgramme()`, `programmeSub()`/`programmeTitle()`, `renderProgrammePage()`; then one planned session: `planWeek()`, `planSessions()`, `planDays()`, `planState()` (a day's mark and words), `renderPlanSession()`, `planCard()`, `openLogged()`, `doToday()`.
 32. **the account screen** — `menuRow()`, `buildLabel()` (also beside the entry screen's Privacy link), `accountValues()` (each row's value), `renderAccountPage()` (the menu, or `renderAccountSub()` when `APP.sub` is set). The profile module's refresh rebuilds the menu and Your data on every tick, but never a settings sub-screen: none shows what those ticks change, and the pain label is an input a rebuild would take the keyboard from.
 33. **the clients screen** — `syncCoachWatch()`, `openClientsPage()`/`openClient()`/`openClientSession()`/`openClientDay()`/`coachBack()`, `clientName()`, `coachAgo()`, `coachExercise()` (a payload entry as an exercise, so it goes through `exerciseHead()`), `coachEntryState()`/`coachProgress()`, `coachTracks()` (an absent `tracking` is a v1 log: all collected), `coachSetLine()`, `coachEntryCard()`, `coachCheckin()`, `coachFinishWords()` (finished, not finished, or not known), `coachSessionView()`, `coachProgram()`/`coachWeeks()`/`coachBlockGrid()`, and `renderClientsPage()` with its four bodies. Reads only what TPCoach hands it, never `STATE` or `PROGRAM`, which are the coach's own training.
 34. **exercise head (shared by Overview and Log)** — `exerciseHead(ex)`, `hintChips()`. The rail colour, name and prescription line. **Change an exercise's identity here only**, so the two views cannot show two different prescriptions for one row.
@@ -201,9 +201,11 @@ lives in `localStorage`:
 | `tp_early_v1::<date>::<day>::<programKey>` | What is typed on a date **before its session starts**, in the session's own shape. Not a session: no reader of `tp_sess_v1` sees it, and it is never synced or exported. Until then `typedEarly()` makes the date open on the week and day it was typed under. Starting the session moves it into the session key. Sample mode uses `tp_demo_early_v1::`. |
 | `tp_act_v1::<date>` | `[{ id, type, mins, effort, note, at }]` — other activity on that date (golf, a hike). All strings. A list per date, independent of sessions: a date can hold several, with or without a session. Emptying the list removes the key. Sample mode uses `tp_demo_act_v1::`. Device-only: not synced, not in the account copy, not in any export. |
 | `tp_session_sync_v1` | Per-local-session cloud identity, last seen revision, dirty generation and—only while dirty—the complete `tp-session-3` retry snapshot. Clean mappings drop the duplicate payload. A removal waiting to be sent is filed as `removed::<row id>`. Never used for sample sessions. |
-| `tp_blocks_v1` | `[{ anchorMonday, program }]` — earlier blocks that were trained, each with its own anchor and the full programme payload, so their sessions keep reading against it. Personal only. Kept when the active programme is removed, like the sessions it explains. |
+| `tp_blocks_v1` | `[{ anchorMonday, program }]` — earlier blocks that were trained, each with its own anchor and the full programme payload, so their sessions keep reading against it. Personal only. Kept when the active programme is removed, like the sessions it explains. An entry with `waiting: true` is a programme whose start is picked and still to come, with the `id`, `revision` and `pending` to put it in use with. |
 | `tp_programme_records_v1` | `{ sorted, records: { <programKey>: { startDate, endDate, stopReason, at } } }` — one record per programme; see [Programme records](#programme-records). `sorted` means the one-time sort is done for this account. |
-| `tp_library_v1` | The library rows as last read, payloads included, without the active one: newest first, up to `LIBRARY_MAX` characters. A cache, so a waiting programme can be shown with no signal. |
+| `tp_library_v1` | The library rows as last read, payloads included, without the active one: newest first, up to `LIBRARY_MAX` characters. A cache, so a waiting programme can be shown with no signal — except a row with `pending`, which was added here and is not in the account yet, and is never dropped. |
+| `tp_outline_v1` | `[{ programId, date, week }]` — every session in the account, as `TPSessions.outline()` last read it. Dates only, so the week check, the end date and undo know of another phone's sessions with no signal. |
+| `tp_programme_undo_v1` | What the last start here replaced: `{ key, start, was, mine, records }`, its shape being in the comment on `UNDO_KEY`. Removed once that start cannot be undone. |
 | `tp_demo_schedule_v1` | Sample-only block anchor, so opening the sample can never move a personal block's dates. |
 | `tp_demo_sess_v1::<date>::<day>` | Sample-only session data. Same local shape and export contract, separate namespace. |
 | `tp_settings_v1` | The **device** half of the settings: appearance (`palette`: `a`\|`b`, `accent`: a key of `ACCENTS`, `mode`: `auto`\|`light`\|`dark`), `restCue` (the opt-in beep-and-buzz for rest and interval phases, default off) and `sv`, the settings-migration marker (see below). Defaults `a` / `amber` / `auto`. Cosmetic and deliberately **not** part of the session export. |
@@ -224,13 +226,14 @@ not branch on cloud state. If the active cloud row has a newer revision than the
 Programme screen says so and waits for a tap on **Use the update**; a reconnect must not
 replace the prescription underneath an open workout. The pending revision's `meta.changeNote` is
 shown beside that action, and a waiting programme's `meta.startDate` is its planned date — the
-start-date sheet on activation still decides. Rows a coach publishes through
+athlete picks the start. Taking an update is not a start: it ends nothing and moves no date. Rows a coach publishes through
 `coach_sync.py` are ordinary rows of the athlete's own library.
 
-Import is local-first. The parsed contract payload is written to `tp_program_v1` immediately, a
-browser-generated UUID and `pending: true` are written to `tp_active_program_v1`, and the insert is
-then attempted asynchronously. An offline import therefore remains trainable; the same UUID is
-retried on the next authenticated refresh, making an uncertain retry idempotent. A cached programme
+Import is local-first, and is not a start. `addProgram()` writes the payload to the kept library under a
+browser-generated UUID with `pending: true`, and then attempts the insert, so one imported offline can be
+started at once; the same UUID is retried on the next authenticated refresh, making an uncertain retry
+idempotent. A file of the programme already in use replaces it instead (`importProgram()`), with the
+marker in `tp_active_program_v1`. A cached programme
 from before the library phase is never uploaded silently — a quiet line at the bottom of Now
 (`libraryNote()`) offers **Back up to library**. The same line says when the phone is offline, a check
 failed or a programme is still to be saved, and is absent otherwise. `getState()` lists the library only
@@ -250,7 +253,7 @@ Each programme has a record of when it started, when it ended and, optionally, w
 programme on the phone or in the account is in exactly one place, at most one is in Now, and no two
 share a date. `arrange()` in `js/programme-records.js` is the only place that decides:
 
-- **Now** is the latest programme to have started, until it has an end date. It stays there after its
+- **Now** is the latest programme to have started, until its end date is over. It stays there after its
   last week. A programme whose start was picked for later waits in Next and moves by itself that day.
 - **Past** is every other one that started. One with no recorded end ended on its planned end, or the
   day before the next one started if that came first. `stopped` means before its planned end; in
@@ -278,6 +281,30 @@ without the table reads as `unavailable`: everything works on the phone and is s
 one programme. `settleRecords()` stores what follows from the dates, on events and never from a
 render, and no record action reads or writes a session beyond its date.
 
+### Starting and ending
+
+Every action is one write to a record, from a tap, and `arrange()` works out the rest; then
+`alignPhone()` makes the phone train from what the records say. Taps on another phone arrive the same way.
+
+- **A start** is a Monday from `startChoices()`. A week holding a session of any other programme, on this
+  phone or in `tp_outline_v1`, is not one, and it is checked again on the tap. Only one future start is
+  picked at a time.
+- **A future start needs no network on the day.** `holdStarts()` keeps its programme on the phone as a
+  `waiting` block, which owns its dates from then on; `catchUp()` puts it in use at launch, on a new day
+  and on leaving a date. Never while a date is open: it may hold a field mid-word. With nothing else in
+  use it is put in use at once, so Today can name its first day.
+- **One started on another phone is not brought here**, except where the start was picked ahead. Now shows
+  it, with **Use on this device**.
+- **An end** lies between the last logged session and the planned end (`endLimits()`), or today for a
+  programme in order. From the end day on `blockEnded()` offers nothing in it. An end still to come leaves it in Now.
+- **Undoing a start** is allowed until a session is logged in it. This phone restores the records and the
+  programme from `tp_programme_undo_v1`: its own copy at the revision it had, so an untaken update stays
+  untaken. Another phone goes by stamps: the end that start caused carries the same one. If the start
+  replaced a programme nobody had trained, only the first phone can undo it.
+- **Undoing an end** is allowed until another programme starts.
+- **The reason** is one of `STOP_REASONS`. "Ill or hurt" is health data: without consent in force it is
+  neither offered nor shown.
+
 ## The derived schedule, and claims
 
 `tp-program-2` carries no dates. A programme is `(week, day)`, and the weekday exists only as prose
@@ -300,17 +327,16 @@ lenient" stance:
 
 The anchor is resolved and **persisted when the programme is loaded**, so it is a fact about that
 import rather than re-deriving to whatever Monday it happens to be now. A revision (same
-`programKey`) keeps its stored anchor; a block re-activated from the archive brings its own; any
-other programme is a **new block**, anchored at `suggestedStart()` — `meta.startDate` if it has
-one, else the Monday after the latest archived block ends, else this week — and `offerBlockStart()`
-opens a sheet to confirm or change it. The suggestion is saved before the sheet opens, so
-dismissing it keeps the suggestion. **Start date** on the programme's page moves the anchor later, and
+`programKey`) keeps its stored anchor; any other takes the start in its record, which is there before it
+is loaded, or the one it was archived with. Only a programme loaded with neither falls back to
+`suggestedStart()` — `meta.startDate` if it has one, else the Monday after the latest archived block
+ends, else this week. **Start date** on the programme's page moves the anchor later, and
 moving it moves every *suggestion*; stored sessions keep their own dates.
 
 **Blocks.** Loading a different programme first calls `retireActiveBlock()`, which archives the
 outgoing one into `tp_blocks_v1` *if any session belongs to it*. `blocks()` is the derived,
 date-ordered list of archived blocks plus the active one; each owns its weeks up to the next
-block's anchor (`until`), so blocks never overlap, and no two may share an anchor. Without an
+block's anchor or its recorded end (`until`), so blocks never overlap, and no two may share an anchor. Without an
 explicit `sched`, `scheduleForDate()` asks the block that owns the date. A stored session reads
 against `blockOfSession()` — its `programKey`, else its `block`/`athlete` names, else the date —
 and the date view adopts that into `STATE.block`, from which `dateProgram()`/`dateSchedule()`
@@ -346,7 +372,7 @@ phone that has just got it.
 `blockFinished(iso)` is true from today on once `nextScheduled()` has nothing left: with weekdays,
 after the block's last week, so its last Sunday is still a rest day; in order, once
 `nextInOrder()` has none to offer. A block still to start is a next session, so the days before it are rest days.
-Home and the date view then say **Block finished** and what `afterBlock()` finds, in this order: a
+Home and the date view then say **Block finished**, or **Programme stopped**, and what `afterBlock()` finds, in this order: a programme running on another phone, a
 programme in Next, an untaken update, or that the coach will send one. It asks `programmePlaces()`, as the
 Programme tab does, so one never names a programme the other does not show. Nothing is activated from here:
 the button opens the Programme tab.
@@ -388,7 +414,8 @@ from: `planOf()` then shapes one like a block, and its sessions come from the ac
   account's outline names one it has not read (`sessionsMissing()`), no count is shown.
 - **What a page offers is what this phone can do.** Start date belongs to the active programme. Remove
   is not offered for a programme archived here, because its sessions read against that copy.
-  **Use on this device** puts a waiting programme, or the one running elsewhere, on this phone.
+  **Use on this device** puts the one running elsewhere on this phone. Start is offered on what waits or was
+  never started, and a trained past programme is only for reading.
 - **After a start moves or a programme is put to use**, `followProgramme()` keeps its page open, in the tab
   it is now in.
 
@@ -400,7 +427,7 @@ stored session on its own date. `doToday()` starts one on today's date, with two
   claiming it would carry the logged sets across, so nothing is claimed and today's session is offered.
 - One already logged on another date is started again only after a second yes, and the first stays.
 
-A past programme, or one not on this phone, is only for reading. A block still to start can be started early: `applyClaim()` takes its
+A past programme, or one not on this phone, is only for reading. The block in use, if it is still to start, can be started early: `applyClaim()` takes its
 key, because the date itself belongs to the running block.
 
 ## Account-scoped settings

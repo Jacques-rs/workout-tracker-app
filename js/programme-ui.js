@@ -16,6 +16,8 @@
        V    = { key, title, weeks, inOrder, startDate, endDate, plannedEnd, stopReason,
                 status: "running" | "waiting" | "ended" | "stopped" | "never-started",
                 done, planned, stoppedWeek, update: null | { reason },
+                picked: a waiting one's startDate was chosen by the athlete, not only planned,
+                over: nothing is left to train, where the dates and the count cannot say so,
                 grid: [{ week, label, current, days: [{ day, title, date, state }] }] }
 
      `date` is the day a session is planned for, which is what lets the grid name its columns.
@@ -29,8 +31,10 @@
        onAdd()
        onLeave()                   about to redraw on a tap, while the scroll is still the old one
        onPlace({ tab, key })       redrawn: for the back button and the new scroll
-       mainAction(v)  endActions(v)   nodes for the programme's page: the one action that
-                                   matters under its name, and the quiet ones above Remove
+       mainAction(v, over)  endActions(v, over)   nodes for the programme's page: the one action
+                                   that matters under its name, and the quiet ones above Remove.
+                                   `over` is what "All weeks done" goes by
+       rowAction(v)                a node under a programme's row in the Past list
        nowNote()                   a node for the bottom of Now */
 
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -83,7 +87,7 @@
   function isOver(v, today) {
     if (v.status !== "running") return false;
     const end = dayNumber(v.plannedEnd), now = dayNumber(today);
-    return (end != null && now != null && end < now) || (v.planned > 0 && v.done >= v.planned);
+    return !!v.over || (end != null && now != null && end < now) || (v.planned > 0 && v.done >= v.planned);
   }
   // The line under a programme's name: where it is in time, and whether it is being trained.
   function statusWords(v, today) {
@@ -98,7 +102,9 @@
         rest = [longDate(end) && `ends ${longDate(end)}`];
       }
     } else if (v.status === "waiting") {
-      lead = v.startDate ? `Planned for ${longDate(v.startDate)}` : "No start date yet";
+      tone = v.picked ? "now" : "";
+      lead = v.picked ? `Starts ${longDate(v.startDate)}`
+        : v.startDate ? `Planned for ${longDate(v.startDate)}` : "No start date yet";
       rest = [weeks];
     } else if (v.status === "never-started") {
       lead = "Never started"; rest = [weeks];
@@ -267,9 +273,9 @@
           attrs: { role: "switch", "aria-checked": String(!!v.inOrder), "aria-label": `Run in order: ${v.title}` } })
       ]);
     }
-    function slot(name, v) {
-      const content = options[name] ? options[name](v) : null;
-      return content ? node("div", { className: name === "mainAction" ? "pt-action" : "pt-quiet" }, content) : null;
+    function slot(name, v, today) {
+      const content = options[name] ? options[name](v, isOver(v, today)) : null;
+      return content && !(Array.isArray(content) && !content.some(Boolean)) ? node("div", { className: name === "mainAction" ? "pt-action" : "pt-quiet" }, content) : null;
     }
 
     function page(v, today) {
@@ -279,11 +285,11 @@
         statusLine(v, today),
         count ? node("div", { className: "pt-count" }, count) : null,
         updateBox(v),
-        slot("mainAction", v),
+        slot("mainAction", v, today),
         grid(v, today),
         live ? node("div", { className: "mrows pt-settings" }, [startRow(v), orderRow(v)]) : null,
         !live && reason ? node("p", { className: "page-copy" }, "Reason: " + reason) : null,
-        slot("endActions", v),
+        slot("endActions", v, today),
         options.onRemove && can("canRemove", v.key) ? node("div", { className: "pt-quiet" },
           button(live ? "Remove programme" : "Remove from list", "quietaction", () => options.onRemove(v.key), v.title)) : null
       ]);
@@ -310,7 +316,7 @@
           if (gap) out.push(node("p", { className: "pt-gap" }, gap));
           newer = v;
         }
-        out.push(listRow(tab, v, today));
+        out.push(listRow(tab, v, today), tab === "past" ? slot("rowAction", v, today) : null);
       });
       return node("div", { className: "mrows" }, out);
     }
@@ -362,6 +368,7 @@
     return {
       init(next) { options = { ...options, ...(next || {}) }; },
       render,
+      isOver,
       // Where the athlete is, and where the next render puts them.
       place: () => ({ ...place }),
       show(tab, key) {

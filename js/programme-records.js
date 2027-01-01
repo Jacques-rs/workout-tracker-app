@@ -50,6 +50,9 @@
   }
 
   function later(a, b) { return a > b ? a : b; }
+  function justBefore(stamp) { return new Date(Date.parse(stamp) - 1).toISOString(); }
+  /* Newer than every stamp the one-time sort uses, so somebody tapped. */
+  function tapped(stamp) { return stamp > "1971"; }
 
   /* A record with an end and no start is a programme put aside without ever being started. */
   function recordOf(value) {
@@ -97,13 +100,17 @@
        trained     a session was logged in it; `lastLogged` says when, `trainedHere` on this phone
        sure        every session in the account is known, so "not trained" can be believed
        unfinished  runs in order, and its last week was not reached
+       complete    every planned session was done, so an end in its last week is not an early one
        planned     the Monday the coach planned, or ""
        createdAt   when it reached the account, or ""
      `stored` is the records by key. With `sorted`, the one-time sort is behind this account, so
      an untrained programme with no record is a new one.
 
      Returns { now, next, past, keep }: each entry is { key, startDate, endDate, plannedEnd,
-     stopReason, status }, and `keep` is what is not stored yet, as { key, record, onPhone }. */
+     stopReason, status }, and `keep` is what is not stored yet, as { key, record, onPhone }.
+     `undo` is what can still be taken back, each a key or "": `start` is a programme started by a
+     tap with nothing logged in it, `replaced` the one that start ended, and `end` the one that was
+     stopped or finished with none started since. */
   function arrange(items, stored, today, sorted) {
     const keep = [], now = [], next = [], past = [];
     const lastDay = (item, start) => start && !item.inOrder
@@ -137,7 +144,8 @@
     started.forEach((e, index) => {
       const planned = lastDay(e.item, e.start), after = started[index + 1];
       const cut = after ? addDays(after.start, -1) : "";
-      let open = !e.end && (e === current || e.start > today);
+      /* An end still to come leaves it where it is until that day is over. */
+      let open = (!e.end || e.end > today) && (e === current || e.start > today);
       /* The sort only. The latest started is still in use if it is the phone's own programme,
          or if its weeks are not over; a programme removed from the phone is not. */
       if (e.fresh && e === current && !e.item.active && !(active && active.start <= today))
@@ -145,10 +153,14 @@
       if (!open && !e.end) {
         e.end = [planned, cut].filter(Boolean).sort()[0] || "";
         if (!e.end || e.end > today) e.end = later(e.item.lastLogged || "", e.start);
+        if (e.end > today) e.end = today;
         if (cut && e.end > cut) e.end = cut;
         if (!e.fresh && after) e.at = later(e.at, after.at);
       }
-      if (e.end && cut && e.end > cut) { e.end = cut; e.at = later(e.at, after.at); }
+      /* One ended by hand keeps an older stamp than the start that trimmed it, so undoing that
+         start does not take it for one the start ended. */
+      if (!open && e.end && cut && e.end > cut) { e.end = cut; e.at = later(e.at, justBefore(after.at)); }
+      e.byNext = !open && !!after && !e.reason && e.at >= after.at && e.end === [planned, cut].filter(Boolean).sort()[0];
       e.open = open;
       /* Two started on one Monday: the later choice has the dates and this one has none. */
       e.noDates = !!e.end && e.end < e.start;
@@ -171,11 +183,12 @@
       const order = e.start || item.planned || text(item.createdAt).slice(0, 10);
       if (e.start && e.open) {
         out.status = e === current ? "running" : "waiting";
+        out.endDate = e.end;
         (e === current ? now : next).push({ out, order: e.start, item });
         return;
       }
       if (e.start && !(e.noDates && !item.trained)) {
-        const early = item.inOrder ? item.unfinished : !e.noDates && e.end < out.plannedEnd;
+        const early = item.inOrder ? item.unfinished : !e.noDates && e.end < out.plannedEnd && !item.complete;
         if (e.noDates) out.startDate = out.plannedEnd = "";
         else out.endDate = e.end;
         out.status = early || e.reason || e.noDates ? "stopped" : "ended";
@@ -202,8 +215,17 @@
     next.sort((a, b) => a.order === b.order ? byCreated(a, b)
       : !a.order ? 1 : !b.order ? -1 : a.order < b.order ? -1 : 1);
     past.sort((a, b) => a.order === b.order ? -byCreated(a, b) : a.order < b.order ? 1 : -1);
+    const undo = { start: "", replaced: "", end: "" };
+    if (current && current.record && tapped(current.at)) {
+      if (!current.open) undo.end = current.item.key;
+      else if (!current.item.trained) {
+        const before = started[started.indexOf(current) - 1];
+        undo.start = current.item.key;
+        undo.replaced = before && before.byNext ? before.item.key : "";
+      }
+    }
     return { now: now.length ? now[0].out : null, next: next.map(x => x.out),
-      past: past.map(x => x.out), keep };
+      past: past.map(x => x.out), keep, undo };
   }
 
   /* ---------- the store ---------- */
@@ -281,7 +303,7 @@
     /* Inserts go as one statement, so no phone ever reads half a sort. An update leaves a row
        alone that another phone has changed since it was read; the next sync merges that. */
     async function push(rows, programmes, records) {
-      const done = new Set(), inserts = [], updates = [];
+      const done = new Set(), inserts = [], updates = [], held = new Map();
       programmes.forEach(({ id, key }) => {
         const record = records[key];
         if (!record || done.has(key)) return;
@@ -298,7 +320,9 @@
         let changed = false;
         (data || []).forEach(row => {
           const key = keyOf.get(text(row.program_id)), stored = fromRow(row);
-          if (!stored || !sameRecord(local.records[key], records[key]) || sameRecord(stored, records[key])) return;
+          if (!stored || !records[key]) return;
+          held.set(records[key].at, stored.at);
+          if (!sameRecord(local.records[key], records[key]) || sameRecord(stored, records[key])) return;
           local.records[key] = stored;
           changed = true;
         });
@@ -312,8 +336,11 @@
         else settle(result.data);
       }
       for (const { id, record } of updates) {
-        const result = await table().update(toRow(record)).eq("program_id", id)
-          .lte("changed_at", record.at).select(COLUMNS);
+        /* A start and the end it caused share a stamp, which is how another phone knows to undo
+           both. So they still share one after the server has held it back. */
+        const at = held.get(record.at) || record.at;
+        const result = await table().update(toRow({ ...record, at })).eq("program_id", id)
+          .lte("changed_at", at).select(COLUMNS);
         if (result.error) throw result.error;
         settle(result.data);
       }

@@ -160,6 +160,10 @@ console.log("\nafter the last week");
   ok(s.text().includes("All weeks done · 12 Oct to 13 Dec"), "it stays in Now and says so");
   same(s.all("pt-weekno").filter(n => n.attributes["data-now"] === "true").length, 0, "with no current week");
   ok(!screen(full, {}, "2026-12-13").text().includes("All weeks done"), "but not on its last day");
+  const order = { ...now, inOrder: true, plannedEnd: "" };
+  ok(!screen({ now: order, next: [], past: [] }).text().includes("All weeks done") &&
+    screen({ now: { ...order, over: true }, next: [], past: [] }).text().includes("All weeks done"), "in order, when the app says nothing is left");
+  ok(screen({ now: { ...now, endDate: "2026-11-15" }, next: [], past: [] }).text().includes("ends Sun 15 Nov"), "an end picked sooner is the one it gives");
   ok(screen({ now: { ...now, done: 36 }, next: [], past: [] }).text().includes("All weeks done"), "or as soon as every session is done");
 }
 
@@ -170,6 +174,9 @@ console.log("\nNext");
   same([one.all("pt-day").length, one.all("pt-count").length], [36, 0], "with its grid, and no count yet");
   one.all("pt-day")[0].onclick();
   same(one.calls.pop(), ["onDay", "strong", 1, "Day 1"], "and a day opens");
+
+  const picked = screen({ now, next: [{ ...strong, picked: true }], past: [] }).tap("Next").text();
+  ok(picked.includes("Starts Mon 4 Jan · 9 weeks") && !picked.includes("Planned for"), "one whose date was picked says it starts then");
 
   const s = screen({ now, next: [strong, later], past: [] }).tap("Next");
   same(s.all("mrow").map(spoken), ["Strong Start Planned for Mon 4 Jan · 9 weeks", "Later Block No start date yet · 1 week"],
@@ -262,6 +269,13 @@ console.log("\na place for Start, Stop here and Finish programme");
   ok(names.includes("Main now") && names.indexOf("End now") === names.length - 2, "the quiet ones sit above Remove");
   s.tap("Next");
   ok(s.find("Main strong") && !s.find("End"), "each programme gets its own, or none");
+  const asked = [], rows = screen(full, { rowAction: v => { asked.push(v.key); return v.key === "engine" ? made("Undo")(v) : null; } });
+  ok(!asked.length, "nothing under a row outside Past");
+  rows.tap("Past");
+  const listed = rows.all("mrows")[0].children.map(n => n.className);
+  same(listed.slice(0, 2), ["mrow", "pt-quiet"], "in Past, one sits under its own row");
+  ok(rows.controls().map(spoken).includes("Undo engine"), "where it can be tapped without opening the programme");
+  ok(!screen(full, { mainAction: () => [null, null] }).all("pt-action").length, "a list of nothing draws nothing");
   const plain = screen(full).controls().map(spoken);
   ok(!plain.some(n => /^(Start|Stop here|Finish)\b(?! date)/.test(n)), "and nothing is drawn until they are passed in");
 }

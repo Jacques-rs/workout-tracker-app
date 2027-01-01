@@ -200,6 +200,40 @@ function fakeAuth(client) {
     week: 1, day: "Day 1", entries: { another: {} } }), false,
   "an exercise-id mismatch blocks unsafe history backfill");
 
+  console.log("\nadding one without using it, and putting one away");
+  {
+    const made = ["n1", "n2", "n3"], box = memoryStorage(), cloud = fakeClient([remoteRow("r1", programme("In use"))]), who = fakeAuth(cloud);
+    let held = programme("In use"), refuse = false;
+    box.setItem(ACTIVE_KEY, JSON.stringify({ id: "r1", revision: 1, pending: false }));
+    const open = () => { const s = createProgramStore({ auth: who, storage: box, randomUUID: () => made.shift() });
+      s.init({ getCachedProgram: () => held, onClearActive() { held = null; },
+        onActivate(p) { if (refuse) throw new Error("QuotaExceededError"); held = p; } }); return s; };
+    cloud.setOffline(true); who.setStatus("offline-owner");
+    let s = open();
+    assert.deepEqual(await s.addProgram(programme("Next")), { ok: true, pending: true, id: "n1" });
+    assert.equal(held.meta.block, "In use", "the programme in use is left alone");
+    s = open();
+    assert.deepEqual([s.library().map(r => r.id), s.getState().pending], [["n1"], true], "one added offline survives a restart, and is known to be unsaved");
+    assert.equal(s.activate("n1").ok, true, "and can be started before it is saved");
+    assert.deepEqual([s.getActiveIdentity().pending, s.library().map(r => r.id)], [true, ["r1"]], "the one it replaces goes to the library, with no signal");
+    assert.equal(s.activate("r1", { payload: held = programme("In use"), revision: 1, pending: false }).ok, true);
+    assert.deepEqual(s.library().map(r => r.id), ["n1"], "and back again, still unsaved and not lost");
+    cloud.setOffline(false); who.setStatus("authenticated"); await s.refresh();
+    assert.deepEqual([cloud.rows.map(r => r.id), s.getState().pending], [["r1", "n1"], false], "the account gets it once, under the same id");
+    await s.refresh(); assert.equal(cloud.rows.length, 2);
+    assert.equal((await s.addProgram(programme("Third"))).pending, false, "online it is saved at once");
+    refuse = true;
+    assert.equal(s.activate("n1").ok, false, "one that does not fit is refused");
+    assert.equal(s.getActiveIdentity().id, "r1", "and the one in use stays marked"); refuse = false;
+    const mine = programme("In use", 1); s.activate("r1", { payload: mine, revision: 0, pending: false });
+    assert.equal(s.getState().items.find(i => i.id === "r1").current, false, "an older copy put back still has its update waiting");
+    s.release();
+    assert.deepEqual([s.getActiveIdentity(), s.library().length, cloud.rows.some(r => r.deleted_at)], [null, 3, false], "putting one away deletes nothing");
+    cloud.setOffline(true); who.setStatus("offline-owner"); s = open();
+    await s.addProgram(programme("Mistake"));
+    assert.equal((await s.remove("n3")).ok, true, "one never saved can be removed with no signal");
+  }
+
   console.log("\nall passed\n");
 })().catch(error => {
   console.error(error);
