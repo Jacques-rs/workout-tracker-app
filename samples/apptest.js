@@ -201,6 +201,8 @@ Object.defineProperties(globalThis, {
   ,anchorEditing: {get:()=>anchorEditing, set:v=>{anchorEditing=v}}
   ,SESSION_INDEX: {get:()=>SESSION_INDEX}
   ,LOAD_OPEN:     {set:v=>{LOAD_OPEN=v}}
+  ,VIEW:          {get:()=>VIEW,          set:v=>{VIEW=v}}
+  ,BACK:          {get:()=>BACK}
 });`;
 vm.runInContext(blocks[blocks.length - 1] + EPILOGUE, sandbox, { filename: "index.html<script>" });
 
@@ -219,7 +221,7 @@ function loadFixture(name){
   store.clear();
   ACTIVE_ELEMENT = null;
   sandbox.window.scrollY = 0; sandbox.window.pageYOffset = 0;
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const prog = JSON.parse(fs.readFileSync(path.join(ROOT, "samples", name), "utf8"));
   app.loadProgram(prog);
   /* Date-first: a programme lands on TODAY, and today may well be a rest day for it —
@@ -233,7 +235,7 @@ function loadFixture(name){
   return prog;
 }
 function loadSynthetic(exercises){
-  store.clear();ACTIVE_ELEMENT=null;app.SETTINGS={...app.SET_DEFAULTS};
+  store.clear();ACTIVE_ELEMENT=null;app.SETTINGS={...app.SET_DEFAULTS};app.VIEW="focus";
   sandbox.window.scrollY=0;sandbox.window.pageYOffset=0;
   const day="Day 1 (Mon) - Circuit test";
   const rows=exercises.map((e,i)=>({id:`w1d1e${i+1}`,week:1,day,name:e.name||`Circuit ${i+1}`,
@@ -1576,7 +1578,7 @@ console.log("\nthe next set is filled in, and one tap logs exactly what the butt
   main().onclick();
   is(app.STATE.focus, 1, "Next moves on");
   main().onclick(); main().onclick();
-  is(main().text, "Back to Overview", "with nothing after it, the button goes back to the list");
+  is(main().text, "Finish session", "with nothing after it, the button finishes the session");
   app.goFocus(0); chipsOf(logCardNode())[2].onclick();
   const del = actionBtn(logCardNode(), /Delete set/); del.onclick(); del.onclick();
   is([entry().done, entry().sets.length, questionIn(logCardNode())], [false, 2, ""], "taking a set out does unfinish it, and asks nothing about a set that is gone");
@@ -1628,9 +1630,9 @@ console.log("\nOverview always says where an exercise stands");
   /* Read Overview without going through setView(), with the draft set up in storage —
      the same state a reload with a set still typed and unconfirmed comes back to. */
   const ovOf = i => {
-    app.SETTINGS.view = "list";
+    app.VIEW = "list";
     const c = exCards()[i];
-    app.SETTINGS.view = "focus";
+    app.VIEW = "focus";
     return { line: (c.find(n => n.classList.contains("ov-status")) || {}).text,
              badge: (c.find(n => n.classList.contains("ov-badge")) || {}).text };
   };
@@ -2304,7 +2306,6 @@ console.log("\nview modes — Overview (read-only) vs Log (one exercise)");
   const exs = app.dayExercises();
   assert(exs.length >= 3, `the day has ${exs.length} exercises to page through`);
 
-  is(app.SETTINGS.view, "focus", "Log is the default view now — an existing install migrates to it (see below)");
 
   app.setView("list");
   const overviewCards = exCards();
@@ -2365,11 +2366,8 @@ console.log("\nview modes — Overview (read-only) vs Log (one exercise)");
   assert(app.STATE.focus < app.dayExercises().length, "and never past the end of the new day");
   is(app.STATE.setEdit, null, "…and any in-progress set edit is cleared");
 
-  /* The view is a per-device preference, and cosmetic — it must not reach a log file. */
-  is(JSON.parse(store.get("tp_settings_v1")).view, "focus", "the choice is remembered");
-  assert(!("view" in app.buildSessionExport().tracking), "but never exported in tracking");
   app.setView("list");
-  is(exCards().length, app.dayExercises().length, "and switching back shows everything again");
+  is(exCards().length, app.dayExercises().length, "and going back shows everything again");
 }
 
 console.log("\ntapping an Overview card opens it in Log");
@@ -2382,11 +2380,145 @@ console.log("\ntapping an Overview card opens it in Log");
   const targetCard = exCards()[idx];
   sandbox.window.scrollY = 640; sandbox.window.pageYOffset = 640;
   targetCard.onclick();
-  is(app.SETTINGS.view, "focus", "tapping a card switches to Log view");
+  is(app.viewMode(), "focus", "tapping a card opens the exercise");
   is(app.STATE.focus, idx, "…on the exercise that was tapped");
   is(sandbox.window.scrollY, 0, "Log opens at the top");
   app.setView("list");
   is(sandbox.window.scrollY, 640, "returning to Overview restores its previous position");
+}
+
+console.log("\none path through a session");
+{
+  const today = app.todayISO(), wd = app.weekdayOf(today), before = app.addDays(today, -1);
+  const D = `Day 1 (${app.weekdayShort(wd)}) - Squat day`, Y = `Day 2 (${app.weekdayShort(app.weekdayOf(before))}) - Press day`;
+  const row = (day, n, name, more) => ({ id: `w1d${day === D ? 1 : 2}e${n}`, week: 1, day, name, sets: "1", reps: "5", load: "60 kg",
+    rpe: "", tempo: "", rest: "", logHint: "", focus: "", progression: "", ...more });
+  const setup = more => {
+    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.APP.source = "personal";
+    app.loadProgram({ meta: { schema: "tp-program-2", block: "Path", athlete: "S", athleteId: "s", weeks: 8, days: [D, Y] },
+      exercises: [row(D, 1, "Squat"), row(D, 2, "Row"), row(D, 3, "Plank", more), row(Y, 1, "Press"), row(Y, 2, "Curl")] });
+    app.sheetClose(); app.SCHEDULE.anchorMonday = app.mondayOf(today); app.showRoute("home");
+  };
+  const home = () => stubFor("#homeBody"), main = () => stubFor("#main");
+  const hb = re => buttonOf(home(), re), mb = re => buttonOf(main(), re);
+  const logOne = () => buttonOf(logCardNode(), /^Log set/).onclick();
+
+  setup();
+  hb(/^Start session$/).onclick();
+  is([app.APP.route, app.viewMode(), app.openState()], ["date", "list", "resume"], "Start on Home starts the session and opens its list");
+  is(main().findAll(n => n.classList.contains("ov")).length, 3, "with every exercise on it");
+  assert(!!main().find(n => n.id === "checkinHost"), "and the check-in");
+  mb(/^Start logging$/).onclick();
+  is([app.viewMode(), app.STATE.focus], ["focus", 0], "which leads to the first exercise, with the check-in left alone");
+
+  logOne(); buttonOf(logCardNode(), /^Next: Row$/).onclick(); app.goFocus(2);
+  const was = store.get(app.sessionKey());
+  app.leaveDate();
+  is([app.viewMode(), app.APP.route], ["list", "date"], "the arrow on an exercise goes back to the list");
+  assert(!!mb(/^Resume logging$/), "which says Resume once something is logged");
+  app.leaveDate();
+  is(app.APP.route, "home", "and from the list to Home");
+  app.STATE = { week: 1, day: null, block: "", date: today, focus: 0, setEdit: null };
+  app.showRoute("home"); hb(/^Resume$/).onclick();
+  is([app.viewMode(), app.dayExercises()[app.STATE.focus].name], ["focus", "Plank"], "Resume returns to the exercise last on screen");
+  is(store.get(app.sessionKey()), was, "and looking around has not touched the session");
+  app.showRoute("home"); app.gotoDate(today, "calendar");
+  is(app.viewMode(), "list", "opening the date any other way shows the list");
+  store.set("tp_on_v1", JSON.stringify({ key: app.sessionKey(), id: "gone" })); app.adoptDate(today);
+  is(app.STATE.focus, 1, "an exercise that is no longer there falls back to the first one not finished");
+  store.set("tp_on_v1", JSON.stringify({ key: `tp_sess_v1::${before}::${D}`, id: "w1d1e3" })); app.adoptDate(today);
+  is(app.STATE.focus, 1, "and so does one last seen in another session");
+
+  app.goFocus(1); logOne(); app.goFocus(2); logOne();
+  const finish = buttonOf(logCardNode(), /^Finish session$/);
+  assert(!!finish && finish.classList.contains("primary"), "after the last exercise the main button is Finish session");
+  finish.onclick();
+  is([stubFor("#sheetTitle").text, app.openState()], ["Finish this session?", "resume"], "which asks first");
+  sheetButton(/^Finish session$/).onclick();
+  is([app.openState(), app.viewMode()], ["review", "list"], "then finishes it and shows the finished list");
+  mb(/^Log more$/).onclick(); app.goFocus(2);
+  buttonOf(logCardNode(), /^Back to the session$/).onclick();
+  is(app.viewMode(), "list", "on a finished session that button only goes back");
+
+  setup({ sets: "3 rounds", name: "Circuit" });
+  hb(/^Start session$/).onclick(); app.setView("focus"); app.goFocus(2);
+  const s = app.getSession(); app.entryFor(s, app.dayExercises()[2]).done = true; app.saveSession(s);
+  assert(!!buttonOf(logCardNode(), /^Finish session$/), "a session that ends on conditioning can be finished from there too");
+
+  /* Home keeps an earlier day's session until it is finished or removed. */
+  setup();
+  assert(!/Not finished/.test(home().text), "nothing is unfinished on a fresh programme");
+  const leave = (date, day, status) => store.set(`tp_sess_v1::${date}::${day}`, JSON.stringify({ week: 1, day, date, ...(status ? { status } : {}), session: {},
+    entries: { w1d2e1: { done: true, name: "Press", sets: [{ set: 1, load: "40", reps: "5" }] } } }));
+  leave(before, Y, "open"); leave(app.addDays(today, -9), Y); leave(today, D, "open"); app.invalidateSessionIndex(); app.showRoute("home");
+  const open = () => home().findAll(n => n.classList.contains("actrow"));
+  is(open().length, 1, "an unfinished session from yesterday is on Home; today's own is not repeated, nor one too old to say whether it was finished");
+  assert(/Press day1 of 2 done · Open/.test(open()[0].text), `saying what it was and how far it got (got "${open()[0].text}")`);
+  open()[0].onclick();
+  is([app.STATE.date, app.STATE.day, app.viewMode()], [before, Y, "list"], "tapping it opens that session");
+  assert(!!mb(/^Finish session$/) && !!mb(/^Remove session$/), "where it can be finished or removed");
+  app.finishSession(); app.showRoute("home");
+  is(open().length, 0, "finishing it takes it off Home");
+  leave(before, Y, "open"); app.invalidateSessionIndex(); app.gotoDate(before, "home"); app.removeSession(); app.showRoute("home");
+  is(open().length, 0, "and so does removing it");
+  for(let i = 1; i <= 5; i++) leave(app.addDays(today, -i), Y, "open");
+  app.invalidateSessionIndex(); app.showRoute("home");
+  is(open().map(n => n.text.slice(0, app.fmtDateLong(before).length)), [1, 2, 3].map(i => app.fmtDateLong(app.addDays(today, -i)).slice(0, app.fmtDateLong(before).length)),
+    "a backlog shows its newest three, newest first");
+
+  /* A rest day opens on its list on any install. */
+  setup(); const rest = nonTrainingDate(app, [D, Y]);
+  app.gotoDate(rest, "home");
+  assert(/nothing scheduled/.test(main().text) && !!mb(/^Doing a different day\?$/), "a rest day says so and offers a different day");
+}
+
+console.log("\nthe phone's Back follows the screen");
+{
+  const prog = loadFixture("program.v2.sample.json");
+  const win = sandbox.window, timer = sandbox.setTimeout;
+  const pop = LISTENERS.filter(l => l[0] === "popstate").map(l => l[1]);
+  is(pop.length, 1, "one listener answers Back");
+  /* Just enough history: entries, a position, and popstate after a move. */
+  let queue = [], entries = [null], at = 0, left = false, pushes = 0;
+  const travel = n => { at += n; if(at < 0){ left = true; at = 0; return; } const state = entries[at]; queue.push(() => pop[0]({ state })); };
+  const flush = () => { for(let n = 0; queue.length && n < 50; n++) queue.shift()(); };
+  win.history = { get state(){ return entries[at]; }, go: travel,
+    pushState(state){ entries = entries.slice(0, at + 1).concat(state); at++; pushes++; } };
+  sandbox.setTimeout = fn => { queue.push(fn); return 1; };
+  const where = () => [app.APP.route, app.APP.route === "date" ? app.viewMode() : "", stubFor("#sheetWrap").classList.contains("in")];
+  const back = () => { const had = pushes; travel(-1); flush(); is(pushes, had, "…and Back itself adds nothing to history"); return where(); };
+  app.BACK.at = 0; app.BACK.timer = null; app.BACK.moving = false; app.sheetClose(); app.APP.source = "personal";
+  app.showRoute("home"); flush();
+  is(at, 0, "Home adds nothing to history");
+
+  app.openCalendarPage(); flush(); app.gotoDate(app.todayISO(), "calendar"); flush(); app.applyClaim(1, prog.meta.days[0]);
+  app.setView("focus"); app.openClaimPicker(); flush();
+  is([at, where()], [4, ["date", "focus", true]], "calendar, session, exercise and sheet are four steps deep");
+  is(back(), ["date", "focus", false], "Back closes the sheet");
+  is(back(), ["date", "list", false], "then leaves the exercise for the session");
+  is(back(), ["calendar", "", false], "then returns to the calendar it was opened from");
+  is(back(), ["home", "", false], "then Home");
+  travel(-1); flush();
+  assert(left, "and only then leaves the app");
+
+  /* Buttons on screen go back too, and must not leave dead steps behind them. */
+  left = false; app.gotoDate(app.todayISO(), "home"); app.setView("focus"); flush();
+  is(at, 2, "a jump straight to an exercise still has its list behind it");
+  app.leaveDate(); app.leaveDate(); flush();
+  is([at, app.APP.route], [0, "home"], "the arrows on screen take the history back with them");
+  app.openAccountPage(); app.openAccountSub("appearance"); flush();
+  is(at, 2, "a settings screen sits under Account");
+  stubFor("#pageBack").hidden = false;
+  is(back()[0], "account", "Back returns to the menu");
+  app.openProgrammePage(); flush();
+  is(at, 1, "tabs are beside each other, not on top of each other");
+
+  /* A reload starts on Home with the old history still there. */
+  app.showRoute("home"); queue = []; app.BACK.timer = null; app.BACK.moving = false;
+  entries = [null, { depth: 1 }, { depth: 2 }]; at = 2; app.BACK.at = 2;
+  app.showRoute("home"); flush();
+  is([at, app.APP.route], [0, "home"], "after a reload the leftover steps are dropped");
+  sandbox.setTimeout = timer; delete win.history; app.BACK.at = 0; app.BACK.timer = null;
 }
 
 console.log("\nOverview position resets when the workout context changes");
@@ -2474,7 +2606,7 @@ console.log("\nthere is no drawer, and nothing lacks a home");
         `${a.key} ${m} text holds 4.5:1 (label ${onFill.toFixed(2)}, accent text ${onPage.toFixed(2)})`);
     });
   });
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const fields = new El("div"); app.renderFields(fields);
   is(fields.findAll(n => n.getAttribute("role") === "switch").length,
     app.FIELD_DEFS.filter(f => !f.fixed).length,
@@ -2580,15 +2712,15 @@ console.log("\nmigrating a legacy (pre-set-at-a-time) session on read");
      "numbers and nulls in a set row are coerced, not thrown on");
 }
 
-console.log("\nsettings migration — an existing install lands on Log, not a blank Overview");
+console.log("\nsettings migration — a stored view from an older install is dropped");
 {
   store.clear();
   store.set("tp_settings_v1", JSON.stringify({ view: "list", palette: "b" }));
   app.loadSettings();
-  is(app.SETTINGS.view, "focus", "a pre-existing install with no `sv` marker is moved to Log");
-  is(app.SETTINGS.palette, "b", "…without disturbing an unrelated preference");
-  is(JSON.parse(store.get("tp_settings_v1")).sv, 2, "and the migration is persisted");
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  is(app.SETTINGS.palette, "b", "an unrelated preference is not disturbed");
+  const kept = JSON.parse(store.get("tp_settings_v1"));
+  is([kept.sv, "view" in kept], [2, false], "the migration is persisted, without the view");
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
 }
 
 console.log("\nreload mid-session restores the claim, not the schedule's guess");
@@ -2602,7 +2734,7 @@ console.log("\nreload mid-session restores the claim, not the schedule's guess")
   const wd = app.weekdayOf(today);
   const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
   const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
-  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const rows = [];
   for(let w = 1; w <= 4; w++) for(const day of [d1, d2])
     rows.push({ id: `w${w}${day === d1 ? "d1" : "d2"}e1`, week: w, day,
@@ -2690,7 +2822,7 @@ console.log("\nchanging the week or day never loses what was logged");
       row(w + 1, d2, 0, S("Strict press"))]) });
   const open = weeks => {
     store.clear(); ACTIVE_ELEMENT = null;
-    app.SETTINGS = { ...app.SET_DEFAULTS, view: "list" };
+    app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "list";
     app.loadProgram(programme("Moves", weeks));
     app.sheetClose();                                  /* the new block's start sheet */
     app.applyClaim(1, d1);
@@ -2959,7 +3091,7 @@ console.log("\na rest day, and no programme at all");
   const today = app.todayISO();
   const wd = app.weekdayOf(today);
   const other = `Day 1 (${app.weekdayShort(wd % 7 + 1)}) - Not today`;
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Rest", athlete: "Sample",
     athleteId: "sample", weeks: 2, days: [other] },
     exercises: [{ id: "w1d1e1", week: 1, day: other, name: "Squat", sets: "3", reps: "5",
@@ -3108,7 +3240,7 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
       week: w + 1, day, name: "Lift " + (i + 1), sets: "1", reps: "5", load: "100", rpe: "RPE 7",
       tempo: "", rest: "", logHint: "", focus: "", progression: "" }))).flat() });
   const inOrder = weeks => program("Any day", [A, B, C], weeks || 3);
-  const clean = () => { store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  const clean = () => { store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
     app.ACCOUNT_SETTINGS = { values: {}, at: {} }; app.anchorEditing = false;
     app.PROGRAM = null; app.refreshSchedule(); on(wed); };
   const boot = () => { app.PROGRAM = null; app.APP.source = null; app.loadSettings(); app.bootSurface(); };
@@ -3444,7 +3576,7 @@ console.log("\na session names the day it was done, not the day it was planned")
   /* Both programme versions, on every screen that names a stored session's day. */
   const day = "Monday - Lower", other = "Tuesday - Upper", wed = "2026-06-03";
   ["tp-program-1", "tp-program-2"].forEach(schema => {
-    store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+    store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
     const row = (id, d) => ({ id, week: 1, day: d, name: "Back squat", sets: "2", reps: "5", load: "100",
       rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" });
     app.loadProgram({ meta: { schema, block: "Named days", athlete: "Sample", athleteId: "sample",
@@ -3605,7 +3737,7 @@ console.log("\nthe date view: one date, one action, and a claim picker");
   const wd = app.weekdayOf(today);
   const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
   const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
-  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const rows = [];
   for(let w = 1; w <= 4; w++) for(const day of [d1, d2])
     rows.push({ id: `w${w}${day === d1 ? "d1" : "d2"}e1`, week: w, day,
@@ -3641,10 +3773,10 @@ console.log("\nthe date view: one date, one action, and a claim picker");
 
   /* Start writes the session, which is what makes the date a claim. */
   buttonOf(head(), /^Start session$/).onclick();
-  is(app.SETTINGS.view, "focus", "Start drops straight into the logger");
+  is(app.viewMode(), "focus", "Start on the list, which is already on screen, opens the first exercise");
   app.setView("list");
   is(head().getAttribute("data-state"), "resume", "and the date now reads as in progress");
-  assert(!!buttonOf(head(), /^Resume logging$/), "offering Resume");
+  assert(!!buttonOf(head(), /^Start logging$/), "offering the first exercise, because nothing is logged to resume");
   assert(!!buttonOf(foot(), /^Finish session$/), "with Finish at the end of the list");
 
   /* Finish seals, behind a confirmation that says what will be kept. */
@@ -3730,7 +3862,7 @@ console.log("\nonly Start, a logged set or a check-in answer starts a session");
       name: day === d1 ? "Back squat" : "Strict press", sets: "2", reps: "5", load: "100",
       rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" });
   const fresh = () => {
-    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
     app.loadProgram(JSON.parse(JSON.stringify(program)));
     app.setView("list");
   };
@@ -3841,7 +3973,7 @@ console.log("\nremoving a session");
   const rows = [d1, d2].map((day, i) => ({ id: `w1d${i + 1}e1`, week: 1, day,
     name: "Back squat", sets: "2", reps: "5", load: "100", rpe: "RPE 7", tempo: "", rest: "",
     logHint: "", focus: "", progression: "" }));
-  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Removing", athlete: "Sample",
     athleteId: "sample", weeks: 1, days: [d1, d2] }, exercises: rows });
   app.setView("list");
@@ -3967,7 +4099,7 @@ console.log("\nthe hub: today first, this week as a strip, a tab bar to everythi
   const wd = app.weekdayOf(today);
   const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
   const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
-  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const rows = [];
   for(let w = 1; w <= 4; w++) for(const day of [d1, d2])
     rows.push({ id: `w${w}${day === d1 ? "d1" : "d2"}e1`, week: w, day,
@@ -4067,7 +4199,7 @@ console.log("\nthe calendar: every date resolves to exactly one state");
   const today = app.todayISO();
   const wd = app.weekdayOf(today);
   const d1 = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
-  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Cal", athlete: "Sample",
     athleteId: "sample", weeks: 3, days: [d1] },
     exercises: [1, 2, 3].map(w => ({ id: `w${w}d1e1`, week: w, day: d1, name: "Back squat",
@@ -4157,7 +4289,7 @@ console.log("\na new calendar date redraws Home and Calendar, and nothing else")
   const d2 = `Day 2 (${app.weekdayShort(wd % 7 + 1)}) - Press day`;
   const setup = () => {
     app.todayISO = () => day1;
-    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+    store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
     app.loadProgram({ meta: { schema: "tp-program-2", block: "Midnight", athlete: "Sample",
       athleteId: "sample", weeks: 2, days: [d1, d2] },
       exercises: [1, 2].flatMap(week => [d1, d2].map(day => ({ id: `w${week}${day === d1 ? "d1" : "d2"}e1`,
@@ -4621,7 +4753,7 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
   /* Its own programme, with a genuinely multi-set exercise: the fixture's day 1 opens
      with a one-set warm-up, and one commit there finishes the exercise and advances. */
   const day1 = "Day 1 (Mon) - Squat day";
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Last time", athlete: "Sample",
     athleteId: "sample", weeks: 2, days: [day1] },
     exercises: [1, 2].map(w => ({ id: `w${w}d1e1`, week: w, day: day1, name: "Back squat",
@@ -4670,7 +4802,7 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
       id: `w${w}d${i + 1}e1`, week: w, day: d, name: "Back squat", sets: "3", reps: "5",
       load: w === 1 ? "100" : "105", rpe: "RPE 7", tempo: "", rest: "2 min", logHint: "",
       focus: "", progression: "" }))) };
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram(twice);
   app.openDate("2026-06-01"); app.applyClaim(1, dA); log("100", "5"); log("102", "4");
   app.openDate("2026-06-04"); app.applyClaim(1, dB); log("90", "8");
@@ -4741,7 +4873,7 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
 
   /* In the logger: it takes the rest clock's place, and starting it is one tap. */
   const iday = "Day 1 (Mon) - EMOM";
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Intervals", athlete: "Sample",
     athleteId: "sample", weeks: 1, days: [iday] },
     exercises: [{ id: "w1d1e1", week: 1, day: iday, name: "Hang power clean (EMOM every 90s)",
@@ -4798,7 +4930,7 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
       progression: "" }))) };
   const paths = {};
   const setup = () => {
-    store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+    store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
     app.loadProgram(twoProgram);
     app.openDate("2026-07-06"); app.applyClaim(1, twoDay);
     const k = logCardNode(); const i = setInputs(k);
@@ -4876,7 +5008,7 @@ console.log("\ntwo settings scopes: what follows the account, and what stays on 
   is(app.ACCOUNT_KEYS.slice().sort(),
     ["bodyweight", "hrvNote", "painLabel", "painOnWaking", "painPerExercise", "plateConfig", "sleep"],
     "the tracked fields, the pain label and the plate calculator's equipment follow the account");
-  is(app.DEVICE_KEYS.slice().sort(), ["accent", "mode", "palette", "restCue", "sv", "view"],
+  is(app.DEVICE_KEYS.slice().sort(), ["accent", "mode", "palette", "restCue", "sv"],
     "appearance, which view the app opens on, and whether the rest clock beeps stay on the device");
   app.DEVICE_KEYS.forEach(key =>
     assert(!app.accountScoped(key), `${key} is device-scoped`));
@@ -4884,7 +5016,7 @@ console.log("\ntwo settings scopes: what follows the account, and what stays on 
     assert(app.accountScoped(key), `${key} is account-scoped`));
 
   store.clear();
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
 
   /* A device write goes to the device record only, with no timestamp — there is nothing
@@ -4904,7 +5036,7 @@ console.log("\ntwo settings scopes: what follows the account, and what stays on 
     "and is stripped from the device record, so a stale copy cannot confuse a reader");
 
   /* A reload rebuilds the one read model from both halves. */
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadSettings();
   is(app.SETTINGS.palette, "b", "a reload restores the device half");
   is(app.SETTINGS.painOnWaking, false, "…and the account half");
@@ -4915,7 +5047,7 @@ console.log("\ntwo settings scopes: what follows the account, and what stays on 
   store.clear();
   store.set("tp_settings_v1", JSON.stringify({ palette: "b", mode: "light", view: "focus",
     sv: 1, painOnWaking: false, painLabel: "Achilles", sleep: false }));
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
   app.loadSettings();
   is([app.SETTINGS.painOnWaking, app.SETTINGS.painLabel, app.SETTINGS.sleep],
@@ -4939,7 +5071,7 @@ console.log("\ntwo settings scopes: what follows the account, and what stays on 
   is(app.SETTINGS.painLabel, app.SET_DEFAULTS.painLabel,
     "and a field the account has never set reads as its default");
 
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
 }
 
@@ -4968,7 +5100,7 @@ console.log("\nthe plate calculator");
   const logState = () => JSON.stringify([[...store.entries()], app.getSession(), app.STATE]);
 
   for(const fixture of ["program.v2.sample.json", "program.sample.json"]){
-    loadFixture(fixture); app.SETTINGS.view = "focus";
+    loadFixture(fixture); app.VIEW = "focus";
     app.dayExercises().forEach((ex, i) => {
       app.STATE.focus = i; app.STATE.setEdit = null;
       const found = plates(logCardNode());
@@ -5100,7 +5232,7 @@ console.log("\nthe plate calculator");
     { name: "AMRAP", sets: "12 min AMRAP", reps: "5 cleans" },
     { name: "EMOM", sets: "10 min EMOM", reps: "3 snatches" },
     { name: "Ladder", sets: "21-15-9", reps: "Deadlift" }]);
-  app.SETTINGS.view = "focus";
+  app.VIEW = "focus";
   app.dayExercises().forEach((ex, i) => ["quick", "details", "final"].forEach(mode => {
     app.STATE.focus = i; app.STATE.setEdit = null;
     const s = app.getSession(); app.circuitState(app.entryFor(s, ex), ex).mode = mode; app.saveSession(s);
@@ -5155,7 +5287,7 @@ console.log("\nthe plate calculator");
   type(barInput, "7,5");
   is(app.SETTINGS.plateConfig.barKg, 7.5, "and so is a bar weight");
 
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
 }
 
@@ -5164,7 +5296,7 @@ console.log("\nhealth fields need consent; readiness never does");
   const C = sandbox.TPConsent;
   const today = app.todayISO();
   const day = `Day 1 (${app.weekdayShort(app.weekdayOf(today))}) - Consent day`;
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: { sleep: false }, at: { sleep: "2026-10-01T06:00:00.000Z" } };
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Consent", athlete: "Sample",
     athleteId: "sample", weeks: 1, days: [day] },
@@ -5265,7 +5397,7 @@ console.log("\nhealth fields need consent; readiness never does");
 
   C.decision = { action: "given", version: 1, decidedAt: "2026-10-01T06:00:00.000Z" };
   C.status = "ready"; app.APP.route = "date";
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
 }
 
@@ -5274,7 +5406,7 @@ console.log("\nnothing renders a tracked field that is switched off");
   const today = app.todayISO();
   const wd = app.weekdayOf(today);
   const day = `Day 1 (${app.weekdayShort(wd)}) - Squat day`;
-  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.ACCOUNT_SETTINGS = { values: {}, at: {} };
   app.loadProgram({ meta: { schema: "tp-program-2", block: "Fields", athlete: "Sample",
     athleteId: "sample", weeks: 1, days: [day] },
@@ -5339,7 +5471,7 @@ console.log("\na new block: earlier blocks keep their dates and their own progra
   const A = block("Strength A", 3, "Back squat"), B = block("Hypertrophy B", 2, "Leg press");
   const thisMonday = app.mondayOf(app.todayISO());
   const startA = app.addDays(thisMonday, -14);   /* this week is A's last */
-  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS };
+  store.clear(); ACTIVE_ELEMENT = null; app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   app.loadProgram(A);
   app.setAnchorMonday(startA);
   app.gotoDate(startA, "calendar");
@@ -5455,7 +5587,7 @@ console.log("\nthe date view: the check-in is one row, and Overview has no bar")
 console.log("\nAccount is a menu of values, and its sub-screens have a way back");
 {
   loadFixture("program.v2.sample.json");
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const opened = [];
   const authUI = sandbox.TPAuthUI.open;
   sandbox.TPAuthUI.open = mode => opened.push(mode);
@@ -5517,7 +5649,7 @@ console.log("\nAccount is a menu of values, and its sub-screens have a way back"
   page.findAll(n => n.getAttribute("role") === "switch")[0].onclick();
   app.showRoute("account");
   is(value("Rest clock"), "Beep on", "a changed setting shows on the menu");
-  app.SETTINGS = { ...app.SET_DEFAULTS };
+  app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   sandbox.TPAuthUI.open = authUI;
   sandbox.TPProfileUI = sandbox.window.TPProfileUI = { init(){}, render(){} };
   app.showRoute("home");
@@ -5568,7 +5700,7 @@ console.log("\nthe Programme tab: weeks, then days, then exercises");
     if(finish) app.sealSession();
   };
   const fresh = (prog, anchor, today = wed) => { store.clear(); ACTIVE_ELEMENT = null; sandbox.window.scrollY = 0;
-    app.SETTINGS = { ...app.SET_DEFAULTS }; app.ACCOUNT_SETTINGS = { values: {}, at: {} };
+    app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus"; app.ACCOUNT_SETTINGS = { values: {}, at: {} };
     app.PROGRAM = null; app.refreshSchedule(); on(today);
     if(prog) app.loadProgram(prog); if(anchor) app.setAnchorMonday(anchor); app.sheetClose(); };
   const block = () => fresh(program("Strength", [MON, WED, FRI], 12), "2026-06-29");
@@ -5618,14 +5750,14 @@ console.log("\nthe Programme tab: weeks, then days, then exercises");
   /* 3. Do this today. */
   open(4, /Engine/);
   btn(/^Do this today$/).onclick();
-  is([app.APP.route, app.STATE.date, app.STATE.week, app.STATE.day], ["date", wed, 4, FRI], "Do this today opens it on today's date");
+  is([app.APP.route, app.viewMode(), app.STATE.date, app.STATE.week, app.STATE.day], ["date", "list", wed, 4, FRI], "Do this today opens its list on today's date");
   is(app.sessionsOn(wed).map(r => [r.week, r.day, r.status]), [[4, FRI, "open"]], "and starts it there");
   assert(was.split("\n").every(line => sessions().includes(line)), "leaving every other session alone");
   app.backFromDate();
   is([app.APP.route, app.APP.sub], ["programme", "session"], "back goes to where it was started from");
   assert(btn(/^Resume$/) && !btn(/today$/), "which now offers to carry on, not to start again");
   btn(/^Resume$/).onclick();
-  is([app.APP.route, app.STATE.day], ["date", FRI], "and opens the same session");
+  is([app.APP.route, app.viewMode(), app.STATE.day], ["date", "focus", FRI], "and goes back into the same session");
 
   /* Another day already on today: both are kept. */
   open(3, /Upper/);
