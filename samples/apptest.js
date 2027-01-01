@@ -180,6 +180,10 @@ const sandbox = {
   setInterval: () => "rest-tick", clearInterval: () => {},
   fetch: async () => { throw new Error("offline in test"); }
 };
+/* The real one: every programme action in this file also has to keep the record straight. */
+const RECORDS = require("../js/programme-records.js");
+sandbox.TPProgrammeRecords = RECORDS.createRecordStore({ auth: sandbox.TPAuth, storage: sandbox.localStorage });
+sandbox.TPProgrammeRecords.arrange = RECORDS.arrange;
 sandbox.window = Object.assign(sandbox.window, sandbox);
 vm.createContext(sandbox);
 
@@ -6802,5 +6806,168 @@ console.log("\nevery control has a spoken name");
   function attrOf(sel){ return stubFor(sel).getAttribute("aria-label"); }
 }
 
-console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
-process.exit(failures ? 1 : 0);
+console.log("\nwhen each programme started and ended: Now, Next and Past");
+const placesTest = (async () => {
+  const MON = "Day 1 (Mon) - Lower", TUE = "Day 2 (Tue) - Upper";
+  const make = (name, weeks, more, schema) => ({ meta: { schema: schema || "tp-program-2", block: name, athlete: "Sample",
+    athleteId: "sample", weeks, version: 1, days: [MON, TUE], ...more },
+    exercises: [MON, TUE].flatMap((day, d) => Array.from({ length: schema ? 1 : weeks }, (_, i) => ({ id: `w${i + 1}d${d + 1}e1`,
+      ...(schema ? {} : { week: i + 1 }), day, name: "Squat", sets: "1", reps: "5", load: "100", rpe: "RPE 7", tempo: "", rest: "",
+      logHint: "", focus: "", progression: "" }))) });
+  const monday = app.mondayOf(app.todayISO()), at = n => app.addDays(monday, n * 7);
+  const old = make("Old v1 block", 4, {}, "tp-program-1"), cut = make("Cut short", 8), using = make("In use", 6);
+  const logged = (program, week, day, date, more) => ["tp_sess_v1::" + date + "::" + day, JSON.stringify({ programKey: app.programKeyOf(program),
+    block: program.meta.block, athlete: "Sample", week, day, date, status: "sealed", session: {},
+    entries: { [`w${week}d1e1`]: { done: true, sets: [{ set: 1, load: "100", reps: "5" }] } }, ...more })];
+  const row = (id, program, createdAt) => ({ id, payload: program, createdAt, updatedAt: createdAt });
+  const names = list => list.map(p => p.program.meta.block);
+  const brief = p => ({ now: p.now && p.now.program.meta.block, next: names(p.next), past: p.past.map(x => [x.program.meta.block, x.startDate, x.endDate, x.status]) });
+  /* The account both phones share. */
+  const coached = make("From the coach", 4, { startDate: at(5) }), stale = make("Never used", 4, { startDate: at(-30) }),
+    undated = make("No date", 4), elsewhere = make("Trained elsewhere", 4);
+  const account = { rows: new Map(), missing: false, library: [row("id-undated", undated, "2099-01-01T00:00:00Z"),
+    row("id-coached", coached, "2026-01-01T00:00:00Z"), row("id-stale", stale, "2026-01-01T00:00:00Z"),
+    row("id-using", using, "2026-02-01T00:00:00Z"), row("id-cut", cut, "2026-01-01T00:00:00Z"),
+    row("id-old", old, "2026-01-01T00:00:00Z"), row("id-else", elsewhere, "2026-01-01T00:00:00Z")],
+    sessions: [{ programId: "id-else", date: at(-40), week: 1 }, { programId: "id-old", date: at(-20), week: 1 },
+      { programId: "id-cut", date: at(-10), week: 1 }, { programId: "id-using", date: at(-3), week: 1 }] };
+  const gone = { error: { code: "PGRST205", message: "no table" } };
+  const client = { from: () => ({
+    select: async () => account.missing ? gone : { data: [...account.rows.values()].map(r => ({ ...r })), error: null },
+    insert: rows => ({ select: async () => { if(account.missing) return gone; rows.forEach(r => account.rows.set(r.program_id, r)); return { data: rows, error: null }; } }),
+    update: change => ({ eq: (_, id) => ({ lte: () => ({ select: async () => { Object.assign(account.rows.get(id), change); return { data: [], error: null }; } }) }) }) }) };
+  const real = sandbox.TPProgrammeRecords;
+  /* A phone: what is in its storage, and a store of its own. `boot` is a cold launch. */
+  const phone = (cells, activeId) => {
+    store.clear(); Object.entries(cells).forEach(([k, v]) => store.set(k, v));
+    app.forgetProgram(); app.PROGRAM = null; app.APP.route = "home";
+    const records = RECORDS.createRecordStore({ storage: sandbox.localStorage,
+      auth: { getState: () => ({ status: "authenticated" }), _client: client } });
+    records.arrange = RECORDS.arrange;
+    records.init({ programmes: app.libraryRows, onMerged: app.recordsMerged });
+    sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = records;
+    sandbox.TPPrograms = sandbox.window.TPPrograms = { library: () => account.library, isListed: () => true,
+      getActiveIdentity: () => activeId ? { id: activeId } : null, getState: () => ({ status: "ready", items: [], activeId }) };
+    sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ status: "ready", items: [], hasMore: true }),
+      outline: async () => account.sessions, stage(){} };
+    app.bootSurface();
+    return records;
+  };
+  const offline = () => { sandbox.TPPrograms.library = () => []; sandbox.TPPrograms.isListed = () => false; };
+
+  /* A phone as the live version leaves it. */
+  const draftKey = `tp_early_v1::${app.addDays(monday, 1)}::${TUE}::${app.programKeyOf(using)}`;
+  const phoneOne = Object.fromEntries([
+    ["tp_program_v1", JSON.stringify(using)],
+    ["tp_schedule_v1", JSON.stringify({ programKey: app.programKeyOf(using), anchorMonday: at(-3) })],
+    ["tp_blocks_v1", JSON.stringify([{ anchorMonday: at(-20), program: old }, { anchorMonday: at(-10), program: cut }])],
+    logged(old, 1, MON, at(-20), { programKey: undefined }), logged(cut, 1, MON, at(-10)), logged(using, 1, MON, at(-3)),
+    logged(using, 4, MON, monday, { status: "open", entries: { w4d1e1: { sets: [{ set: 1, load: "100", reps: "5" }], draft: { load: "62,5", dirty: true } } } }),
+    [draftKey, JSON.stringify({ programKey: app.programKeyOf(using), week: 4, day: TUE, entries: { w4d2e1: { draft: { load: "40", dirty: true } } } })]
+  ]);
+  const unchanged = () => Object.keys(phoneOne).filter(k => store.get(k) !== phoneOne[k]);
+  const sorted = { now: "In use", next: ["From the coach", "No date"], past: [
+    ["Cut short", at(-10), app.addDays(at(-3), -1), "stopped"], ["Old v1 block", at(-20), app.addDays(at(-16), -1), "ended"],
+    ["Never used", "", "", "never-started"], ["Trained elsewhere", at(-40), app.addDays(at(-36), -1), "ended"]] };
+
+  let one = phone(phoneOne, "id-using");
+  offline();
+  let p = app.programmePlaces();
+  is(brief(p), { now: "In use", next: [], past: sorted.past.slice(0, 2) },
+    "an upgraded phone with no signal sorts what it holds, a v1 programme included");
+  is(Object.keys(p.now), ["key", "programId", "program", "startDate", "endDate", "plannedEnd", "stopReason", "status"],
+    "a place carries the agreed fields");
+  is([p.now.key, p.now.programId, p.now.startDate, p.now.endDate, p.now.plannedEnd, p.now.stopReason, p.now.status],
+    [app.programKeyOf(using), "id-using", at(-3), "", app.addDays(at(3), -1), "", "running"], "with the one in use running");
+  is(Object.keys(one.read().records).length, 3, "the records are stored without the network");
+  is(unchanged(), [], "and no session, draft, programme or date on the phone was touched");
+
+  one = phone(phoneOne, "id-using");
+  await app.syncRecords(); await one.sync();
+  p = app.programmePlaces();
+  is([...p.past].map(x => x.program.meta.block).sort(), sorted.past.map(x => x[0]).sort(), "online, the whole account is sorted");
+  is(brief({ ...p, past: p.past.filter(x => x.startDate) }), { ...sorted, past: sorted.past.filter(x => x[1]) }, "each where the ticket says");
+  is([p.past.find(x => x.program.meta.block === "Never used").status, p.next[0].startDate, p.next[1].startDate], ["never-started", at(5), ""],
+    "one never trained and planned for before is “never started”; a waiting one shows its planned date");
+  is(unchanged(), [], "again without touching a session or a draft");
+  is(account.rows.size, 5, "and everything but what is still waiting has a record in the account");
+  const firstPhone = JSON.stringify(brief(p)), afterSort = Object.fromEntries(store);
+
+  /* A new phone: signed in, nothing on it. */
+  const two = phone({}, "");
+  await app.syncRecords();
+  is(JSON.stringify(brief(app.programmePlaces())), firstPhone, "a second phone agrees, with no programme of its own yet");
+  app.sheetClose(); stubFor("#sheetBody").children = [];
+  app.loadProgram(using);
+  is([app.SCHEDULE.anchorMonday, !!sheetButton(/^Start block$/)], [at(-3), false],
+    "using it there takes the start it already has, without asking");
+  is(two.read().records[app.programKeyOf(using)], JSON.parse(afterSort.tp_programme_records_v1).records[app.programKeyOf(using)],
+    "and changes nothing in the record");
+
+  /* The start moves on the second phone. */
+  sandbox.TPPrograms.getActiveIdentity = () => ({ id: "id-using" });
+  app.setAnchorMonday(at(-2)); await two.sync();
+  is(app.programmePlaces().past[0].endDate, app.addDays(at(-2), -1), "moving the start moves the end of the one it cut short");
+  one = phone(afterSort, "id-using");
+  await app.syncRecords();
+  is([app.programmePlaces().now.startDate, app.SCHEDULE.anchorMonday, app.programmePlaces().past[0].endDate],
+    [at(-2), at(-2), app.addDays(at(-2), -1)], "and the first phone follows, calendar included");
+  is(Object.keys(phoneOne).filter(k => /^tp_(sess|early)/.test(k) && store.get(k) !== phoneOne[k]), [], "its sessions and draft as they were");
+
+  /* An account whose database does not have the table. */
+  account.missing = true; account.rows.clear();
+  one = phone(phoneOne, "id-using");
+  await app.syncRecords(); await one.sync();
+  is([JSON.stringify(brief(app.programmePlaces())), one.getState().status], [firstPhone, "unavailable"],
+    "an account without the new table is sorted the same, on the phone");
+  account.missing = false;
+  await one.sync();
+  is(account.rows.size, 5, "and sends it all once the table is there");
+
+  /* If the sessions cannot all be read, nothing is filed as never started. */
+  account.rows.clear();
+  one = phone(phoneOne, "id-using");
+  sandbox.TPSessions.outline = async () => { throw new Error("Failed to fetch"); };
+  await app.syncRecords();
+  is([one.read().sorted, account.rows.size], [false, 0], "a sort that could not read every session waits for the next time");
+
+  /* Programme actions as they are today. */
+  one = phone(phoneOne, "id-using");
+  await app.syncRecords();
+  const wrong = make("Wrong file", 4), good = make("Next block", 4);
+  app.loadProgram(wrong); app.setAnchorMonday(monday);
+  is([brief(app.programmePlaces()).now, app.programmePlaces().past[0].endDate], ["Wrong file", app.addDays(monday, -1)],
+    "using another programme puts it in Now, and the one before ends the day before");
+  app.loadProgram(using);
+  is([brief(app.programmePlaces()).now, app.programmePlaces().now.endDate, app.SCHEDULE.anchorMonday], ["In use", "", at(-3)],
+    "going back from a wrong file puts the first one back in Now, as it was");
+  app.loadProgram(good); app.setAnchorMonday(at(1));
+  p = app.programmePlaces();
+  is([p.now.program.meta.block, p.now.endDate, p.next[0].program.meta.block, p.next[0].startDate], ["In use", "", "Next block", at(1)],
+    "a future start leaves the current one in Now until then");
+  app.setAnchorMonday(monday);
+  is(brief(app.programmePlaces()).now, "Next block", "and bringing it forward starts it");
+  app.clearCachedProgram();
+  is([app.programmePlaces().now, app.programmePlaces().past[0].program.meta.block], [null, "In use"],
+    "removing a programme leaves none in Now, and the trained one before it in Past");
+  is(Object.keys(phoneOne).filter(k => /^tp_(sess|early)/.test(k) && store.get(k) !== phoneOne[k]), [], "and through all of it no session or draft changed");
+
+  /* The sample is its own world. */
+  one = phone(phoneOne, "id-using");
+  await app.syncRecords();
+  const kept = store.get("tp_programme_records_v1");
+  app.SAMPLE_PROGRAM = make("Sample", 4); await app.openSampleWorkout();
+  p = app.programmePlaces();
+  is([p.now.program.meta.block, p.next.length, p.past.length, store.get("tp_programme_records_v1")], ["Sample", 0, 0, kept],
+    "the sample shows only itself and never writes a record");
+
+  app.SAMPLE_PROGRAM = null;
+  ["TPPrograms", "TPSessions"].forEach(k => { delete sandbox[k]; delete sandbox.window[k]; });
+  sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = real;
+  store.clear(); app.forgetProgram();
+})();
+
+placesTest.catch(error => fail("stopped: " + error.stack)).then(() => {
+  console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
+  process.exit(failures ? 1 : 0);
+});

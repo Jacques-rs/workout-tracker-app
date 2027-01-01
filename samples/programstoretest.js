@@ -2,7 +2,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { createProgramStore, sessionMatches, ACTIVE_KEY } = require("../js/program-store.js");
+const { createProgramStore, sessionMatches, ACTIVE_KEY, LIBRARY_KEY } = require("../js/program-store.js");
 
 function memoryStorage() {
   const values = new Map();
@@ -28,6 +28,7 @@ function remoteRow(id, payload, revision = 1) {
     program_version: payload.meta.version,
     payload,
     revision,
+    created_at: "2026-08-15T00:00:00.000Z",
     updated_at: `2026-08-15T00:00:0${revision}.000Z`,
     deleted_at: null
   };
@@ -155,6 +156,24 @@ function fakeAuth(client) {
   assert.equal(client.rows.filter(row => row.id === offlineId).length, 1, "reconnect retries with the same UUID once");
   assert.equal(store.getState().pending, false);
   assert.equal(store.getState().activeId, offlineId);
+
+  console.log("\nthe library is still readable with no signal");
+  assert.deepEqual(store.library().map(row => row.id).sort(), [firstId, importedId, offlineId].sort());
+  assert.equal(store.library().find(row => row.id === firstId).createdAt, "2026-08-15T00:00:00.000Z");
+  const reopened = createProgramStore({ auth, storage });
+  assert.equal(reopened.isListed(), false, "a restart has not read the account yet");
+  assert.deepEqual(reopened.library().map(row => row.payload.meta.block).sort(), ["Existing cloud block", "Imported block"],
+    "but has every programme except the active one, which the phone holds already");
+  assert.deepEqual(reopened.getState().items, [], "and what the library screen lists is unchanged");
+  auth.canAccessCached = () => false;
+  assert.deepEqual(reopened.library(), [], "nothing is shown while the account is hidden");
+  delete auth.canAccessCached;
+  const big = programme("Too big to keep"); big.notes = "x".repeat(700000);
+  client.rows.push(remoteRow("10000000-0000-4000-8000-000000000009", big));
+  await store.refresh();
+  assert.ok(storage.getItem(LIBRARY_KEY).length < 600100, "what is kept is bounded, so it cannot crowd out logged sets");
+  assert.equal(store.library().length, 4, "while the account's own list is whole");
+  client.rows.pop(); await store.refresh();
 
   console.log("\nremove is a revision-checked soft delete");
   const removed = await store.remove(offlineId);

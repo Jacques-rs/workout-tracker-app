@@ -20,6 +20,7 @@
   function personalDeviceState(storage) {
     const sessions = [], queue = [];
     if (!storage) return { activeProgram: null, settings: null, accountSettings: null,
+      programmeRecords: null,
       sessions, syncQueue: queue };
     for (let index = 0; index < storage.length; index++) {
       const key = storage.key(index);
@@ -40,9 +41,11 @@
     /* `settings` is the DEVICE half (appearance); `accountSettings` is the account half as it
        stands on this device, which may hold a change not yet pushed. `schedule` is the block
        anchor — without it an exported archive could not reproduce which dates the app suggested.
+       `programmeRecords` is when each programme started and ended, as this device has it.
        `healthConsent` holds consent decisions this device may not have pushed yet. */
     return { activeProgram: read("tp_program_v1"), settings: read("tp_settings_v1"),
       accountSettings: read("tp_account_settings_v1"), schedule: read("tp_schedule_v1"),
+      programmeRecords: read("tp_programme_records_v1"),
       healthConsent: read("tp_health_consent_v1"), sessions, syncQueue: queue };
   }
 
@@ -87,6 +90,7 @@
         settings: copy(cloud.settings == null ? null : cloud.settings),
         healthConsents: copy(cloud.healthConsents || []),
         notifications: copy(cloud.notifications || null),
+        programmeRecords: copy(cloud.programmeRecords || []),
         programmes: copy(cloud.programmes || []), sessions: copy(cloud.sessions || []),
         device: personalDeviceState(storage) };
       download(deps.document, output);

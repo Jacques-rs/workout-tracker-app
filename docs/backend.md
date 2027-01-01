@@ -33,7 +33,7 @@ a time.
 One installation belongs to one account: a first successful sign-in binds it, and a different
 account is rejected without deleting local data.
 
-Three user-data tables, each holding a contract payload as JSONB alongside a small set of
+Four user-data tables, the first three each holding a contract payload as JSONB alongside a small set of
 relational metadata columns:
 
 | Table | Holds |
@@ -41,6 +41,7 @@ relational metadata columns:
 | `programs` | A `tp-program-*` payload plus owner, title, version, revision and soft-delete timestamps |
 | `session_logs` | A `tp-session-*` snapshot plus owner, programme/conflict references, session metadata, revision and soft-delete timestamps |
 | `user_settings` | One row per owner: which optional fields are tracked, what the pain field is called, and whether a programme runs in order, plus a per-field timestamp map. Preferences only — no workout payload, no health readings, nothing that reaches a log file |
+| `programme_records` | One row per programme: start date, end date, an optional reason for stopping, and when the athlete changed it. See **Programme records** below |
 
 One append-only record, `health_consents`: each health-data consent decision (`given`,
 `declined` or `withdrawn`) with the consent version and when it was made. See **Health-data
@@ -48,7 +49,7 @@ consent** below.
 
 One link table, `coach_athletes`: an administrator-created coach → athlete pair, revocable by
 either side. A coach reaches a linked athlete's programmes and logs **only** through the
-link-checked `coach_*` functions; the three tables' policies stay owner-only, because the app
+link-checked `coach_*` functions; those tables' policies stay owner-only, because the app
 lists them through RLS alone and a coach policy would put an athlete's rows in the coach's own
 library.
 
@@ -74,6 +75,22 @@ logged. What it promises:
   `index.html` are bumped together, in a migration, only when the health-data terms change; a
   decision under an older version is not in force. Edit `privacy.html`'s consent paragraph in the
   same change.
+
+## Programme records
+
+When an athlete started and ended each programme, so every phone agrees. What it promises:
+
+- **The phone decides and the account keeps.** A record is written on the phone first and sent
+  afterwards. The later change wins, by `changed_at`, which the server clamps to its own clock so a
+  fast phone clock cannot win for ever.
+- **It never looks like an update.** The dates have their own table because every write to `programs`
+  moves the `revision` that phones and coaches compare.
+- **No coach reads it yet.** `stop_reason` is free text and may name an injury, so a `coach_*`
+  function that returns it has to treat it as health data, behind the consent check.
+- It is in `export_own_account()`, and goes with its programme or the account.
+
+**The migration can follow the app.** Without the table the app keeps the records on the phone, shows
+no error, and sends them once the table is there.
 
 ## Session reminder
 

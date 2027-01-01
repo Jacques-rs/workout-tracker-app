@@ -721,6 +721,24 @@
       }
     }
 
+    /* When each programme was trained, all the way back: { programId, date, week } for every
+       session in the account, and nothing that was logged. getState() holds only recent ones. */
+    async function outline() {
+      if (authState().status !== "authenticated" || !client()) throw new Error("Not signed in.");
+      const size = 1000, found = [];
+      for (;;) {
+        const result = await client().from("session_logs").select("program_id,session_date,week")
+          .is("deleted_at", null).order("session_date", { ascending: true }).order("id", { ascending: true })
+          .range(found.length, found.length + size - 1);
+        if (result.error) throw result.error;
+        const rows = Array.isArray(result.data) ? result.data : [];
+        rows.forEach(row => found.push({ programId: text(row.program_id), date: text(row.session_date),
+          week: Math.max(1, Math.floor(Number(row.week) || 1)) }));
+        /* Until a page comes back empty: the server may allow fewer rows than were asked for. */
+        if (!rows.length) return found;
+      }
+    }
+
     function retry() {
       Object.values(queue).forEach(item => { if (item.lastError) item.lastError = null; });
       persistQueue();
@@ -774,6 +792,7 @@
       refresh,
       retry,
       loadMore,
+      outline,
       getPayload(id) { return clone(payloadFor(text(id))); },
       getState: publicState,
       subscribe(listener) {

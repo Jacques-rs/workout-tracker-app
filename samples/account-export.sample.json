@@ -27,6 +27,18 @@
       "recordedAt": "2026-08-01T06:00:01Z"
     }
   ],
+  "programmeRecords": [
+    {
+      "programmeId": "10000000-0000-0000-0000-000000000001",
+      "startDate": "2026-08-10",
+      "endDate": null,
+      "stopReason": "",
+      "changedAt": "2026-08-10T06:00:00Z",
+      "revision": 1,
+      "createdAt": "2026-08-10T06:00:01Z",
+      "updatedAt": "2026-08-10T06:00:01Z"
+    }
+  ],
   "programmes": [
     {
       "id": "10000000-0000-0000-0000-000000000001",
@@ -67,6 +79,17 @@
     "schedule": {
       "programKey": "sample-block|sample-athlete|6|4",
       "anchorMonday": "2026-08-10"
+    },
+    "programmeRecords": {
+      "sorted": true,
+      "records": {
+        "sample-block|sample-athlete|6|4": {
+          "startDate": "2026-08-10",
+          "endDate": "",
+          "stopReason": "",
+          "at": "2026-08-10T06:00:00.000Z"
+        }
+      }
     },
     "healthConsent": {
       "decisions": [
