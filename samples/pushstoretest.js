@@ -1,5 +1,5 @@
 /*
- * pushstoretest.js — the session reminder on the phone.
+ * pushstoretest.js — the two notifications on the phone.
  *
  *   node samples/pushstoretest.js
  *
@@ -11,9 +11,12 @@
  *   - a send time goes up only for a session the account already holds
  *   - switching off and signing out take the phone's address off the server, offline included
  *   - a signed-out, offline or unconfigured phone never reaches the network
+ *   - programme updates and the reminder share one address, which goes only when both are off
+ *   - programme updates are not offered until the account's side is ready for them
  *
  * The Account screen is covered by apptest.js, the sender by pushsendertest.mjs, and the
- * tables and the "once" guarantee by supabase/tests/database/session_reminder.test.sql.
+ * tables and the "once" guarantee by session_reminder.test.sql and programme_updates.test.sql
+ * in supabase/tests/database/.
  */
 "use strict";
 process.env.TZ = "Europe/London";
@@ -66,6 +69,8 @@ function harness(options) {
     auth: options.auth || { status: "authenticated", online: true, user: { id: "user-1" }, owner: { userId: "user-1", signedOut: false } },
     last: options.last === undefined ? null : options.last, ids: options.ids || {},
     now: options.now || at("2027-01-12T17:31:00"), endpoint: 0, subscription: options.subscription || null };
+  /* `rows` is the account's side: null is a server without the programme-updates migration. */
+  h.rows = options.rows === undefined ? null : options.rows; h.looked = 0;
   const reply = (name, args, data) => {
     h.calls.push([name, args]);
     if (h.fail) { const error = h.fail; h.fail = null; return Promise.resolve({ data: null, error }); }
@@ -85,7 +90,15 @@ function harness(options) {
     beforeSignOut(fn) { h.leave = fn; },
     _client: {
       rpc: (name, args) => reply(name, args, name === "save_push_subscription" ? "phone-" + (++h.saved) : null),
-      from: table => ({ delete: () => ({ eq: (column, value) => reply("delete " + table, { [column]: value }) }) })
+      from: table => ({
+        delete: () => ({ eq: (column, value) => reply("delete " + table, { [column]: value }) }),
+        select: async () => { h.looked++;
+          if (h.lookFails) return { data: null, error: { message: "Failed to fetch" } };
+          return h.rows ? { data: h.rows, error: null }
+            : { data: null, error: { code: "42703", message: "column does not exist" } }; },
+        update: values => ({ eq: (column, value) => ({ select: () => reply("update " + table,
+          { [column]: value, ...values }, h.missing === value ? [] : [{ id: value }]) }) })
+      })
     }
   };
   const sessions = {
@@ -267,6 +280,113 @@ const open = (local, key) => ({ key: key || "tp_sess_v1::a", lastSetAt: at(local
   {
     const h = harness({ cells: { tp_push_v1: "{nonsense" } }); await h.settle();
     is(h.push.getState().on, false, "a damaged record reads as off");
+  }
+
+  console.log("\nprogramme updates have a switch of their own");
+  const SAVE = "save_push_subscription", FLAG = "update push_subscriptions";
+  const flag = (id, on) => [FLAG, { id, programme_updates: on }];
+  const updates = h => h.push.getState().updates;
+  {
+    const h = harness(); await h.settle();
+    is([updates(h), h.calls, h.push.getState().error], [{ available: false, on: false }, [], null],
+      "a server that is not ready offers nothing and shows no error");
+    is([(await h.push.turnOn("updates")).ok, h.asked, h.record()], [false, 0, null], "and it cannot be turned on");
+    h.rows = []; h.setAuth(h.auth); await h.settle();
+    is(updates(h), { available: true, on: false }, "it is offered once the server is, and is off");
+    const looked = h.looked; h.setAuth(h.auth); await h.settle();
+    is(h.looked, looked, "which is not asked again after that");
+  }
+  {
+    const h = harness({ rows: [] }); h.lookFails = true; h.setAuth(h.auth); await h.settle();
+    const offline = harness({ rows: [], auth: OFFLINE }), off = harness({ rows: [], key: "" });
+    await offline.settle(); await off.settle();
+    is([offline.looked, off.looked], [0, 0], "nobody signed out, offline or without a key asks");
+  }
+  {
+    const h = harness({ rows: [], last: open("2027-01-12T17:30:00"), ids: { "tp_sess_v1::a": "session-1" } });
+    await h.settle();
+    const result = await h.push.turnOn("updates"); await h.settle();
+    is([result.ok, h.asked, h.push.getState().on, updates(h).on], [true, 1, false, true], "on without the reminder");
+    is(h.calls.map(call => call[0]), [SAVE, FLAG], "the address and the choice go up, and no reminder is scheduled");
+    is(h.record(), { on: false, id: "phone-1", drop: [], updates: true }, "the phone remembers");
+    await h.push.turnOn(); await h.settle();
+    is([h.names().slice(2), h.record()], [["schedule_session_reminder"], { on: true, id: "phone-1", drop: [], updates: true }],
+      "the reminder joins it on the same address");
+
+    await h.push.turnOff("updates"); await h.settle();
+    is([h.push.getState().on, updates(h).on, h.unsubscribed, h.calls.slice(3)], [true, false, 0, [flag("phone-1", false)]],
+      "updates off leaves the reminder and the address alone");
+    await h.push.turnOn("updates"); const before = h.calls.length;
+    await h.push.turnOff(); await h.settle();
+    is([h.push.getState().on, updates(h).on, h.unsubscribed], [false, true, 0], "and the reminder off leaves updates on");
+    is([h.calls.slice(before), h.record()], [[["delete session_reminders", { subscription_id: "phone-1" }]],
+      { on: false, id: "phone-1", drop: [], updates: true }], "with the waiting reminder taken back");
+    await h.push.turnOn(); await h.settle();
+    is(h.names().slice(-1), ["schedule_session_reminder"], "turning it on again schedules it afresh");
+    await h.push.turnOff(); await h.push.turnOff("updates"); await h.settle();
+    is([h.unsubscribed, h.calls.slice(-1)[0], h.record()], [1, ["delete push_subscriptions", { id: "phone-1" }], null],
+      "the address goes when neither is on");
+  }
+  const BOTH = { rows: [{ id: "phone-1", programme_updates: true }], permission: "granted", subscribed: true,
+    cells: { tp_push_v1: JSON.stringify({ on: true, updates: true, id: "phone-1", drop: [] }) } };
+  {
+    const h = harness(BOTH); await h.settle();
+    is(h.names(), [SAVE], "opening the app again sends nothing it does not have to");
+    h.setAuth(OFFLINE); const before = h.calls.length;
+    await h.push.turnOff(); await h.push.turnOff("updates"); await h.settle();
+    is([h.calls.length - before, h.unsubscribed, h.record()], [0, 1, { on: false, id: "", drop: ["phone-1"] }],
+      "both off with no signal stops the phone at once");
+  }
+  {
+    const h = harness({ ...BOTH, auth: OFFLINE }); await h.settle();
+    is(updates(h), { available: true, on: true }, "with no signal its switch is still there to turn off");
+    await h.push.turnOff(); await h.push.turnOn("updates"); await h.settle();
+    is(h.record(), { on: false, id: "phone-1", drop: [], updates: true, clear: true }, "the reminder taken back is owed");
+    h.cells.set("tp_push_v1", JSON.stringify({ on: false, id: "phone-1", drop: [], updates: true, clear: true }));
+    const later = harness({ ...BOTH, cells: Object.fromEntries(h.cells) }); await later.settle();
+    is([later.names(), later.record().clear], [[SAVE, "delete session_reminders"], undefined], "and done when the app is next online");
+  }
+  {
+    const h = harness({ ...BOTH, cells: { tp_push_v1: JSON.stringify({ on: true, id: "phone-1", drop: [] }) } });
+    await h.settle();
+    is(h.calls.slice(-1)[0], flag("phone-1", false), "a choice the account never heard about is put right");
+  }
+  {
+    const h = harness(BOTH); await h.settle(); await h.leave(); await h.settle();
+    is([h.push.getState().on, updates(h).on, h.unsubscribed, h.calls.slice(-1)[0]],
+      [false, false, 1, ["delete push_subscriptions", { id: "phone-1" }]], "signing out clears both");
+  }
+  {
+    const only = { tp_push_v1: JSON.stringify({ on: false, updates: true, id: "phone-1", drop: [] }) };
+    const h = harness({ ...BOTH, cells: only }); await h.settle();
+    h.cells.clear(); h.setAuth({ status: "guest", online: true, user: null, owner: null }); await h.settle();
+    is([updates(h).on, h.unsubscribed, h.cells.size], [false, 1, 0], "deleting the account clears updates on their own");
+    const blocked = harness({ ...BOTH, cells: only, permission: "denied" }); await blocked.settle();
+    is([updates(blocked).on, blocked.record()], [false, null], "and so does blocking notifications on the phone");
+  }
+  {
+    const h = harness({ ...BOTH, cells: { tp_push_v1: JSON.stringify({ on: true, id: "phone-1", drop: [] }) },
+      rows: [{ id: "phone-1", programme_updates: false }] });
+    await h.settle(); h.fail = { message: "Failed to fetch" };
+    const result = await h.push.turnOn("updates");
+    is([result.ok, h.push.getState().on, updates(h).on, h.unsubscribed], [false, true, false, 0],
+      "if the account does not take it, updates stay off and the reminder stays on");
+    is([h.push.getState().error.which, /offline/.test(h.push.getState().error.message)], ["updates", true], "and it says which, and why");
+    h.sync("t1"); await h.settle();
+    is(h.calls.slice(-1)[0], flag("phone-1", false), "an answer that never came back is not left standing");
+  }
+  {
+    const h = harness({ rows: [] }); await h.settle(); h.missing = "phone-1";
+    await h.push.turnOn("updates"); await h.settle();
+    is([h.names(), updates(h).on, h.record().id], [[SAVE, FLAG, SAVE, FLAG], true, "phone-2"],
+      "an address the server has dropped is saved again");
+  }
+  {
+    const h = harness({ ...BOTH, rows: [{ id: "phone-1", programme_updates: false }],
+      last: open("2027-01-12T17:30:00"), ids: { "tp_sess_v1::a": "session-1" } });
+    await h.settle();
+    const at1 = h.names().indexOf("schedule_session_reminder"), at2 = h.names().indexOf(FLAG);
+    assert(at1 > 0 && at2 > at1, "the reminder is always dealt with first");
   }
 
   console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");

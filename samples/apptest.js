@@ -2928,31 +2928,16 @@ console.log("\nthere is no drawer, and nothing lacks a home");
   const mint = new El("div"); app.renderAppearance(mint);
   is(accents(mint).length, 0, "Mint offers no accent picker");
   assert(!("accent" in app.document.documentElement.dataset), "and carries no data-accent");
-  /* An accent whose block is missing or hollow silently renders as amber (amber IS the
-     base block), so check each block's declarations, and that its text stays readable:
-     the label on an accent fill, and accent-coloured text on the page and on a card. */
+  /* An accent whose block is missing or hollow silently renders as amber (amber IS the base
+     block), so check each block's declarations. Whether its text is readable is
+     contrasttest.js. */
   const block = sel => { const i = html.indexOf(sel + "{");
-    return i < 0 ? null : html.slice(i + sel.length + 1, html.indexOf("}", i)); };
-  const hex = (body, v) => (new RegExp(v + ":(#[0-9a-f]{6})").exec(body || "") || [])[1];
-  const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
-    .map(c => c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4))
-    .reduce((s, c, i) => s + c * [.2126, .7152, .0722][i], 0);
-  const contrast = (a, b) => { const x = lum(a), y = lum(b);
-    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
-  ["dark", "light"].forEach(m => {
-    const base = block(`html[data-theme="a-${m}"]`) || block(`html:not([data-theme]),html[data-theme="a-${m}"]`);
-    const pages = [hex(base, "--bg"), hex(base, "--panel")];
-    app.ACCENTS.forEach(a => {
-      const own = a.key === "amber" ? base : block(`html[data-theme="a-${m}"][data-accent="${a.key}"]`);
-      const tok = v => hex(own, v) || hex(base, v);
-      assert(own && ["--accent", "--on-accent", "--accent-soft", "--accent-ink", "--ring"]
-        .every(v => own.includes(v + ":")), `${a.key} ${m} overrides the whole accent family`);
-      const onFill = contrast(tok("--accent"), tok("--on-accent"));
-      const onPage = Math.min(...pages.map(p => contrast(tok("--accent-ink"), p)));
-      assert(onFill >= 4.5 && onPage >= 4.5,
-        `${a.key} ${m} text holds 4.5:1 (label ${onFill.toFixed(2)}, accent text ${onPage.toFixed(2)})`);
-    });
-  });
+    return i < 0 ? "" : html.slice(i, html.indexOf("}", i)); };
+  ["dark", "light"].forEach(m => app.ACCENTS.filter(a => a.key !== "amber").forEach(a => {
+    const own = block(`html[data-theme="a-${m}"][data-accent="${a.key}"]`);
+    assert(["--accent", "--on-accent", "--accent-soft", "--accent-ink", "--ring"]
+      .every(v => own.includes(v + ":")), `${a.key} ${m} overrides the whole accent family`);
+  }));
   app.SETTINGS = { ...app.SET_DEFAULTS }; app.VIEW = "focus";
   const fields = new El("div"); app.renderFields(fields);
   is(fields.findAll(n => n.getAttribute("role") === "switch").length,
@@ -3252,6 +3237,24 @@ console.log("\na refresh keeps the screen, a launch starts on Home");
   app.PROGRAM = null; app.APP.source = null; app.APP.route = "entry"; app.HELD = app.readPlace();
   auth.subscribe = fn => { fn(); return () => {}; }; app.boot(); auth.subscribe = subscribe;
   is(at()[0], "calendar", "start-up opens the screen once, not Home on top of it");
+  /* A tapped notification that opens the app, over a session left on screen, whether access
+     is known at once or only after the check. */
+  for(const late of [false, true]){
+    app.sheetClose(); app.APP.source = "personal"; app.showRoute("calendar"); app.gotoDate(today, "calendar"); app.applyClaim(1, D); app.startSession(); app.syncBack();
+    const logged = store.get(app.sessionKey());
+    app.PROGRAM = null; app.APP.source = null; app.APP.route = "entry"; app.HELD = app.readPlace();
+    sandbox.window.location = { hash: "#programme", pathname: "/", search: "" };
+    let hash = "#programme", tick = null;
+    sandbox.window.history = { state: null, replaceState(){ hash = ""; sandbox.window.location.hash = ""; }, pushState(){}, go(){} };
+    if(late){ auth.canAccessCached = () => false; auth.getState = () => ({ status: "loading" }); }
+    auth.subscribe = fn => { tick = fn; fn(); return () => {}; }; app.boot(); auth.subscribe = subscribe;
+    auth.canAccessCached = allowed; auth.getState = state; if(late) tick();
+    is([at()[0], app.APP.notice, app.HELD, hash, stubFor("#sheetWrap").classList.contains("in")], ["programme", false, null, "", false],
+      `a tapped notification opens Programme, not the screen that was left (${late ? "after the sign-in check" : "access known at once"})`);
+    is(store.get(`tp_sess_v1::${today}::${D}`), logged, "and the session is untouched");
+    delete sandbox.window.location; delete sandbox.window.history; app.BACK.timer = null; app.BACK.at = 0;
+    clear();
+  }
   /* A programme imported from the gate opens before `source` is set. */
   app.APP.source = null; app.openCalendarPage(); app.syncBack();
   is(tab.size, 1, "a programme just imported does");
@@ -6156,6 +6159,110 @@ console.log("\nthe session reminder is a switch in Account, off until it is tapp
   app.showRoute("home");
 }
 
+console.log("\nprogramme updates have a switch of their own in Account");
+{
+  const P = sandbox.TPPush, page = stubFor("#pageBody"), BASE = { support: "ready", on: false, busy: false, error: null };
+  const show = (updates, sub, rest) => { P.state = { ...BASE, updates, ...rest }; app.showRoute("account", sub); return page; };
+  const row = label => page.findAll(n => n.classList.contains("mrow"))
+    .find(r => r.find(n => n.classList.contains("mrow-l")).text === label);
+  const value = label => row(label).find(n => n.classList.contains("mrow-v")).text;
+  const sw = () => page.findAll(n => n.getAttribute("role") === "switch")[0];
+  const READY = { available: true, on: false }, ON = { available: true, on: true };
+  const turn = { on: P.turnOn, off: P.turnOff };
+  P.tapped = [];
+  P.turnOn = which => { P.tapped.push("on " + which); }; P.turnOff = which => { P.tapped.push("off " + which); };
+  show(undefined);
+  is([!!row("Session reminder"), row("Programme updates")], [true, undefined], "no row while the account cannot send them");
+  show({ available: false, on: false });
+  is(row("Programme updates"), undefined, "nor when the account has said so");
+  show({ available: false, on: false }, "updates");
+  assert(!sw() && /Not available yet/.test(page.text), "and its screen says so plainly");
+  show(READY, undefined, { support: "off" });
+  is(row("Programme updates"), undefined, "nor while the app has no key");
+  show(READY);
+  is([value("Programme updates"), value("Session reminder")], ["Off", "Off"], "off by default");
+  show(ON);
+  is([value("Programme updates"), value("Session reminder")], ["On", "Off"], "on without the reminder");
+  show(READY, undefined, { on: true });
+  is([value("Programme updates"), value("Session reminder")], ["Off", "On"], "and the other way round");
+  show(READY); row("Programme updates").onclick();
+  is([app.APP.sub, P.tapped], ["updates", []], "opening its screen asks for nothing");
+  is([sw().getAttribute("aria-label"), sw().getAttribute("aria-checked")], ["Programme updates", "false"], "the switch says what it is");
+  assert(/ten minutes/.test(page.text) && /until you choose/.test(page.text) && /never says what changed/.test(page.text),
+    "the screen says when it comes and that nothing changes by itself");
+  sw().onclick(); show(ON, "updates"); sw().onclick();
+  show(ON, "reminder"); is(sw().getAttribute("aria-checked"), "false", "the reminder's switch is not the same one"); sw().onclick();
+  is(P.tapped, ["on updates", "off updates", "on reminder"], "each switch turns only its own");
+  const failed = { error: { which: "updates", message: "You appear to be offline." } };
+  show(READY, "updates", failed); assert(/appear to be offline/.test(page.text), "a failure is said on its own screen");
+  show(READY, "reminder", failed); assert(!/appear to be offline/.test(page.text), "and not on the other");
+  show(READY, "updates", { support: "home-screen" });
+  assert(!sw() && /Home Screen/.test(page.text), "an iPhone browser tab is told how to get it");
+  P.turnOn = turn.on; P.turnOff = turn.off; P.tapped = [];
+  P.state = { support: "off", on: false, busy: false, error: null };
+}
+
+console.log("\ntapping the programme notification opens the programme and changes nothing");
+{
+  const A = sandbox.TPAuth, up = () => stubFor("#sheetWrap").classList.contains("in");
+  const dump = () => JSON.stringify([...store.entries()].sort());
+  const programs = sandbox.TPPrograms, access = A.canAccessCached;
+  let refreshed = 0, activated = 0;
+  sandbox.TPPrograms = sandbox.window.TPPrograms = { getState: () => ({ status: "ready", items: [], activeId: "" }),
+    refresh(){ refreshed++; }, activate(){ activated++; }, subscribe(){ return () => {}; }, init(){} };
+  const prog = loadFixture("program.v2.sample.json");
+  app.sheetClose(); app.APP.source = "personal"; store.set("tp_program_v1", JSON.stringify(prog));
+  app.showRoute("home"); const before = dump();
+  app.openFromNotice();
+  is([app.APP.route, app.APP.sub, up(), refreshed], ["programme", null, false, 1], "from another screen it opens at once, and looks for the change");
+  is([dump() === before, activated], [true, 0], "with nothing stored or taken");
+  app.showRoute("date"); app.openFromNotice();
+  is([app.APP.route, up()], ["programme", false], "a date with nothing logged has nothing to keep");
+
+  /* Mid-workout, with a set typed and not logged. */
+  const ex = app.dayExercises()[0];
+  app.showRoute("date"); app.startSession();
+  const s = app.getSession(), e = s.entries[ex.id] = { ...app.blankEntry(), ...(s.entries[ex.id] || {}) };
+  e.draft.load = "61.5"; e.draft.dirty = true; e.draft.edited = { load: true }; app.saveSession(s); app.setView("focus");
+  const typed = () => app.getSession().entries[ex.id].draft.load;
+  const where = () => [app.APP.route, app.VIEW, app.STATE.date, app.STATE.day, app.STATE.week];
+  const at = where(), kept = dump();
+  app.openFromNotice();
+  is([where(), up()], [at, true], "mid-workout the screen stays, and it asks");
+  assert(/typed sets included/.test(stubFor("#sheetCopy").text), "saying what happens to what is typed");
+  sheetButton(/Stay here/).onclick();
+  is([where(), up(), app.APP.notice, dump() === kept, typed()], [at, false, false, true, "61.5"], "staying leaves everything as it was");
+  app.openFromNotice(); sheetButton(/See it/).onclick();
+  is([app.APP.route, up(), dump() === kept], ["programme", false, true], "going opens the programme and touches no set");
+  app.showRoute("date");
+  is([typed(), app.getSession().entries[ex.id].sets.length], ["61.5", 0], "and the typed set is there on coming back, still not logged");
+
+  /* A sheet in front is finished with first. */
+  app.sheetOpen("How hard was it?", "", null); app.openFromNotice();
+  is([stubFor("#sheetTitle").text, app.APP.notice, app.APP.route], ["How hard was it?", true, "date"], "an open sheet is not replaced");
+  stubFor("#sheetWrap").classList.remove("in"); app.followNotice();
+  is(stubFor("#sheetTitle").text, "Your coach has updated your programme", "the tap is followed once it closes");
+  sheetButton(/Stay here/).onclick();
+
+  /* Signed out, then in again. */
+  A.canAccessCached = () => false; app.forgetProgram(); app.showRoute("entry"); refreshed = 0;
+  app.openFromNotice();
+  is([app.APP.route, refreshed, app.APP.notice], ["entry", 0, true], "signed out it waits at sign-in, and asks the account for nothing");
+  A.canAccessCached = () => true; app.bootSurface();
+  is([app.APP.route, app.APP.notice, refreshed], ["programme", false, 1], "and opens the programme after signing in");
+  app.bootSurface();
+  is(app.APP.route, "home", "only once");
+
+  store.delete("tp_program_v1"); app.forgetProgram(); app.APP.notice = true; app.bootSurface();
+  is(app.APP.route, "programme", "an athlete with no programme on the phone yet still gets to the library");
+  store.set("tp_program_v1", JSON.stringify(prog)); app.PROGRAM = { ...prog, meta: { ...prog.meta, block: "The sample" } };
+  app.APP.source = "sample"; app.showRoute("account"); app.openFromNotice();
+  is([app.APP.route, app.APP.source, app.PROGRAM.meta.block], ["programme", "personal", prog.meta.block], "from the sample it opens their own");
+
+  A.canAccessCached = access; sandbox.TPPrograms = sandbox.window.TPPrograms = programs;
+  loadFixture("program.v2.sample.json"); app.showRoute("home");
+}
+
 console.log("\nProgramme: block start is a row, and editing it is one tap");
 {
   loadFixture("program.v2.sample.json");
@@ -6555,7 +6662,7 @@ console.log("\nno file-format or folder wording on screen");
   assert(!WORDS.test(stubFor("#homeBody").text), "nor the hub");
   app.renderProgrammePage();
   assert(!WORDS.test(stubFor("#pageBody").text), "nor the programme screen");
-  ["", "health", "fields", "appearance", "rest", "reminder", "plates"].forEach(sub => {
+  ["", "health", "fields", "appearance", "rest", "reminder", "updates", "plates"].forEach(sub => {
     app.showRoute("account", sub);
     assert(!WORDS.test(stubFor("#pageBody").text), `nor Account${sub ? " · " + sub : ""}`);
   });
@@ -6563,6 +6670,136 @@ console.log("\nno file-format or folder wording on screen");
   assert(!WORDS.test(cards().map(n => n.text).join(" ")), "nor a finished day");
   app.exportSession();
   assert(!WORDS.test(stubFor("#toast").text), "nor the toast after saving a copy");
+}
+
+console.log("\nevery control has a spoken name");
+{
+  /* The same walk a screen reader user takes. `check` reads whatever is on screen, so a
+     control added to any of these screens is covered without being listed here. */
+  const { spoken, problems, isControl } = require("./spoken.js");
+  const make = (tag, text, attributes = {}) => Object.assign(new El(tag), { textContent: text, attributes });
+  const bad = new El("div");
+  bad.append(make("input", "", { placeholder: "90" }), make("button", ""), make("button", "×"),
+    make("button", "", { role: "switch", "aria-label": "Sleep" }), make("button", "Mon 5 Jan", { "aria-label": "Change" }));
+  is(problems(bad).length, 5, "the check sees a bare input, an empty button, a bare ×, a silent switch and a wrong name");
+
+  let seen = 0;
+  const all = {};
+  const check = (name, ...roots) => {
+    const found = roots.flatMap(problems);
+    seen += roots.reduce((n, r) => n + r.findAll(isControl).length, 0);
+    is([...new Set(found)], [], name);
+  };
+  const main = () => { const m = stubFor("#main"); m.children = []; app.renderMain(); return m; };
+  const sheet = (name, open) => { stubFor("#sheetBody").children = []; open(); check(name, stubFor("#sheetBody")); app.sheetClose(); };
+  const page = (name, go) => { go(); check(name, stubFor("#pageBody"), stubFor("#pageTitle")); };
+  const names = root => root.findAll(isControl).map(spoken);
+
+  /* What is in the markup itself, where only the source says what the name is. */
+  const markup = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, "");
+  const fixed = [...markup.matchAll(/<(button|a)\b([^>]*)>([\s\S]*?)<\/\1>/g)];
+  is(fixed.filter(m => !/aria-label="[^"]*[a-z]/i.test(m[2]) && !/[a-z]/i.test(m[3].replace(/<[^>]*>/g, ""))).map(m => m[0]), [],
+    `the ${fixed.length} controls in the markup`);
+
+  ["program.v2.sample.json", "program.sample.json"].forEach(file => {
+    const v = /v2/.test(file) ? "v2" : "v1";
+    loadFixture(file); app.APP.source = "personal";
+    app.SETTINGS = { ...app.SET_DEFAULTS, painOnWaking: true, readiness: true, sleep: true, bodyweight: true,
+      hrvNote: true, painPerExercise: true, painLabel: "Knee" };
+    app.renderHome(); check(`${v}: Today`, stubFor("#homeBody"));
+    app.VIEW = "list";
+    check(`${v}: the exercise list`, main()); checkinCard(); check(`${v}: the check-in`, stubFor("#checkinHost"));
+    sheet(`${v}: a different day`, () => app.openClaimPicker());
+    app.startSession(); app.VIEW = "focus";
+    app.dayExercises().forEach((ex, i) => {
+      app.STATE.focus = i; app.STATE.setEdit = null;
+      const walk = [main()];
+      check(`${v}: exercise ${i + 1}`, walk[0], stubFor("#pips"));
+      const inputs = setInputs(walk[0]); inputs.forEach(n => type(n, "5"));
+      const log = actionBtn(walk[0], /^Log set|^Round|^Save/); if(log) log.onclick();
+      check(`${v}: exercise ${i + 1}, once something is logged`, main());
+      app.STATE.setEdit = 0;
+      check(`${v}: exercise ${i + 1}, changing a set`, main());
+      app.STATE.setEdit = null;
+      const plates = buttonOf(main(), /^Plates$/);
+      if(plates && !i) sheet(`${v}: plates`, () => plates.onclick());
+    });
+    sheet(`${v}: finishing`, () => app.confirmFinish());
+    app.VIEW = "list"; app.sealSession(); check(`${v}: a finished day`, main());
+  });
+
+  [["45 sec hard / 75 sec easy", "6", "Bike intervals"], ["5 burpees + 10 swings", "3 rounds", "Circuit"],
+   ["As many rounds as possible in 12 min: 5 burpees + 10 swings", "1", "AMRAP 12 min"],
+   ["10 burpees + 20 swings", "1", "For time"], ["3", "5", "Clean EMOM every 90 sec"]].forEach(([reps, sets, name]) => {
+    loadSynthetic([{ reps, sets, name }]); app.STATE.focus = 0;
+    check(`conditioning: ${name}`, main());
+    const go = buttonOf(stubFor("#main"), /^Round 1|^Log set/);
+    if(go) { go.onclick(); check(`conditioning: ${name}, one in`, main()); app.STATE.setEdit = 0;
+      check(`conditioning: ${name}, changing one`, main()); app.STATE.setEdit = null; }
+  });
+
+  loadFixture("program.v2.sample.json");
+  const today = app.todayISO();
+  sheet("RPE", () => app.openRpePicker("", "RPE 7", () => {}));
+  sheet("another activity", () => app.openActivitySheet(today, null));
+  sheet("removing a session", () => app.confirmRemoveSession());
+  sheet("health data consent", () => app.openConsentSheet());
+  sheet("starting a block", () => app.offerBlockStart({ monday: app.mondayOf(today), why: "now", prev: null, prevEnd: null }));
+  page("the calendar", () => app.showRoute("calendar"));
+  page("the programme", () => app.openProgrammePage());
+  page("a planned session", () => app.openPlanSub("session", { block: app.blocks()[0].key, week: 1, day: app.PROGRAM.meta.days[0] }));
+  app.anchorEditing = true;
+  const start = app.blockStartRow(); check("the block start", start); app.anchorEditing = false;
+  page("Account", () => app.showRoute("account"));
+  const push = sandbox.TPPush.state; sandbox.TPPush.state = { support: "ok", on: true, busy: false, error: null };
+  ["health", "fields", "appearance", "rest", "reminder", "plates"].forEach(sub => page(`Account · ${sub}`, () => app.showRoute("account", sub)));
+  sandbox.TPPush.state = push;
+  {
+    const body = new El("div"), parts = { "#authBody": body };
+    const ui = require("../js/auth-ui.js").createAuthUI(
+      { ...app.document, querySelector: q => parts[q] || (parts[q] = new El("div")) },
+      { getState: () => ({ status: "signed-out", user: null, owner: null, error: null }), subscribe: () => () => {}, signInWithGoogle(){} });
+    ["sign-in", "recovery", "set-password"].forEach(mode => { ui.open(mode); check(`signing in · ${mode}`, body); });
+  }
+  assert(seen > 500, `${seen} controls read`);
+
+  console.log("\na spoken name keeps up with its control");
+  loadFixture("program.v2.sample.json");
+  const ex = app.dayExercises()[0]; app.STATE.focus = 0; app.startSession();
+  main(); app.renderHeader();
+  const pip = pips()[0];
+  is(spoken(pip), `Exercise 1: ${ex.name}, not started`, "an untouched exercise's number says so");
+  assert(!pip.title, "and its name is not read a second time as a tooltip");
+  const s = app.getSession();
+  app.commitSet(Object.assign(app.entryFor(s, ex), { draft: { ...app.blankDraft(), load: "60", reps: "5", dirty: true } }), "", s);
+  app.saveSession(s);
+  is(spoken(pips()[0]), `Exercise 1: ${ex.name}, started`, "logging a set changes it");
+  assert(pips()[0] === pip, "on the same button, which is never rebuilt");
+  app.markDone(app.entryFor(s, ex)); app.saveSession(s);
+  is(spoken(pip), `Exercise 1: ${ex.name}, finished`, "and so does finishing");
+  assert(/^Week 1 · .*, .*\. Train a different week or day$/.test(attrOf("#ctxBtn")), "the header reads its own line, then what it does");
+
+  app.VIEW = "list";
+  const card = exCards()[1], rx = app.dayExercises()[1];
+  assert(spoken(card).startsWith(`Open ${rx.name}, `) && spoken(card).includes(`${rx.sets} × ${rx.reps}`),
+    "an exercise in the list says what is prescribed, not only its name");
+
+  const waking = app.getSession(); waking.session.amPainOnWaking = "5"; app.saveSession(waking);
+  app.SETTINGS.painOnWaking = true; app.SETTINGS.painLabel = "Knee";
+  app.showRoute("calendar");
+  const day = stubFor("#pageBody").findAll(n => n.getAttribute("aria-current") === "date");
+  is(day.length, 1, "the calendar marks one day as today");
+  assert(/knee pain on waking 5/.test(spoken(day[0])), "and a day with a pain mark says the score");
+
+  const field = stubFor("#checkinHost"); app.VIEW = "list"; checkinCard();
+  assert(names(field).includes("Knee pain on waking, 0 to 10"), "a score says its scale");
+
+  sandbox.TPPrograms = sandbox.window.TPPrograms = { getState: () => ({ items: [{ id: "a", current: false }], activeId: "a" }) };
+  app.paintTabs(); is(attrOf("#tabProgramme"), "Programme, update available", "the dot on the Programme tab is spoken");
+  sandbox.TPPrograms.getState = () => ({ items: [], activeId: "" });
+  app.paintTabs(); is(attrOf("#tabProgramme"), "Programme", "and goes when the dot does");
+  delete sandbox.TPPrograms; delete sandbox.window.TPPrograms;
+  function attrOf(sel){ return stubFor(sel).getAttribute("aria-label"); }
 }
 
 console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");

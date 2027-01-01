@@ -1,5 +1,5 @@
 /* Training Tracker service worker — offline app shell */
-const CACHE = "tp-tracker-v44";
+const CACHE = "tp-tracker-v45";
 const SHELL = [
   "./",
   "./index.html",
@@ -72,20 +72,33 @@ self.addEventListener("fetch", (e) => {
    withdraws the permission from an app that receives a push and shows nothing. */
 const NOTICES = {
   "session-open": { title: "Your workout is still open",
-    body: "Tap to finish it. Already finished? Opening the app saves it." }
+    body: "Tap to finish it. Already finished? Opening the app saves it." },
+  "programme-update": { title: "Your coach has updated your programme",
+    body: "Tap to see it. Nothing changes until you choose to use it." }
 };
+/* A coach works at any hour, so at night, by this phone's own clock, this one makes no sound. */
+function quiet(kind) {
+  const hour = new Date().getHours();
+  return kind === "programme-update" && (hour < 7 || hour >= 21);
+}
 self.addEventListener("push", (e) => {
   let kind = "";
   try { kind = String(e.data.json().kind || ""); } catch (_) {}
   const note = NOTICES[kind] || { title: "Training Tracker", body: "Tap to open the app." };
-  e.waitUntil(self.registration.showNotification(note.title,
-    { body: note.body, tag: kind || "app", icon: "./icon-192.png" }));
+  const options = { body: note.body, tag: kind || "app", icon: "./icon-192.png" };
+  if (quiet(kind)) options.silent = true;
+  e.waitUntil(self.registration.showNotification(note.title, options));
 });
+/* The title says which one was tapped: an iPhone does not promise to hand back a tag or data.
+   An open app is asked, never navigated, because loading a page would drop what is on it. */
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const home = self.registration.scope;
+  const programme = e.notification.title === NOTICES["programme-update"].title;
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => c.url.startsWith(home));
-    return open ? open.focus() : self.clients.openWindow(home);
+    if (!open) return self.clients.openWindow(programme ? home + "#programme" : home);
+    if (programme) open.postMessage({ type: "open-programme" });
+    return open.focus();
   }));
 });

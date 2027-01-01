@@ -9,11 +9,12 @@ const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
 const handlers = {};
 const shown = [], opened = [], focused = [];
-let windows = [];
+let windows = [], hour = 12;
 
 const context = {
   URL,
   Promise,
+  Date: class extends Date { getHours() { return hour; } },
   self: {
     location: { origin: "http://localhost:8000" },
     addEventListener(type, handler) {
@@ -123,6 +124,36 @@ async function tap() {
     { url: "http://localhost:8000/workout/index.html", focus: async () => focused.push("app") }];
   await tap();
   assert.deepEqual([focused, opened.length], [["app"], 1], "or brings it forward if it is already open");
+
+  /* The one about the programme: its own words, and a tap that opens the Programme screen. */
+  const [update] = await push({ json: () => ({ kind: "programme-update", title: "Invented block", body: "Knee" }) });
+  assert.equal(update.title, "Your coach has updated your programme");
+  assert.equal(update.body, "Tap to see it. Nothing changes until you choose to use it.",
+    "the words are fixed here, whatever the server sends");
+  assert.deepEqual([update.tag, update.silent], ["programme-update", undefined], "apart from the reminder's");
+  for (const [at, silent] of [[6, true], [7, undefined], [20, undefined], [21, true], [23, true], [0, true]]) {
+    hour = at;
+    assert.equal((await push({ json: () => ({ kind: "programme-update" }) }))[0].silent, silent, `at ${at}:00 on this phone`);
+    assert.equal((await push({ json: () => ({ kind: "session-open" }) }))[0].silent, undefined, "the reminder keeps its sound");
+  }
+
+  /* iPhone: nothing but the title is sure to come back with the tap. */
+  async function tapOn(title) {
+    let done;
+    handlers.notificationclick({ notification: { title, close() {} }, waitUntil(value) { done = value; } });
+    await done;
+  }
+  windows = []; opened.length = 0;
+  await tapOn(update.title); await tapOn(note.title);
+  assert.deepEqual(opened, ["http://localhost:8000/workout/#programme", "http://localhost:8000/workout/"],
+    "with the app closed it opens at the programme, and the reminder still at Home");
+  const told = []; focused.length = 0;
+  windows = [{ url: "http://localhost:8000/workout/", postMessage: message => told.push(message.type),
+    focus: async () => focused.push("app"), navigate() { throw new Error("an open app is never reloaded"); } }];
+  await tapOn(update.title);
+  assert.deepEqual([told, focused, opened.length], [["open-programme"], ["app"], 2], "an open app is asked, then brought forward");
+  await tapOn(note.title);
+  assert.deepEqual([told.length, focused.length], [1, 2], "and the reminder only brings it forward");
 
   console.log("Service-worker boundary and notification tests passed.");
 })().catch(error => { console.error(error); process.exit(1); });
