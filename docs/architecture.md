@@ -76,7 +76,7 @@ settings change is written locally and then staged the same way.
 The inline workout script is organised in banner-delimited sections. **The order below is the
 order in the file** — keep additions in the matching section, and if you add one, add it here.
 
-1. **helpers** — `$(sel)`, `el(tag, props, kids)`, `toast()`, `slug()`, `showRoute()` and the `open*Page()` helpers, `bootSurface()`, cached-programme entry, `openFromNotice()`/`followNotice()` (a tapped programme notification) and explicit sample entry.
+1. **helpers** — `$(sel)`, `el(tag, props, kids)`, `toast()`, `slug()`, `showRoute()` and the `open*Page()` helpers, `savePlace()`/`restorePlace()`, `bootSurface()`, cached-programme entry, `openFromNotice()`/`followNotice()` (a tapped programme notification) and explicit sample entry.
 2. **local calendar days** — `isoOf()`, `todayISO()`, `parseISO()`, `addDays()`, `weekdayOf()`, `mondayOf()`, `daysBetween()`. **Every date in the app is a local calendar day, never a UTC instant**: `new Date("2026-01-01")` parses as midnight UTC and lands on 31 December west of Greenwich, which would shift a whole block by a day. Nothing may reach for `Date.parse`, and `daysBetween()` rounds because a DST boundary makes the raw difference 23 or 25 hours.
 3. **settings** — `FIELD_DEFS`, the two scopes (`ACCOUNT_KEYS` / `DEVICE_KEYS`), `loadSettings()` (which also migrates a pre-split install), `saveSettings()` (device half), `setSetting(key, value)` — **the only way to write a setting** — `applyAccountSettings()` (folds the account record and consent into `SETTINGS`), `preference(key)` (the athlete's own choice before consent gates it), `adoptAccountSettings()`/`repaintTracked()`, `painLbl()`/`painLblShort()`, `restCueRow()` (the device-scoped cue switch), `reminderState()`/`updatesState()`, `noticeSwitch()`, `renderUpdates(host)` and `renderReminder(host)` (the two notification screens) and `latestSet()` (the session with the latest logged set, which is all the reminder reads), `renderFields(host)`, `plateConfigOf()`/`renderPlates(host)` (the plate calculator's own bar weight and plates — equipment, not a tracked field, so it isn't in `FIELD_DEFS`).
 4. **health-data consent** — `CONSENT_VERSION`, `consentInForce()`, `healthAllowed()` (true signed out), `consentChanged()` (re-derives the gated fields and rebuilds a surface only when they changed), `decideConsent()`, `maybeAskConsent()`/`openConsentSheet()` (the one-time prompt), `renderConsent(host)` (the Account panel).
@@ -127,7 +127,30 @@ it from what is on screen, `syncBack()` brings history level after every screen 
 screen. **Anything new that opens on top of something else must be counted in `backDepth()` and closed
 in `stepBack()`.** An entry is only ever pushed after a tap, never while answering Back: Chrome skips
 entries added without one, and the next Back would leave the app. Forward does nothing. A reload keeps
-the old entries, and the first `syncBack()` steps back over them.
+the old entries, which fit the screen it returns to; `syncBack()` steps back over any left over, and waits
+while that screen is still to come.
+
+## Refreshing
+
+A refresh (pulling down on a phone) comes back to the same screen; a launch starts on Home. The difference
+is `sessionStorage`, which outlives one and not the other. `savePlace()` runs at the top of `syncBack()`,
+so after every screen change and tap, and again as the page is left (`pagehide`, or hidden). It writes `tp_place_v1`: the route, its sub-screen, the client or planned session
+open, and the date, week, day and exercise. It holds ids only, nothing typed, logged or read. `HELD` is what
+the last page left. It waits out the sign-in check, and `bootSurface()` hands it to `restorePlace()`, or
+drops it if the check ends without access.
+
+A place must never show an out-of-date day, so:
+
+- **It counts for a minute after the page was left** (`PLACE_MS`). A phone also reloads an app it dropped
+  while idle, and that starts on Home like a launch.
+- **A session opened on an earlier day is not returned to.** `OPENED_ON` is set on entering the date view,
+  not by later taps, so one left open overnight refreshes to Home.
+- **A stored session still says its own week and day, and a suggestion is worked out afresh.** The place
+  supplies them only for a day picked by hand (`PICKED`) and not started, which is recorded nowhere else.
+- The exercise comes back only under the same week, day and block, because exercise ids repeat.
+- **A tapped programme notification that opens the app wins** over the place.
+- Anything gone in the meantime falls back: an exercise to its session, a day to what its date resolves to.
+- An open sheet, the sample programme and the scroll position are not kept.
 
 ## State model
 
@@ -140,15 +163,15 @@ APP = { surface: "profile" | "workout", route: "entry" | "home" | "calendar" | "
 SCHEDULE = { anchorMonday: "2026-07-27", weeks: 6, days: [{ label, weekday }], inOrder: false } | null
 ```
 
-`APP` is runtime-only. A cold start always resolves through `bootSurface()` — the entry gate for a
-guest, the hub for a known owner. `source` selects the personal or demo local namespace while a
+`APP` is runtime-only. Every start resolves through `bootSurface()` — the entry gate for a
+guest, the hub for a known owner, or the same screen after a [refresh](#refreshing). `source` selects the personal or demo local namespace while a
 workout is open; `from` is where a jump to the date view came from, so back returns there rather
 than always to the hub (one level, because there is nothing deeper to remember). `surface` is derived from `route` and read by the boot/export paths.
 
 **`STATE.date` is primary, and `week`/`day`/`block` are derived from it** — read off the claim when a
-session is stored on that date, otherwise the schedule's suggestion. The position is never stored separately: a stored
+session is stored on that date, otherwise the schedule's suggestion. The position is never stored where a later launch could read it: a stored
 position can disagree with the claim, and when it does it puts the wrong week's prescriptions on
-screen. `tp_pos_v1` is retired and survives only in `LEGACY_KEYS`, which cleans it up. The date always starts at **today**, because a screen
+screen. `tp_pos_v1` is retired and survives only in `LEGACY_KEYS`, which cleans it up. A launch always starts at **today**, because a screen
 that silently shows another day gets you doing the wrong session.
 
 `focus` is the index of the exercise shown in Log view. On a cold start, and whenever the week, day or
