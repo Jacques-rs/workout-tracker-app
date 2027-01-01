@@ -12,6 +12,7 @@
  *   - switching off and signing out take the phone's address off the server, offline included
  *   - a signed-out, offline or unconfigured phone never reaches the network
  *   - programme updates and the reminder share one address, which goes only when both are off
+ *   - a switch changed in another open tab is followed, so neither tab undoes the other
  *   - programme updates are not offered until the account's side is ready for them
  *
  * The Account screen is covered by apptest.js, the sender by pushsendertest.mjs, and the
@@ -107,6 +108,7 @@ function harness(options) {
     savedId: key => h.ids[key] || ""
   };
   h.push = store.createPushStore({ auth, sessions, storage,
+    watch: fn => { h.otherTab = record => { if (record) cells.set("tp_push_v1", JSON.stringify(record)); else cells.delete("tp_push_v1"); fn(); }; },
     publicKey: options.key === undefined ? KEY : options.key,
     now: () => new Date(h.now).getTime(),
     device: { ...(options.device || PHONE),
@@ -387,6 +389,24 @@ const open = (local, key) => ({ key: key || "tp_sess_v1::a", lastSetAt: at(local
     await h.settle();
     const at1 = h.names().indexOf("schedule_session_reminder"), at2 = h.names().indexOf(FLAG);
     assert(at1 > 0 && at2 > at1, "the reminder is always dealt with first");
+  }
+
+  console.log("\na switch changed in another open tab");
+  {
+    const h = harness({ rows: [], last: open("2027-01-12T17:30:00"), ids: { "tp_sess_v1::a": "session-1" } });
+    await h.settle(); let told = 0; h.push.subscribe(() => told++);
+    h.otherTab({ on: false, id: "phone-9", drop: [], updates: true });
+    is([updates(h).on, told], [true, 1], "one turned on there shows as on here");
+    h.otherTab({ on: false, id: "phone-9", drop: [], updates: true });
+    is(told, 1, "and nothing is redrawn when nothing changed");
+    await h.push.turnOn(); await h.settle();
+    is([h.record().on, h.record().updates], [true, true], "turning the other on here keeps both");
+    h.otherTab({ on: false, id: "phone-9", drop: [] });
+    is([h.push.getState().on, updates(h).on], [false, false], "both turned off there are off here");
+    const before = h.calls.length;
+    await h.push.turnOn(); await h.push.turnOn("updates"); await h.settle();
+    is(h.names().slice(before), [SAVE, "schedule_session_reminder", FLAG],
+      "and turning them on again here tells the account again");
   }
 
   console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
