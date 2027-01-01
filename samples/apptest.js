@@ -246,7 +246,7 @@ function loadSynthetic(exercises){
   sandbox.window.scrollY=0;sandbox.window.pageYOffset=0;
   const day="Day 1 (Mon) - Circuit test";
   const rows=exercises.map((e,i)=>({id:`w1d1e${i+1}`,week:1,day,name:e.name||`Circuit ${i+1}`,
-    sets:e.sets,reps:e.reps,load:e.load||"",rpe:e.rpe||"RPE 7",tempo:"",rest:"",
+    sets:e.sets,reps:e.reps,load:e.load||"",rpe:e.rpe||"RPE 7",tempo:"",rest:e.rest||"",
     logHint:e.logHint||"",focus:"",progression:""}));
   app.loadProgram({meta:{schema:"tp-program-2",block:"Circuit fixture",athlete:"Sample",
     athleteId:"sample",weeks:1,version:1,days:[day]},exercises:rows});
@@ -268,7 +268,7 @@ function pips(){ return stubFor("#pips").children.filter(n => n.nodeType === 1);
 function logCardNode(){ app.setView("focus"); return exCards()[0]; }
 function setInputs(c){ return c.findAll(n => n.classList.contains("setgrid")).flatMap(g => g.findAll(n => n.tagName === "INPUT")); }
 /* One per set: a row for strength work, a chip for rounds. */
-function chipsOf(c){ return c.findAll(n => n.classList.contains("setrow") || n.classList.contains("setchip")); }
+function chipsOf(c){ return c.findAll(n => n.classList.contains("setrow")); }
 /* Both action rows carry the .setactions class, so this keeps finding every button one
    level deep even though the primary and the quieter actions are now separate rows. */
 function actionBtn(c, re){ return c.findAll(n => n.classList.contains("setactions")).flatMap(a => a.children).find(b => re.test(b.text)); }
@@ -477,7 +477,7 @@ console.log("\nprescribedSets — plain integers, ranges, and prose");
   is(app.prescribedSets({}), 1, "missing sets falls back to one set");
 }
 
-console.log("\nadaptive circuit logging modes");
+console.log("\nwhat kind of circuit it is");
 {
   const fixed={sets:"4 rounds",reps:"200 m row + 15 KB swing + 10 pull-ups"};
   const forTime={sets:"3 rounds for time",reps:"300 m row + 12 KB swing"};
@@ -485,10 +485,10 @@ console.log("\nadaptive circuit logging modes");
   const emom={sets:"EMOM 12",reps:"Min 1 row; min 2 KB swing; repeat"};
   const ladder={sets:"21-15-9",reps:"KB swing + burpee"};
   is(app.circuitOf(fixed),{kind:"rounds",target:4,defaultMode:"quick",label:"Rounds"},
-    "fixed rounds default to one-tap round counting");
+    "fixed rounds are tapped off");
   is(app.circuitOf(forTime).target,3,"rounds-for-time keeps its prescribed round count");
-  is(app.circuitOf(forTime).defaultMode,"final","rounds-for-time defaults to the finish result, not live tapping");
-  is(app.circuitOf(amrap).defaultMode,"final","AMRAP defaults to final-result logging");
+  is(app.circuitOf(forTime).defaultMode,"quick","…and is tapped off too");
+  is(app.circuitOf(amrap).defaultMode,"final","an AMRAP is one result");
   is(app.circuitOf(emom).minutes,12,"EMOM duration is understood");
   is(app.circuitOf({sets:"12 min AMRAP"}).minutes,12,"duration-first AMRAP wording is understood");
   is(app.circuitOf(ladder).kind,"ladder","descending ladders use the circuit logger");
@@ -497,60 +497,436 @@ console.log("\nadaptive circuit logging modes");
   is(app.circuitParts({reps:"200 m row, 15 kg KB swing, 10 pull-ups"}),
     ["200 m row","15 kg KB swing","10 pull-ups"],"comma-separated rounds read just as clearly");
   const legacyCircuit=app.blankEntry();legacyCircuit.reps="Time 10:22";legacyCircuit.load="16";
-  app.circuitState(legacyCircuit,forTime);app.syncFinalCircuit(forTime,legacyCircuit);
+  app.circuitState(legacyCircuit,forTime);app.saveWhole(forTime,legacyCircuit);
   is(legacyCircuit.reps,"Time 10:22","opening the new result editor preserves a legacy circuit headline");
 
-  const rows=loadSynthetic([{...fixed,name:"Fixed circuit",load:"15 kg KB",logHint:"Time; RPE at finish"},
-    {...amrap,name:"AMRAP circuit",load:"16 kg KB"},
-    {...fixed,name:"Detailed circuit",load:"15 kg KB"}]);
-  app.STATE.focus=0;
-  let C=logCardNode();
-  assert(/Quick rounds/.test(C.text),"the adaptive mode is visible without extra fields");
-  const round=buttonOf(C,/Complete round 1 of 4/);assert(!!round,"quick mode has one large round action");
-  round.onclick();
-  let e=app.getSession().entries[rows[0].id];
-  is(e.sets[0].reps,"As prescribed","a quick tap records an explicit completed-as-prescribed round");
-  is(e.reps,"1 round","the flat circuit summary remains useful to older readers");
-  is(app.statusLine(rows[0],e),"1 of 4 rounds completed","Overview speaks in rounds, not strength sets");
-  assert(!("circuit" in app.buildSessionExport().entries[0]),"circuit UI bookkeeping never reaches export");
+}
 
-  app.goFocus(1);C=logCardNode();
-  assert(/Final result/.test(C.text),"AMRAP opens directly on its final-result form");
-  const resultInputs=C.findAll(n=>n.classList.contains("circuitresult")).flatMap(g=>g.findAll(n=>n.tagName==="INPUT"));
-  is(resultInputs.map(i=>i.getAttribute("placeholder")),["e.g. 4","e.g. 12","0","Only if different","Optional finish note"],
-    "the final-result fields stay in a fast, predictable order");
-  type(resultInputs[0],"4");
-  is(app.getSession().entries[rows[1].id].circuit.rounds,"4","the rounds field autosaves independently");
-  type(resultInputs[1],"12");
-  is(app.getSession().entries[rows[1].id].circuit.extra,"12","the extra-reps field autosaves independently");
-  is(app.getSession().entries[rows[1].id].reps,"4 rounds + 12 reps","AMRAP fields serialize to a clear flat result");
-  buttonOf(C,/Save result & next/).onclick();
-  const exportedAmrap=app.buildSessionExport().entries[1];
-  is(exportedAmrap.sets,[],"a final-result circuit does not fabricate per-round rows");
-  is(exportedAmrap.reps,"4 rounds + 12 reps","the final result survives completion and export");
+console.log("\none conditioning screen");
+{
+  const entry = ex => app.getSession().entries[ex.id];
+  const out = i => app.buildSessionExport().entries[i || 0];
+  const press = re => { const b = buttonOf(logCardNode(), re); assert(!!b, `there is a ${re} button`); if(b) b.onclick(); };
+  const has = re => !!buttonOf(logCardNode(), re);
+  const box = n => logCardNode().findAll(x => x.classList.contains("circuitresult"))[0].findAll(x => x.tagName === "INPUT")[n];
+  const fields = () => logCardNode().findAll(x => x.classList.contains("circuitresult")).flatMap(labelsIn);
+  const states = () => chipsOf(logCardNode()).filter(x => x.getAttribute("data-state") !== "whole").map(x => x.getAttribute("data-state"));
+  const row = re => logCardNode().findAll(x => x.classList.contains("setrow") && x.tagName === "BUTTON").find(x => re.test(x.text));
+  const main = () => logCardNode().findAll(x => x.classList.contains("stick"))[0].text;
+  const setup = (...rows) => { const made = loadSynthetic(rows); app.sheetClose(); app.STATE.focus = 0; app.STATE.setEdit = null; return made; };
+  const round = (set, over) => ({ set, load: "", reps: "As prescribed", rpe: "", painDuring: "", note: "", ...over });
+  const said = () => stubFor("#toast").text;
 
-  C=logCardNode();buttonOf(C,/Change/).onclick();sheetButton(/^Round details/).onclick();
-  C=logCardNode();assert(/Round details/.test(C.text),"the quiet override switches to per-round details");
-  chooseRpe(C,8.5);
-  is(app.getSession().entries[rows[2].id].draft.rpe,"8.5","a detailed-round RPE survives the picker redraw");
-  app.goFocus(1);
-  let detailed=app.getSession().entries[rows[2].id];
-  is(detailed.sets.length,0,"navigating away never logs a typed detailed round");
-  is(detailed.draft.rpe,"8.5","…it stays typed");
-  is(app.statusLine(rows[2],detailed),"Round 1 typed, not logged","…and Overview says so");
-  app.goFocus(2);C=logCardNode();buttonOf(C,/Log round 1/).onclick();
-  detailed=app.getSession().entries[rows[2].id];
-  is(detailed.sets[0].rpe,"8.5","the Log tap commits the typed round");
-  is(detailed.sets[0].reps,"As prescribed","that round still identifies the completed circuit work");
+  /* Rounds, one tap each. */
+  let [ex] = setup({ sets: "3 rounds", reps: "5 cleans + 15 cal bike", logHint: "Knee pain" }, { sets: "3", reps: "5", name: "Row" });
+  assert(!/Logging mode|Quick rounds|Round details|Final result/.test(logCardNode().text), "there is no mode to choose");
+  is(states(), ["current", "todo", "todo"], "every planned round has a row");
+  assert(!row(/Total time/), "no total time before there is a round");
+  is(main(), "Round 1 of 3 done", "the main button says what the tap means");
+  press(/^Round 1 of 3 done$/);
+  is([entry(ex).sets, out().reps], [[round(1)], "1 round"], "one tap logs one round as prescribed");
+  assert(/^\d{4}/.test(app.getSession().lastSetAt), "and starts the rest clock");
+  is(questionIn(logCardNode()), "", "nothing is asked between rounds");
+  app.goFocus(0);
+  is(states(), ["done", "current", "todo"], "a reload mid-circuit comes back to the next round");
 
-  app.goFocus(0);C=logCardNode();
-  buttonOf(C,/Complete round 2 of 4/).onclick();
-  C=logCardNode();buttonOf(C,/Complete round 3 of 4/).onclick();
-  C=logCardNode();buttonOf(C,/Complete final round/).onclick();
-  is(stubFor("#sheetTitle").text,"Finish circuit","the final planned round opens one compact finish sheet");
-  app.sheetClose();C=logCardNode();
-  assert(!!buttonOf(C,/Complete another round/),"dismissing finish details cannot log the final round twice");
-  is(app.getSession().entries[rows[0].id].sets.length,4,"exactly four quick rounds remain committed");
+  /* A finished round opens its details, and only Save writes them. */
+  row(/Round done/).onclick();
+  is(fields(), ["Time or split", "Load, if changed", "RPE", "Knee pain", "Note"], "a round opens time, load, effort, pain and note");
+  is(box(0).value, "", "'As prescribed' is not shown as if it were a time");
+  type(box(0), "1:42"); type(box(1), "62,5"); type(box(3), "felt fine");
+  is(entry(ex).sets[0], { ...round(1), edit: entry(ex).sets[0].edit }, "typing does not touch the logged round");
+  assert(/changed, not saved/.test(app.statusLine(ex, entry(ex))), "and the list says it is not saved");
+  press(/^Cancel$/);
+  is(entry(ex).sets, [round(1)], "Cancel really cancels");
+  row(/Round done/).onclick();
+  type(box(0), "1:42"); type(box(1), "62,5"); chooseRpe(logCardNode(), 8);
+  const C = logCardNode(); type(painInputIn(C), "55");
+  assert(/0 to 10/.test(painWarning(C)), "an impossible pain score is refused");
+  type(painInputIn(C), "3"); press(/^Save round 1$/);
+  is(entry(ex).sets, [round(1, { reps: "1:42", load: "62,5", rpe: "8", painDuring: "3" })], "Save keeps them all");
+  assert(/1:42 · 62,5 kg · RPE 8 · pain 3/.test(row(/Round done/).text), "and the row says them");
+  row(/Round done/).onclick(); type(box(0), ""); press(/^Save round 1$/);
+  is(entry(ex).sets[0].reps, "As prescribed", "a cleared time is a round as prescribed again");
+
+  /* The whole circuit: last round, time, effort, pain. */
+  press(/^Round 2 of 3 done$/);
+  row(/Total time/).onclick(); type(box(0), "9:99");
+  is([entry(ex).circuit.time, out().reps], ["", "2 rounds"], "a typed total time is not in the file until it is saved");
+  is(app.typedDrafts(app.getSession()).length, 1, "but Finish session asks about it");
+  press(/^Cancel$/);
+  press(/^Round 3 of 3 done$/);
+  is([entry(ex).done, app.STATE.focus, out().reps], [true, 0, "3 rounds"], "the last planned round finishes it, and the screen stays");
+  is(main(), "Next: Row", "the next tap moves on");
+  assert(/whole circuit/.test(questionIn(logCardNode())), "effort is asked once, for the whole circuit");
+  answer(logCardNode(), 7);
+  assert(/Knee pain/.test(questionIn(logCardNode())), "then pain, because this exercise tracks it");
+  answer(logCardNode(), 2);
+  is([questionIn(logCardNode()), out().rpe, out().painDuring], ["", "7", "3"],
+    "the answer is the headline effort over a harder round; pain is the highest given");
+  is(out().sets[0].rpe, "8", "and the round keeps its own");
+  row(/Total time/).onclick(); type(box(0), "11:40"); press(/^Save$/);
+  is([out().reps, entry(ex).done], ["3 rounds · 11:40", true], "total time joins the headline and the circuit stays finished");
+  row(/Effort/).onclick(); chooseRpe(logCardNode(), 9); press(/^Save$/);
+  is(out().rpe, "9", "the whole-circuit effort can be changed later");
+  is(JSON.stringify(out()).includes("circuit"), false, "none of the bookkeeping is exported");
+
+  /* Add a round and Reopen are different things. */
+  assert(has(/^Add a round$/) && !has(/Reopen/), "with every round done there is only Add a round");
+  press(/^Add a round$/);
+  is([main(), states()], ["Round 4 of 4 done", ["done", "done", "done", "current"]], "which adds one");
+  press(/^Remove$/);
+  is([entry(ex).done, states().length], [true, 3], "taking it back leaves the circuit finished");
+  press(/^Add a round$/); press(/^Round 4 of 4 done$/);
+  is([entry(ex).done, out().reps], [true, "4 rounds · 11:40"], "an extra round can be done");
+  logCardNode().findAll(x => x.classList.contains("setrow") && /Round done/.test(x.text))[3].onclick();
+  const del = buttonOf(logCardNode(), /^Remove round$/); del.onclick();
+  is(entry(ex).sets.length, 4, "removing a finished round takes a second tap"); del.onclick();
+  is([entry(ex).sets.length, app.targetSets(ex, entry(ex)), entry(ex).done, out().reps, states().length],
+    [3, 3, true, "3 rounds · 11:40", 3], "an extra round comes off whole, and all planned rounds are still finished");
+
+  [ex] = setup({ sets: "4 rounds", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });
+  press(/^Round 1 of 4 done$/); press(/^Round 2 of 4 done$/);
+  press(/^End after 2 of 4$/); sheetButton(/^End after 2 rounds$/).onclick();
+  is([entry(ex).done, app.STATE.focus, states()], [true, 0, ["done", "done"]], "ended early, it keeps what was done");
+  assert(/whole circuit/.test(questionIn(logCardNode())), "and still asks about it");
+  assert(has(/^Reopen circuit$/) && !has(/^Add a round$/), "with rounds left there is only Reopen");
+  press(/^Reopen circuit$/);
+  is([states(), app.targetSets(ex, entry(ex)), entry(ex).done], [["done", "done", "current", "todo"], 4, true],
+    "which brings back the planned rounds and changes nothing");
+  press(/^Add a round$/);
+  is([states().length, entry(ex).done], [5, false], "an opened circuit takes an extra round straight away");
+  press(/^Remove$/);
+  is([states().length, entry(ex).done], [2, true], "and taking it off leaves the circuit finished as it was");
+  press(/^Reopen circuit$/);
+  press(/^Round 3 of 4 done$/);
+  is([entry(ex).done, entry(ex).sets.length], [false, 3], "the next round makes it unfinished");
+  row(/Round done/).onclick();
+  let gone = buttonOf(logCardNode(), /^Remove round$/); gone.onclick(); gone.onclick();
+  is([entry(ex).sets.map(r => r.set), entry(ex).done], [[1, 2], true], "a planned round can be removed too, and back at what was finished it is finished");
+
+  [ex] = setup({ sets: "4 rounds", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });
+  press(/^Skip exercise$/); sheetButton(/^Skip exercise$/).onclick();
+  is([entry(ex).done, entry(ex).sets.length, app.STATE.focus], [true, 0, 1], "a skipped circuit logs nothing and moves on");
+  app.goFocus(0); press(/^Reopen circuit$/);
+  is([states()[0], questionIn(logCardNode())], ["current", ""], "and can be opened again");
+
+  [ex] = setup({ sets: "20 rounds", reps: "5 burpees" });
+  is([states().length, app.prescribedSets(ex)], [20, 20], "a long circuit keeps every round it was given");
+
+  /* Rounds for time: rounds, then the time. */
+  [ex] = setup({ sets: "2 rounds for time", reps: "300 m row" });
+  press(/^Round 1 of 2 done$/); press(/^Round 2 of 2 done$/);
+  row(/Total time/).onclick(); type(box(0), "12:34"); press(/^Save$/);
+  is([out().reps, out().sets.length], ["2 rounds · 12:34", 2], "rounds for time are tapped off, with the time in the headline");
+
+  /* One result box. */
+  const result = (sets, typed, says) => {
+    [ex] = setup({ sets, reps: "10 burpees" }, { sets: "3", reps: "5", name: "Row" });
+    is(logCardNode().findAll(x => x.classList.contains("circuitresult")).length, 1, `${sets}: one result box`);
+    Object.entries(typed).forEach(([i, v]) => type(box(i), v));
+    is([out().reps, entry(ex).done], ["", false], `${sets}: nothing is logged by typing`);
+    is(app.statusLine(ex, entry(ex)), "Result typed, not logged", `${sets}: and the list says so`);
+    is(main(), "Save result · " + says, `${sets}: the button says what it will log`);
+    app.goFocus(0);
+    is(box(0).value, Object.values(typed)[0], `${sets}: a reload keeps what was typed`);
+    press(/^Save result/);
+    is([out().reps, out().sets, entry(ex).done, app.STATE.focus], [says, [], true, 0], `${sets}: one tap saves it, with no made-up rounds`);
+    assert(/whole circuit/.test(questionIn(logCardNode())), `${sets}: then asks the effort`);
+    answer(logCardNode(), 9);
+    is(out().rpe, "9", `${sets}: which is the headline effort`);
+  };
+  result("AMRAP 12", { 0: "4", 1: "12" }, "4 rounds + 12 reps");
+  result("10 min EMOM", { 0: "9", 1: "missed last" }, "9 min completed · missed last");
+  result("21-15-9", { 0: "8:42", 1: "as prescribed" }, "Time 8:42 · as prescribed");
+  result("For time", { 0: "8:42" }, "Time 8:42");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 burpees" });
+  type(box(1), "30");
+  is(main(), "Save result · 30 reps", "reps short of one full round are not dropped");
+  type(box(1), ""); press(/^Save result/);
+  is([entry(ex).done, said()], [false, "Add a result or use Skip exercise"], "an empty box saves nothing");
+
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 burpees" }, { sets: "3", reps: "5", name: "Row" });
+  press(/load or note/); type(box(3), "shoulder sore"); press(/^Skip exercise$/); sheetButton(/^Skip exercise$/).onclick();
+  app.goFocus(0);
+  is([entry(ex).done, out().reps, out().notes, has(/^Reopen circuit$/)], [true, "", "shoulder sore", true], "a note survives a skip, without becoming a result");
+
+  /* Changing, and removing, a saved result. */
+  result("AMRAP 12", { 0: "4", 1: "12" }, "4 rounds + 12 reps");
+  const saved = () => row(/4 rounds \+ 12 reps/);
+  saved().onclick();
+  is(fields(), ["Rounds", "Extra reps", "RPE", "Knee pain", "Load, if changed", "Note"], "a saved result opens everything about it");
+  type(box(0), "5");
+  is([out().reps, entry(ex).done], ["4 rounds + 12 reps", true], "a typed change is not the log");
+  press(/^Cancel$/); saved().onclick();
+  is(box(0).value, "4", "Cancel drops it");
+  type(box(0), "5"); type(box(4), "grip went"); PHONE_FULL = true; press(/^Save result/);
+  is([out().reps, box(0).value, said()], ["4 rounds + 12 reps", "5", "Result not saved"], "a change the phone could not store stays in the box");
+  PHONE_FULL = false; press(/^Save result/);
+  is([out().reps, out().notes, out().rpe, entry(ex).done], ["5 rounds + 12 reps", "grip went", "9", true], "Save keeps the rest and stays finished");
+  row(/5 rounds/).onclick();
+  const rm = buttonOf(logCardNode(), /^Remove result$/); rm.onclick(); rm.onclick();
+  is([out().reps, out().rpe, out().notes, entry(ex).done, app.entryState(entry(ex))], ["", "", "grip went", false, "todo"],
+    "a result can be removed; the note stays");
+
+  /* Finish session asks about a result typed and not saved. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 burpees" });
+  type(box(0), "6"); app.startSession(); app.VIEW = "focus";
+  let went = 0; app.confirmTypedDrafts(() => { went++; }, "after");
+  assert(/6 rounds/.test(stubFor("#sheetBody").text), "the prompt names the typed result");
+  sheetButton(/^Log it$/).onclick();
+  is([went, out().reps, entry(ex).done], [1, "6 rounds", true], "and Log it saves it");
+  [ex] = setup({ sets: "3 rounds", reps: "10 swings" });
+  press(/^Round 1 of 3 done$/); row(/Round done/).onclick(); type(box(0), "3:40");
+  app.confirmTypedDrafts(() => {}, "after");
+  assert(/round 1 · Time – → 3:40/.test(stubFor("#sheetBody").text), "a round with no time is not said to have one");
+  app.sheetClose();
+
+  /* The Summary fields and the screen cannot overwrite each other. */
+  [ex] = setup({ sets: "2 rounds", reps: "10 swings" });
+  press(/^Round 1 of 2 done$/);
+  const panel = logCardNode().findAll(x => x.classList.contains("tight"))[0].findAll(x => x.tagName === "INPUT");
+  type(panel[0], "24"); press(/^Round 2 of 2 done$/);
+  is([out().load, out().reps], ["24", "2 rounds"], "a load typed in Summary survives the next round");
+
+  /* The interval timer. */
+  [ex] = setup({ sets: "5 rounds", reps: "3 snatches", rest: "EMOM / 60 sec" });
+  const timer = () => logCardNode().findAll(x => x.classList.contains("itimer"))[0];
+  assert(/EMOM 5 × 1:00/.test(timer().text), "a circuit on a clock has its timer");
+  timer().onclick(); const started = entry(ex).timer.startedAt;
+  press(/^Round 1 of 5 done$/); press(/^Add a round$/);
+  is([entry(ex).timer.startedAt, app.intervalSpec(ex, entry(ex)).rounds], [started, 6], "which runs on through a logged round and follows an added one");
+
+  /* Last time, in the circuit's own words. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 burpees" });
+  const was = app.getSession(), past = app.addDays(app.todayISO(), -7);
+  store.set(`tp_sess_v1::${past}::${ex.day}`, JSON.stringify({ ...was, date: past, status: "sealed",
+    entries: { [ex.id]: { ...app.blankEntry(), name: ex.name, done: true, reps: "4 rounds + 2 reps", circuit: { mode: "final", rounds: "4", extra: "2" } } } }));
+  app.invalidateSessionIndex();
+  const last = logCardNode().findAll(x => x.classList.contains("lasttime"))[0];
+  assert(!!last && /4 rounds \+ 2 reps/.test(last.text), "last time shows the result, not a blank");
+  if(last) last.onclick();
+  assert(/4 rounds \+ 2 reps/.test(stubFor("#sheetBody").text), "and so does its popup"); app.sheetClose();
+
+  /* Circuits stored by the three modes, as they are on a phone today. */
+  const old = { extra: "", time: "", result: "", minutes: "", load: "", note: "", rounds: "", touched: true };
+  const store40 = (ex, e) => { const s = app.getSession();
+    s.entries[ex.id] = { done: true, name: ex.name, load: "", reps: "", rpe: "", painDuring: "", notes: "", sets: [],
+      draft: app.blankDraft(), summaryAuto: true, setTarget: null, ...e };
+    store.set(app.sessionKey(), JSON.stringify(s)); app.invalidateSessionIndex(); app.renderMain(); };
+  const same = (what, sets, e, expect) => {
+    [ex] = setup({ sets, reps: "10 burpees" }); store40(ex, e);
+    const x = out();
+    is([x.done, x.load, x.reps, x.rpe, x.painDuring, x.notes, x.sets], [e.done !== false, e.load || "", e.reps, e.rpe || "", e.painDuring || "", e.notes || "", e.sets || []],
+      `${what}: exports exactly as it did`);
+    expect();
+    const y = out();
+    is([y.reps, y.rpe, y.painDuring, y.notes, y.sets], [x.reps, x.rpe, x.painDuring, x.notes, x.sets], `${what}: and looking at it changes nothing`);
+  };
+  same("old quick rounds", "3 rounds", { reps: "3 rounds · 9:58", rpe: "8", painDuring: "2", notes: "ok",
+    sets: [round(1), round(2), round(3)], circuit: { ...old, mode: "quick", rounds: 3, time: "9:58", note: "ok" } }, () => {
+    is(states(), ["done", "done", "done"], "old quick rounds open as rows");
+    assert(/9:58/.test(row(/Total time/).text) && /RPE 8 · pain 2/.test(row(/Effort/).text), "with their time, effort and pain");
+    press(/^Add a round$/); press(/^Remove$/); });
+  same("old round details", "2 rounds", { load: "16", reps: "2 rounds", rpe: "9", sets: [round(1, { reps: "1:40", load: "16" }), round(2, { reps: "1:50", rpe: "9" })],
+    circuit: { ...old, mode: "details", rounds: 2 } }, () => { assert(/1:50 · RPE 9/.test(row(/1:50/).text), "old round details open as rows"); });
+  row(/1:40/).onclick(); type(box(0), "1:41"); press(/^Save round 1$/);
+  is([out().sets[0].reps, out().load, out().rpe, out().reps], ["1:41", "16", "9", "2 rounds"], "and can still be corrected");
+  same("old final result on rounds for time", "3 rounds for time", { load: "50", reps: "3 rounds · 12:34", rpe: "8", notes: "hard",
+    circuit: { ...old, mode: "final", rounds: "3", time: "12:34", load: "50", note: "hard" } }, () => {
+    assert(!!row(/3 rounds · 12:34/), "an old final result opens as a result, not as empty rounds"); });
+  row(/12:34/).onclick(); type(box(1), "12:30"); press(/^Save result/);
+  is([out().reps, out().rpe, out().load, out().notes, out().sets], ["3 rounds · 12:30", "8", "50", "hard", []], "and can still be corrected");
+  same("old quick rounds of an AMRAP", "AMRAP 12", { reps: "2 rounds", sets: [round(1), round(2)], circuit: { ...old, mode: "quick", rounds: 2 } }, () => {
+    is(states(), ["done", "done"], "an AMRAP that was tapped off still shows its rounds"); });
+  press(/^Add a round$/);
+  is([main(), entry(ex).done, entry(ex).setTarget], ["Round 3 done", true, null], "with no round count, Add a round only opens the next one");
+  press(/^Round 3 done$/);
+  is([out().reps, entry(ex).done], ["3 rounds", false], "and a tap logs it");
+  press(/^End after 3 rounds$/); sheetButton(/^End after 3 rounds$/).onclick();
+  is(entry(ex).done, true, "and it can be finished");
+
+  /* Mid-session when the app updates: nothing typed is lost. */
+  [ex] = setup({ sets: "3 rounds", reps: "10 burpees" });
+  store40(ex, { done: false, reps: "1 round", sets: [round(1)], draft: { ...app.blankDraft(), reps: "1:55", rpe: "8", dirty: true },
+    circuit: { ...old, mode: "details", rounds: 1 } });
+  is(main(), "Round 2 of 3 done · 1:55 · RPE 8", "a round typed in the old details form is named on the button");
+  press(/^Round 2 of 3 done/);
+  is(entry(ex).sets[1], round(2, { reps: "1:55", rpe: "8" }), "and logged as typed");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 burpees" });
+  store40(ex, { done: false, reps: "4 rounds", rpe: "8", circuit: { ...old, mode: "final", rounds: "4" } });
+  is([box(0).value, main()], ["4", "Save result · 4 rounds · RPE 8"], "a result half typed in the old form is still in the box");
+  press(/^Save result/);
+  is([out().reps, out().rpe], ["4 rounds", "8"], "and saves");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 burpees" });
+  store40(ex, { reps: "Time 10:22", load: "16" });
+  assert(!!row(/Time 10:22/), "a circuit logged before circuits had a screen keeps its headline");
+  row(/Time 10:22/).onclick(); press(/^Save result/);
+  is([out().reps, out().load], ["Time 10:22", "16"], "through an edit as well");
+
+  /* An old record says what it said, corrected in Summary or not, opened and saved. */
+  const flat = x => [x.done, x.load, x.reps, x.rpe, x.painDuring, x.notes, x.sets];
+  const look = re => { const b = row(re); if(b){ b.onclick(); press(/^Cancel$/); } };
+  const three = [round(1, { rpe: "9", painDuring: "3", load: "16" }), round(2, { load: "16" }), round(3, { load: "16" })];
+  const plain = [round(1), round(2), round(3)];
+  const corrected = { load: "24", reps: "3 rounds, scaled to rings", rpe: "7", painDuring: "1", notes: "redone", summaryAuto: false };
+  const cleared = { load: "", reps: "", rpe: "", painDuring: "", notes: "", summaryAuto: false };
+  [["quick", "3 rounds", plain, { reps: "3 rounds · 9:58", rpe: "8", painDuring: "2", notes: "ok" }, { rounds: 3, time: "9:58", note: "ok" }],
+   ["quick", "AMRAP 12", plain, { reps: "3 rounds + 4 reps · 9:58" }, { rounds: 3, extra: "4", time: "9:58" }],
+   ["details", "3 rounds", three, { load: "16", reps: "3 rounds", rpe: "9", painDuring: "3" }, { rounds: 3 }],
+   ["final", "AMRAP 12", [], { load: "20", reps: "4 rounds + 2 reps", rpe: "8", painDuring: "2", notes: "n" }, { rounds: "4", extra: "2", load: "20", note: "n" }],
+   ["final", "3 rounds for time", [], { reps: "3 rounds · 12:34" }, { rounds: "3", time: "12:34" }]
+  ].forEach(([mode, sets, rows, e, circuit]) => [["as logged", {}], ["corrected", corrected], ["cleared", cleared]].forEach(([how, over]) => {
+    [ex] = setup({ sets, reps: "10 burpees", logHint: "Knee pain" });
+    const stored = { done: true, load: "", reps: "", rpe: "", painDuring: "", notes: "", sets: rows, ...e, ...over };
+    store40(ex, { ...stored, sets: rows.map(r => ({ ...r })), circuit: { mode, ...old, ...circuit } });
+    look(/Total time/); look(/^✓|Round done/); app.saveSession(app.getSession()); app.renderMain();
+    is(flat(out()), flat({ ...stored, sets: rows.map(r => round(r.set, r)) }), `an old ${sets} in ${mode} mode, ${how}, still says that once opened and saved`);
+  }));
+  store40(ex = setup({ sets: "3 rounds", reps: "10 burpees", logHint: "Knee pain" })[0], { load: "16", reps: "3 rounds", rpe: "9", painDuring: "1",
+    summaryAuto: false, sets: three.map(r => ({ ...r })), circuit: { ...old, mode: "details", rounds: 3 } });
+  assert(/pain 1/.test(row(/Effort/).text), "a corrected pain is the one shown");
+  row(/Effort/).onclick(); type(box(0), "9:58"); press(/^Save$/);
+  is([out().reps, out().painDuring], ["3 rounds · 9:58", "1"], "and a new total time leaves it alone");
+  row(/Round done|16 kg/).onclick(); type(painInputIn(logCardNode()), "5"); press(/^Save round 1$/);
+  is(out().painDuring, "5", "until a pain score is given again: then the worst is the headline");
+
+  /* Typed in Summary, it stays until the same thing is answered again. */
+  const summary = c => c.findAll(x => x.classList.contains("tight"))[0].findAll(x => x.tagName === "INPUT");
+  const noteBox = c => c.findAll(x => x.tagName === "TEXTAREA")[0];
+  const inBox = c => c.findAll(x => x.classList.contains("circuitresult"))[0].findAll(x => x.tagName === "INPUT");
+  const tap = (c, re) => buttonOf(c, re).onclick();
+  const more = c => { const b = buttonOf(c, /load or note/); if(b) b.onclick(); return c; };
+  const open = (c, re, n) => c.findAll(x => x.classList.contains("setrow") && x.tagName === "BUTTON").filter(x => re.test(x.text))[n || 0].onclick();
+  const removeRound = (c, n) => { open(c, /Round done/, n); const b = buttonOf(c, /^Remove round$/); b.onclick(); b.onclick(); };
+  let c;
+  [ex] = setup({ sets: "2 rounds", reps: "10 swings", logHint: "Knee pain" });
+  press(/^Round 1 of 2 done$/); press(/^Round 2 of 2 done$/);
+  c = logCardNode(); type(summary(c)[1], "2 rounds, scaled"); answer(c, 8);
+  is([out().reps, out().rpe], ["2 rounds, scaled", "8"], "a typed Result survives the effort answer");
+  type(summary(c)[0], "24"); type(summary(c)[2], "2");
+  is([out().reps, out().load, out().painDuring], ["2 rounds, scaled", "24", "2"], "and a load and pain typed beside it");
+  open(c, /Total time/); type(inBox(c)[0], "9:00"); tap(c, /^Save$/);
+  is(out().reps, "2 rounds, scaled · 9:00", "a total time is added to it");
+  open(c, /Total time/); type(inBox(c)[0], "9:30"); tap(c, /^Save$/);
+  is(out().reps, "2 rounds, scaled · 9:30", "and changed in it");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = logCardNode(); type(inBox(c)[0], "4"); tap(c, /^Save result/); type(summary(c)[1], "4 rounds + 3, scaled"); answer(c, 8);
+  is([out().reps, out().rpe], ["4 rounds + 3, scaled", "8"], "the same on a result");
+
+  /* The result box and Summary on one card. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = more(logCardNode()); type(inBox(c)[0], "4"); type(inBox(c)[3], "grip went"); tap(c, /^Save result/);
+  is(noteBox(c).value, "grip went", "a note saved in the box is in Summary too");
+  type(noteBox(c), noteBox(c).value + ", hot");
+  is(out().notes, "grip went, hot", "so typing there adds to it");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = more(logCardNode()); type(inBox(c)[0], "4"); type(inBox(c)[3], "grip went");
+  type(noteBox(c), "hot"); type(summary(c)[0], "24");
+  is([inBox(c)[3].value, entry(ex).circuit.edit.note, out().notes], ["grip went", "grip went", "hot"], "Summary does not replace what is typed in the box");
+  is([inBox(c)[2].value, main()], ["24", "Save result · 4 rounds · 24 kg · note"], "and shows in a field of the box not typed in");
+  tap(c, /^Save result/);
+  is([out().notes, out().load], ["hot · grip went", "24"], "Save keeps both notes, and the load");
+  is(noteBox(c).value, "hot · grip went", "and Summary shows them");
+  open(c, /4 rounds/); type(inBox(c)[4], "hot · grip went again"); tap(c, /^Save result/);
+  is(out().notes, "hot · grip went again", "a note changed in one place only is simply changed");
+  open(c, /4 rounds/); type(inBox(c)[4], "x"); type(noteBox(c), "y"); app.confirmTypedDrafts(() => {}, "after");
+  assert(/Note y → y · x/.test(stubFor("#sheetBody").text), "Finish says what both will become"); app.sheetClose();
+
+  /* The button logs what it says, whatever the headline was. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  store40(ex, { done: false, circuit: { ...old, mode: "final", extra: "30" } });
+  is(main(), "Save result · 30 reps", "an older build's extra reps on their own are in the box");
+  press(/^Save result/);
+  is([out().reps, out().done], ["30 reps", true], "and Save logs them as they stand");
+  type(summary(c = logCardNode())[1], ""); answer(c, 8); app.renderMain();
+  row(/RPE 8/).onclick();
+  is(main(), "Save result · 30 reps · RPE 8", "a headline cleared in Summary is offered again");
+  press(/^Save result/); is(out().reps, "30 reps", "and logged again");
+  type(summary(logCardNode())[1], "30 reps, scaled"); app.renderMain(); row(/scaled/).onclick();
+  is(main(), "Save result · 30 reps, scaled · RPE 8", "a typed one is named on the button");
+  press(/^Save result/); is(out().reps, "30 reps, scaled", "and stays");
+  row(/scaled/).onclick(); type(box(1), "31");
+  is(main(), "Save result · 31 reps · RPE 8", "until the result itself is changed");
+  press(/^Save result/); is(out().reps, "31 reps", "which replaces it");
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  c = logCardNode(); type(summary(c)[1], "5 rounds, scaled");
+  const save = buttonOf(c, /^Save result/);
+  is(save.text, "Save result · 5 rounds, scaled", "a Result typed in Summary first is named too");
+  save.onclick(); is([out().reps, out().done], ["5 rounds, scaled", true], "and Save logs it");
+
+  /* A total time in a typed headline is a value of its own, wherever it stands. */
+  const timed = (head, ...steps) => {
+    [ex] = setup({ sets: "2 rounds", reps: "10 swings" }); press(/^Round 1 of 2 done$/); press(/^Round 2 of 2 done$/);
+    const set = v => { row(/Total time/).onclick(); type(box(0), v); press(/^Save$/); };
+    if(head.first) set(head.first);
+    type(summary(logCardNode())[1], head.says || head);
+    steps.forEach(([v, says]) => { set(v); is(out().reps, says, `"${head.says || head}", total time ${v || "cleared"}`); });
+  };
+  timed("2 rounds, 15 cal each", ["15", "2 rounds, 15 cal each · 15"], ["16", "2 rounds, 15 cal each · 16"], ["", "2 rounds, 15 cal each"]);
+  timed("2 rounds @ 12 kg", ["2", "2 rounds @ 12 kg · 2"]);
+  timed("2 rounds, 15:00 cap", ["5:00", "2 rounds, 15:00 cap · 5:00"]);
+  timed("2 rounds in 5:00", ["5:00", "2 rounds in 5:00"], ["5:30", "2 rounds in 5:30"]);
+  timed({ first: "5:00", says: "2 rounds · 5:00, scaled" }, ["5:30", "2 rounds · 5:30, scaled"], ["", "2 rounds, scaled"], ["6:00", "2 rounds, scaled · 6:00"]);
+  timed({ first: "5:00", says: "2 rounds (5:00), scaled" }, ["5:30", "2 rounds (5:30), scaled"], ["", "2 rounds, scaled"]);
+  timed({ first: "5:00", says: "2 rounds (5:00, rx)" }, ["", "2 rounds (rx)"]);
+  timed({ first: "5", says: "5 · 1,5 kg, 5,5 m" }, ["6", "6 · 1,5 kg, 5,5 m"], ["", "1,5 kg, 5,5 m"]);
+
+  /* A finished lift the programme has since made a circuit. */
+  [ex] = setup({ sets: "3 rounds", reps: "300 m row" });
+  store40(ex, { load: "60", reps: "8", sets: [round(1, { load: "60", reps: "8", edit: { load: "62", reps: "8", rpe: "", painDuring: "", note: "" } })], circuit: null });
+  went = 0; app.confirmTypedDrafts(() => { went++; }, "after"); sheetButton(/^Save it$/).onclick();
+  is([went, out().sets[0].load, out().load, out().reps], [1, "62", "62", "8"], "its unsaved change is saved when the session is finished");
+
+  /* Looking at the whole circuit, then removing a round, is not a change to it. */
+  [ex] = setup({ sets: "3 rounds", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });
+  press(/^Round 1 of 3 done$/); press(/^Round 2 of 3 done$/);
+  c = logCardNode(); open(c, /Total time/); removeRound(c, 1);
+  assert(!/changed, not saved/.test(c.text), "no false 'changed, not saved'");
+  is([app.typedDrafts(app.getSession()).length, main(), out().reps], [0, "Round 2 of 3 done", "1 round"], "nothing for Finish to ask, and the next round is next");
+
+  /* With no round left there is nothing for a time or an effort to be about. */
+  [ex] = setup({ sets: "1 round", reps: "10 swings" }, { sets: "3", reps: "5", name: "Row" });
+  press(/^Round 1 of 1 done$/); answer(logCardNode(), 9); row(/Total time/).onclick(); type(box(0), "11:40"); press(/^Save$/);
+  removeRound(logCardNode(), 0);
+  is([flat(out()), app.entryState(entry(ex))], [[false, "", "", "", "", "", []], "todo"], "removing the only round takes its total time and effort with it");
+  assert(/time and effort/.test(said()), "and says so");
+  press(/^Skip exercise$/); sheetButton(/^Skip exercise$/).onclick();
+  is(flat(out()), [true, "", "", "", "", "", []], "a skip after that exports a skip");
+
+  /* A lift is not compared with a circuit of the same name. */
+  [ex] = setup({ sets: "3", reps: "8", name: "Sled push" });
+  const now = app.getSession(), before = (days, day, e) => { const date = app.addDays(app.todayISO(), -days);
+    store.set(`tp_sess_v1::${date}::${day}`, JSON.stringify({ ...now, day, date, week: 1, status: "sealed",
+      entries: { zz: { ...app.blankEntry(), name: "Sled push", done: true, ...e } } })); };
+  before(14, "Other A", { reps: "3x8", load: "60", sets: [round(1, { load: "60", reps: "8" })] });
+  before(3, "Other B", { reps: "Time 8:42", circuit: { ...old, mode: "final", time: "8:42" } });
+  app.invalidateSessionIndex();
+  is([/60 × 8/.test((logCardNode().findAll(x => x.classList.contains("lasttime"))[0] || {}).text), setInputs(logCardNode())[0].value], [true, "60"],
+    "a newer circuit result does not hide a lift's last time, or its load");
+
+  /* An AMRAP of twelve minutes is not a plan of twelve rounds. */
+  [ex] = setup({ sets: "12 min AMRAP", reps: "10 burpees" });
+  store40(ex, { reps: "2 rounds", sets: [round(1), round(2)], circuit: { ...old, mode: "quick", rounds: 2 } });
+  assert(has(/^Add a round$/) && !buttonOf(logCardNode(), /^Add a round$/).hidden, "an old one tapped off in rounds can still take another");
+  press(/^Add a round$/); press(/^Round 3 done$/);
+  is(out().reps, "3 rounds", "and logs it");
+
+  /* A note is not a result. */
+  [ex] = setup({ sets: "AMRAP 12", reps: "10 swings" });
+  more(logCardNode()); type(box(3), "shoulder"); app.confirmTypedDrafts(() => {}, "after");
+  assert(/Note – → shoulder/.test(stubFor("#sheetBody").text), "Finish names a note on its own as a note");
+  sheetButton(/^Save it$/).onclick();
+  is([out().done, out().notes], [false, "shoulder"], "and saves it without calling the circuit done");
+
+  /* Finished in an older build, which knows only the flat effort, then opened here again. */
+  [ex] = setup({ sets: "3 rounds", reps: "10 swings" });
+  press(/^Round 1 of 3 done$/); row(/Total time/).onclick(); type(box(0), "5:00"); press(/^Save$/);
+  { const s = app.getSession(); Object.assign(s.entries[ex.id], { rpe: "8", done: true });
+    store.set(app.sessionKey(), JSON.stringify(s)); app.invalidateSessionIndex(); app.renderMain(); }
+  assert(/RPE 8/.test(row(/Effort/).text), "its effort is shown");
+  row(/Total time/).onclick(); type(box(0), "5:10"); press(/^Save$/);
+  is([out().reps, out().rpe], ["1 round · 5:10", "8"], "and a new total time keeps it");
 }
 
 console.log("\nmetricOf — the reps field is whatever the exercise measures");
@@ -941,17 +1317,18 @@ console.log("\ndeleted sets stay deleted, including the last one");
   /* Rounds. */
   const rows = loadSynthetic([{ name: "Detailed", sets: "4 rounds", reps: "10 swings", logHint: "Round splits" }]);
   app.STATE.focus = 0; app.STATE.setEdit = null;
-  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Round details/).onclick();
   const roundInputs = () => logCardNode().findAll(n => n.classList.contains("circuitresult"))[0]
     .findAll(n => n.tagName === "INPUT");
   type(summaryLoad(), "16");
   is([reread(rows[0]).sets, app.statusLine(rows[0], reread(rows[0]))], [[], "Summary filled in, no rounds logged"],
      "typing only in Summary never creates a round");
   type(summaryLoad(), "");
-  type(roundInputs()[0], "1:40"); type(roundInputs()[1], "16");
-  buttonOf(logCardNode(), /Log round 1/).onclick();
-  type(roundInputs()[0], "1:50"); chooseRpe(logCardNode(), "9");
-  buttonOf(logCardNode(), /Log round 2/).onclick();
+  const openRound = i => chipsOf(logCardNode())[i].onclick();
+  const saveRound = () => actionBtn(logCardNode(), /Save round/).onclick();
+  buttonOf(logCardNode(), /^Round 1 of 4 done/).onclick();
+  openRound(0); type(roundInputs()[0], "1:40"); type(roundInputs()[1], "16"); saveRound();
+  buttonOf(logCardNode(), /^Round 2 of 4 done/).onclick();
+  openRound(1); type(roundInputs()[0], "1:50"); chooseRpe(logCardNode(), "9"); saveRound();
 
   chipsOf(logCardNode())[0].onclick();
   type(roundInputs()[0], "9:99");
@@ -965,10 +1342,10 @@ console.log("\ndeleted sets stay deleted, including the last one");
   actionBtn(logCardNode(), /Save round 1/).onclick();
   is(reread(rows[0]).sets[0], { set: 1, load: "16", reps: "1:42", rpe: "", painDuring: "", note: "" }, "Save commits it");
 
-  del(1, /Delete round/);
+  del(1, /Remove round/);
   is([reread(rows[0]).sets.length, reread(rows[0]).reps, reread(rows[0]).rpe], [1, "1 round", ""],
      "a deleted round takes its own RPE out of the summary");
-  del(0, /Delete round/);
+  del(0, /Remove round/);
   const left = reread(rows[0]);
   is([left.sets, left.load, left.reps, left.rpe], [[], "", "", ""], "deleting the last round leaves no round and no headline");
   is(app.statusLine(rows[0], left), "Not started", "…and the circuit reads as untouched");
@@ -1315,42 +1692,37 @@ console.log("\na phone that cannot save says so, and never claims a set was logg
     "a finish that did not save is not shown as finished");
   full(false);
 
-  /* Conditioning: a quick round, a detailed round, a finish sheet and a final result. */
+  /* Conditioning: a round, a changed round, the whole circuit and a result. */
   const rows = loadSynthetic([{ sets: "3 rounds", reps: "10 burpees" }, { sets: "3 rounds", reps: "10 burpees" },
     { sets: "AMRAP 12", reps: "10 burpees" }, { sets: "3", reps: "5" }]);
   app.sheetClose(); app.STATE.focus = 0;
-  C = logCardNode(); buttonOf(C, /Complete round 1/).onclick();
-  full(true); buttonOf(C, /Complete round 2/).onclick();
+  C = logCardNode(); buttonOf(C, /^Round 1 of 3/).onclick();
+  full(true); buttonOf(C, /^Round 2 of 3/).onclick();
   is([entry(rows[0]).sets.length, entry(rows[0]).circuit.rounds, said()], [1, 1, "Round 2 not logged"],
-    "a quick round that did not save is not counted");
-  full(false); buttonOf(C, /Complete round 2/).onclick();
+    "a round that did not save is not counted");
+  full(false); buttonOf(C, /^Round 2 of 3/).onclick();
   is([onDisk(rows[0]).sets.length, onDisk(rows[0]).circuit.rounds], [2, 2], "…and counts once when it does");
-  buttonOf(C, /Finish circuit now/).onclick();
-  full(true); type(stubFor("#sheetBody").querySelector("input"), "9:58");
-  sheetButton(/^Save & next/).onclick();
-  is([entry(rows[0]).done, app.STATE.focus, stubFor("#sheetTitle").text, stubFor("#sheetBody").querySelector("input").value],
-    [false, 0, "Finish circuit", "9:58"], "a circuit finish that did not save stays open with the time still in it");
-  full(false); sheetButton(/^Save & next/).onclick();
-  is([onDisk(rows[0]).done, onDisk(rows[0]).reps, app.STATE.focus], [true, "2 rounds · 9:58", 1], "…and finishes on the next tap");
+  const box = () => C.findAll(n => n.classList.contains("circuitresult"))[0].querySelector("input");
+  buttonOf(C, /Total time/).onclick(); type(box(), "9:58"); full(true); buttonOf(C, /^Save$/).onclick();
+  is([entry(rows[0]).reps, box().value, said()], ["2 rounds", "9:58", "Change not saved"], "a total time that did not save stays in its box");
+  full(false); buttonOf(C, /^Save$/).onclick();
+  full(true); buttonOf(C, /^Round 3 of 3/).onclick();
+  is([entry(rows[0]).done, entry(rows[0]).sets.length], [false, 2], "a last round that did not save does not finish the circuit");
+  full(false); buttonOf(C, /^Round 3 of 3/).onclick();
+  is([onDisk(rows[0]).done, onDisk(rows[0]).reps], [true, "3 rounds · 9:58"], "…and does on the next tap");
 
-  C = logCardNode(); buttonOf(C, /Change/).onclick(); sheetButton(/^Round details/).onclick();
-  C = logCardNode(); const box = () => C.findAll(n => n.classList.contains("circuitresult"))[0].querySelector("input");
-  type(box(), "1:42"); full(true); buttonOf(C, /^Log round 1/).onclick();
-  is([entry(rows[1]).sets.length, box().value, said()], [0, "1:42", "Round 1 not logged"],
-    "a detailed round that did not save stays typed");
-  full(false); buttonOf(C, /^Log round 1/).onclick();
-  is(onDisk(rows[1]).sets.map(r => r.reps), ["1:42"], "…and is stored once on the next tap");
+  app.goFocus(1); C = logCardNode(); buttonOf(C, /^Round 1 of 3/).onclick();
   chipsOf(C)[0].onclick(); type(box(), "1:40"); full(true); buttonOf(C, /^Save round 1/).onclick();
-  is([entry(rows[1]).sets[0].reps, box().value, said()], ["1:42", "1:40", "Change to round 1 not saved"],
+  is([entry(rows[1]).sets[0].reps, box().value, said()], ["As prescribed", "1:40", "Change to round 1 not saved"],
     "an edited round behaves like an edited set");
   full(false); buttonOf(C, /^Save round 1/).onclick();
 
   app.goFocus(2); C = logCardNode(); type(box(), "4"); full(true);
-  buttonOf(C, /Save result & next/).onclick();
+  buttonOf(C, /^Save result/).onclick();
   is([entry(rows[2]).done, app.STATE.focus, box().value, said()], [false, 2, "4", "Result not saved"],
     "a result that did not save stays in its boxes");
-  full(false); buttonOf(C, /Save result & next/).onclick();
-  is([onDisk(rows[2]).done, onDisk(rows[2]).reps, app.STATE.focus], [true, "4 rounds", 3], "…and is saved on the next tap");
+  full(false); buttonOf(C, /^Save result/).onclick();
+  is([onDisk(rows[2]).done, onDisk(rows[2]).reps, app.STATE.focus], [true, "4 rounds", 2], "…and is saved on the next tap");
 
   /* Changing the week. */
   ex = open(); C = logCardNode(); type(setInputs(C)[0], "60"); actionBtn(C, /^Log set 1/).onclick();
@@ -1847,38 +2219,16 @@ console.log("\nadding a set, and taking it back");
   is([entry(ex).sets.length, app.targetSets(ex, entry(ex))], [4, 4], "sets logged past the plan do not shrink it early");
 
   /* Rounds. */
-  const rounds = mode => {
-    const [c] = loadSynthetic([{ name: "Circuit", sets: "2 rounds", reps: "10 swings" }]);
-    app.STATE.focus = 0; app.STATE.setEdit = null;
-    if(mode){ buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Round details/).onclick(); }
-    return c;
-  };
-  const roundBtn = () => buttonOf(logCardNode(), /^Complete (round|final)|^Log (round|final)/);
-  for(const mode of ["", "details"]){
-    const say = m => `${mode || "quick"} rounds: ${m}`;
-    ex = rounds(mode);
-    roundBtn().onclick();
-    assert(!removeBtn(), say("no Remove beside the programme's own"));
-    buttonOf(logCardNode(), /^Add a round$/).onclick();
-    is([app.targetSets(ex, entry(ex)), removes()], [3, "Remove round 3"], say("one can be added"));
-    is(app.statusLine(ex, entry(ex)), "1 of 3 rounds completed", say("Overview counts it"));
-    removeBtn().onclick();
-    is([app.targetSets(ex, entry(ex)), states().length], [2, 2], say("…and taken back"));
-    roundBtn().onclick();
-    is(stubFor("#sheetTitle").text, "Finish circuit", say("the last planned one still opens the finish sheet"));
-    sheetButton(/Save & next/).onclick();
-    is(entry(ex).done, true, say("finished"));
-    buttonOf(logCardNode(), /^Add a round$/).onclick();
-    is([entry(ex).done, states()], [false, ["done", "done", "current"]], say("one can be added to a finished circuit"));
-    removeBtn().onclick();
-    is(entry(ex).done, true, say("…and taking it back leaves the circuit finished"));
-  }
+  [ex] = loadSynthetic([{ name: "Circuit", sets: "2 rounds", reps: "10 swings" }]);
+  app.STATE.focus = 0; app.STATE.setEdit = null;
+  const roundBtn = () => buttonOf(logCardNode(), /^Round \d/);
+  roundBtn().onclick();
+  assert(!removeBtn(), "no Remove beside the programme's own rounds");
   buttonOf(logCardNode(), /^Add a round$/).onclick();
-  roundBtn().onclick(); app.sheetClose();
-  is(entry(ex).sets.length, 3, "an extra round can be logged");
-  del(2, /Delete round/);
-  is([entry(ex).sets.length, app.targetSets(ex, entry(ex)), states()], [2, 2, ["done", "done"]],
-     "deleting it shrinks the plan and leaves no empty round");
+  is([app.targetSets(ex, entry(ex)), removes()], [3, "Remove round 3"], "a round can be added before the circuit is done");
+  is(app.statusLine(ex, entry(ex)), "1 of 3 rounds completed", "Overview counts it");
+  removeBtn().onclick();
+  is([app.targetSets(ex, entry(ex)), chipsOf(logCardNode()).length], [2, 3], "…and taken back, leaving two rounds and the total time");
 }
 
 console.log("\na finished exercise stays finished until something in it changes");
@@ -1970,6 +2320,9 @@ console.log("\na finished exercise stays finished until something in it changes"
   actionBtn(logCardNode(), /^Add a set$/).onclick();
   is([app.targetSets(ex, entry(ex)), setLabel(logCardNode()), entry(ex).done], [2, "Set 2 of 2", true],
      "Add a set on one that was ended early opens the next planned set, not an extra");
+  buttonOf(logCardNode(), /^Add a set$/).onclick();
+  is(app.targetSets(ex, entry(ex)), 3, "a second tap is an extra");
+  buttonOf(logCardNode(), /^Remove$/).onclick(); buttonOf(logCardNode(), /^Add a set$/).onclick();
   type(setInputs(logCardNode())[0], "52");
   is(entry(ex).done, false, "typing a set counts");
   endExercise(logCardNode());
@@ -1981,33 +2334,13 @@ console.log("\na finished exercise stays finished until something in it changes"
   const field = i => logCardNode().findAll(n => n.classList.contains("circuitresult"))[0]
     .findAll(n => n.tagName === "INPUT")[i];
   type(field(0), "4");
-  buttonOf(logCardNode(), /Save result/).onclick();
-  buttonOf(logCardNode(), /Edit result/).onclick();
-  assert(!!field(0), "Edit result opens the form");
-  is(entry(amrap).done, true, "…and the circuit is still finished");
+  buttonOf(logCardNode(), /^Save result/).onclick();
+  buttonOf(logCardNode(), /✓ 4 rounds/).onclick();
   type(field(0), "5");
-  is(entry(amrap).done, false, "a changed result counts");
-  type(field(0), "4");
-  is(entry(amrap).done, true, "…until it is typed back");
-  type(field(0), "5");
-  buttonOf(logCardNode(), /Save result/).onclick();
-  is([entry(amrap).done, entry(amrap).reps], [true, "5 rounds"], "saving the new result finishes it");
-  const [quick] = loadSynthetic([{ name: "Quick", sets: "2 rounds", reps: "10 swings" }]);
-  app.STATE.focus = 0;
-  buttonOf(logCardNode(), /Complete round 1/).onclick(); buttonOf(logCardNode(), /Complete final round/).onclick();
-  sheetButton(/Skip details/).onclick();
-  buttonOf(logCardNode(), /Reopen circuit/).onclick();
-  is([entry(quick).done, app.targetSets(quick, entry(quick))], [true, 2], "Reopen circuit changes nothing by itself");
-  buttonOf(logCardNode(), /Complete another round/).onclick(); app.sheetClose();
-  is([entry(quick).done, entry(quick).sets.length], [false, 3], "one more round does");
-  const [open] = loadSynthetic([{ name: "Open", sets: "AMRAP 12", reps: "10 swings" }]);
-  app.STATE.focus = 0;
-  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Quick rounds/).onclick();
-  buttonOf(logCardNode(), /Complete another round/).onclick();
-  buttonOf(logCardNode(), /Finish circuit now/).onclick(); sheetButton(/Skip details/).onclick();
-  buttonOf(logCardNode(), /^Add a round$/).onclick();
-  assert(!!buttonOf(logCardNode(), /Complete another round/), "with no round count, Add a round opens the counter");
-  is([entry(open).done, entry(open).setTarget], [true, null], "…and changes nothing until a round is done");
+  is([entry(amrap).done, entry(amrap).reps], [true, "4 rounds"], "a change being typed leaves a finished result as it was");
+  assert(/change not saved/.test(app.statusLine(amrap, entry(amrap))), "…and is named in the list");
+  buttonOf(logCardNode(), /^Save result/).onclick();
+  is([entry(amrap).done, entry(amrap).reps], [true, "5 rounds"], "saving the new result keeps it finished");
 }
 
 console.log("\nthe typed summary — auto-follows sets until overridden");
@@ -2243,24 +2576,24 @@ console.log("\npain is 0 to 10 in conditioning too");
   const rows = loadSynthetic([{ name: "Rounds", sets: "3 rounds", reps: "10 swings", logHint: "Round splits" }]);
   const entry = () => app.getSession().entries[rows[0].id];
   app.STATE.focus = 0; app.STATE.setEdit = null;
-  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Round details/).onclick();
+  buttonOf(logCardNode(), /^Round 1 of 3/).onclick();
+  buttonOf(logCardNode(), /Round done/).onclick();
   let C = logCardNode();
   type(painInputIn(C), "55");
-  assert(/0 to 10/.test(painWarning(C)), "round details say why");
-  buttonOf(C, /Log round 1/).onclick();
-  is([entry().sets.length, entry().sets[0].painDuring], [1, ""], "the round is logged without it");
+  assert(/0 to 10/.test(painWarning(C)), "a round says why");
+  buttonOf(C, /Save round 1/).onclick();
+  is([entry().sets.length, entry().sets[0].painDuring], [1, ""], "the round is kept without it");
 
-  buttonOf(logCardNode(), /Finish circuit now/).onclick();
-  const sheet = stubFor("#sheetBody");
-  type(painInputIn(sheet), "55");
-  is([entry().painDuring, /0 to 10/.test(painWarning(sheet))], ["", true], "the finish sheet refuses it and says why");
-  type(painInputIn(sheet), "3");
-  is([entry().painDuring, painWarning(sheet)], ["3", ""], "…and takes a real one");
-  app.sheetClose();
+  buttonOf(logCardNode(), /Total time/).onclick();
+  C = logCardNode(); type(painInputIn(C), "55");
+  assert(/0 to 10/.test(painWarning(C)), "the whole circuit refuses it and says why");
+  type(painInputIn(C), "3"); buttonOf(C, /^Save$/).onclick();
+  is(entry().painDuring, "3", "…and takes a real one");
 
   const final = loadSynthetic([{ name: "For time", sets: "For time", reps: "21-15-9 thrusters" }]);
   app.STATE.focus = 0; app.STATE.setEdit = null;
-  buttonOf(logCardNode(), /Change/).onclick(); sheetButton(/^Final result/).onclick();
+  type(logCardNode().findAll(n => n.classList.contains("circuitresult"))[0].querySelector("input"), "8:42");
+  buttonOf(logCardNode(), /^Save result/).onclick(); buttonOf(logCardNode(), /Time 8:42/).onclick();
   C = logCardNode();
   type(painInputIn(C), "55");
   is([app.getSession().entries[final[0].id].painDuring, /0 to 10/.test(painWarning(C))], ["", true],
@@ -4962,9 +5295,8 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     "End logs a typed set; Next, a date change, a week change and a view change keep it typed and unlogged");
 }
 
-console.log("\ncircuits keep all five kinds and three modes, in their own composition");
+console.log("\nall five kinds of circuit are still read");
 {
-  /* Losing a mode would be a downgrade dressed as a simplification. */
   const kinds = {
     rounds: app.circuitOf({ sets: "4 rounds" }),
     amrap: app.circuitOf({ sets: "12 min AMRAP" }),
@@ -4978,29 +5310,16 @@ console.log("\ncircuits keep all five kinds and three modes, in their own compos
   is(kinds.amrap.kind, "amrap", "…AMRAP");
   is(kinds.emom.kind, "emom", "…EMOM");
   is(kinds.fortime.kind, "fortime", "…for time");
-  /* "3 rounds for time" is deliberately still ROUNDS — it has a round count to tick off —
-     but it defaults to the final-result mode, because the time is the answer. */
   const roundsForTime = app.circuitOf({ sets: "3 rounds for time" });
   is([roundsForTime.kind, roundsForTime.defaultMode, roundsForTime.target],
-    ["rounds", "final", 3], "…and rounds-for-time is rounds with a final result");
+    ["rounds", "quick", 3], "…and rounds-for-time is rounds, tapped off");
   is(kinds.ladder.kind, "ladder", "…and a ladder");
-  is([app.circuitModeName("quick"), app.circuitModeName("details"), app.circuitModeName("final")],
-    ["Quick rounds", "Round details", "Final result"], "and all three modes are named");
 
   loadSynthetic([{ name: "MetCon", sets: "4 rounds",
     reps: "5 TnG power cleans + 15/12 cal bike", logHint: "Round splits" }]);
-  const card = logCardNode();
-  const counter = card.findAll(n => n.classList.contains("roundcount"))[0];
-  assert(!!counter, "a circuit gets a large round counter, not a three-numeral readout");
-  is(counter.findAll(n => n.classList.contains("rn-value"))[0].text, "0/4",
-    "reading rounds done against rounds prescribed");
-  assert(!card.findAll(n => n.classList.contains("setgrid")).length,
-    "and none of the strength row's fields, two of which would be meaningless");
-  const done = buttonOf(card, /Complete round|Complete final/);
-  assert(!!done, "with one large tap per completed round");
-  done.onclick();
-  const after = exCards()[0].findAll(n => n.classList.contains("rn-value"))[0].text;
-  is(after, "1/4", "and the counter follows");
+  assert(!logCardNode().findAll(n => n.classList.contains("setgrid")).length,
+    "a round asks for none of a strength set's fields");
+  buttonOf(logCardNode(), /^Round 1 of 4 done/).onclick();
   /* The rest clock is just as useful between rounds as between sets. */
   assert(!!exCards()[0].findAll(n => n.classList.contains("restclock"))[0],
     "a circuit still has the rest clock");
@@ -5240,24 +5559,22 @@ console.log("\nthe plate calculator");
     { name: "EMOM", sets: "10 min EMOM", reps: "3 snatches" },
     { name: "Ladder", sets: "21-15-9", reps: "Deadlift" }]);
   app.VIEW = "focus";
-  app.dayExercises().forEach((ex, i) => ["quick", "details", "final"].forEach(mode => {
-    app.STATE.focus = i; app.STATE.setEdit = null;
-    const s = app.getSession(); app.circuitState(app.entryFor(s, ex), ex).mode = mode; app.saveSession(s);
-    C = logCardNode();
-    is(plates(C).length, 1, `${ex.name}, ${mode}: a Plates button with no load typed`);
+  app.dayExercises().forEach((ex, i) => {
+    app.STATE.focus = i; app.STATE.setEdit = null; C = logCardNode();
+    is(plates(C).length, 1, `${ex.name}: a Plates button with no load typed`);
     if(!openPlates(C)) return;
-    is(weightBox().value, "", `${ex.name}, ${mode}: which opens empty`);
+    is(weightBox().value, "", `${ex.name}: which opens empty`);
     app.sheetClose();
-    const loadField = C.findAll(n => n.classList.contains("fld") || n.tagName === "INPUT")
-      .find(n => n.tagName === "INPUT" && /Only if/.test(n.getAttribute("placeholder") || ""));
-    is(!!loadField, mode !== "quick", `${ex.name}, ${mode}: has its own load field or does not`);
-    if(!loadField) return;
+    if(i === 0){ buttonOf(C, /^Round 1 of 4/).onclick(); buttonOf(C, /Round done/).onclick(); }
+    else buttonOf(C, /load or note/).onclick();
+    const loadField = C.findAll(n => n.tagName === "INPUT")
+      .find(n => n.getAttribute("aria-label") === "Load, if changed");
     type(loadField, "52,5");
     const before = logState();
-    openPlates(C); is(weightBox().value, "52.5", `${ex.name}, ${mode}: starts from the changed load`);
+    openPlates(C); is(weightBox().value, "52.5", `${ex.name}: starts from the changed load`);
     useSheet();
-    is([logState(), loadField.value], [before, "52,5"], `${ex.name}, ${mode}: and writes nothing back`);
-  }));
+    is([logState(), loadField.value], [before, "52,5"], `${ex.name}: and writes nothing back`);
+  });
 
   loadFixture("program.v2.sample.json");
 

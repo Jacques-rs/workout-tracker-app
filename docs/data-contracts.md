@@ -21,7 +21,7 @@ presence of a field.
 **One additive field since `tp-session-3`, and no new version:** `finishedAt`, optional, on the
 session side only. The app has also learned to read the prescription
 more closely — what the reps field measures, whether work is ordinary sets or a circuit, and
-which circuit format needs live round taps versus one final result — but every one of those is
+which circuit format is logged round by round versus as one result — but every one of those is
 **inference from strings the generator already writes**, so
 `program-builder` needs no matching change. Where that inference changes how a value should be
 *read*, it is written down below: see `reps` and `logHint` in the programme table, and
@@ -108,7 +108,7 @@ reader never has to probe.
 | `entries[].exercise` | string | ✅ | ✅ | ✅ | app | Entries are keyed by name, not `id` — so the v1→v2 id change does not affect logs. |
 | `entries[].prescribed` | object | ✅ | ✅ | ✅ | skill→app | Denormalised so a log is reviewable without the programme. |
 | `entries[].done` | bool | ✅ | ✅ | ✅ | athlete | |
-| `entries[].sets[]` | array | — | ✅ | ✅ | athlete | Ordinary sets or completed circuit rounds. `[]` when nothing was logged, or when a circuit was logged as one final result. Contiguous from 1. |
+| `entries[].sets[]` | array | — | ✅ | ✅ | athlete | Ordinary sets or completed circuit rounds. `[]` when nothing was logged, or when a circuit was logged as one result. Contiguous from 1. |
 
 ## `tp-session-*` — value-optional
 
@@ -423,7 +423,7 @@ round rows are complementary.
 
 - `sets` is normally non-empty for any ordinary exercise actually trained, because the app logs
   one set at a time. `[]` beside filled flat fields means the athlete typed only the headline: in
-  **Summary & notes**, or for a circuit prescription by choosing **Final result**.
+  **Summary & notes**, or the exercise is a circuit logged as one result.
 - The flat `load`/`reps`/`rpe`/`painDuring` are **auto-filled from `sets` as each one is confirmed
   and stay editable.** They remain the athlete's own headline number and a reader must not
   recompute them, but a disagreement with `sets` most often means a *deliberate override* —
@@ -444,23 +444,26 @@ round rows are complementary.
 
 ### Circuit logging (`rounds`, `AMRAP`, `EMOM`, `for time`, ladders)
 
-The app chooses a low-friction default from `prescribed.sets`, with a quiet mode override:
+`prescribed.sets` decides how the app logs it:
 
-- A fixed `"4 rounds"` prescription defaults to **Quick rounds**. Each tap appends one
-  `sets[]` row whose `reps` is `"As prescribed"`; the denormalised `prescribed.reps` contains
-  the movements that phrase refers to. The flat `reps` becomes a headline such as
-  `"4 rounds · 12:34"`.
-- **Round details** also uses `sets[]`, but each row may carry its own split/result, changed
-  load, RPE, pain and note.
-- AMRAP, EMOM, for-time work and numeric ladders default to **Final result**. These can export
-  `sets: []` with the outcome in flat `reps`, for example `"4 rounds + 12 reps"`,
-  `"12 min completed"`, or `"Time 08:42 · as prescribed"`.
+- **A round count** (`"4 rounds"`, `"3 rounds for time"`) is logged round by round. Each finished
+  round is one `sets[]` row. Its `reps` is that round's time or split, or `"As prescribed"` when
+  the athlete gave none; the denormalised `prescribed.reps` contains the movements that phrase
+  refers to. A row may also carry a changed load, RPE, pain and note. The flat `reps` is a
+  headline such as `"4 rounds · 12:34"`, where the time is for the whole circuit.
+- **AMRAP, EMOM, for-time work and numeric ladders** are logged as one result: `sets: []` with the
+  outcome in flat `reps`, for example `"4 rounds + 12 reps"`, `"12 min completed"`, or
+  `"Time 08:42 · as prescribed"`.
+
+Flat `rpe` is the athlete's answer for the whole circuit, or the highest round's when they gave
+none. Flat `painDuring` is the highest score given anywhere, so read the rows to see where it
+was. Any flat field can still be the athlete's own correction, and then it stands. Either kind can appear the other way round in an older log: a round count with `sets: []`,
+or an AMRAP with rows.
 
 For a circuit, never discard the flat `reps` merely because `sets[]` is non-empty: the rows
 say which rounds were completed or how they differed, while the flat field carries the final
 round count/time/partial work. `"As prescribed"` is explicit confirmation of one complete
-round, not missing data. The UI's selected logging mode is local bookkeeping and is never
-exported.
+round, not missing data.
 
 ### Reading a logged `reps` value
 
