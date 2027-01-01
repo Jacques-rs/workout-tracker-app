@@ -15,7 +15,7 @@
     publishableKey: "sb_publishable_bmQuu7TkYRQEkisolej0Bg_n3MTdibJ",
     /* The public half of the key that signs notifications. Blank means the session reminder is
        not set up, and its row is not shown: docs/private-beta-runbook.md. */
-    pushPublicKey: ""
+    pushPublicKey: "BFoviVwH8chPTijmfJullXgHxVRLkv1oqtZW6b8YrBlgPvHuN79qNzdcZz-WwS31iDGURqEpMbrOU4oYj8A9--c"
   });
   const LOCAL = Object.freeze({
     url: "http://127.0.0.1:54321",
