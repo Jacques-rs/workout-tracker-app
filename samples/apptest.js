@@ -1511,6 +1511,17 @@ console.log("\nthe next set is filled in, and one tap logs exactly what the butt
   row("a load left to the athlete uses last time's", "Load by RPE", "5", ["80", "5"], "80 kg × 5", ["from last time", "from the plan"]);
   row("one that hangs on another set does not", "-10% of top set", "5", ["80", "5"], "5 reps", ["add now or later", "from the plan"]);
   row("bodyweight work asks for no load", "Bodyweight", "45 sec", ["10", "40"], "45 s", ["from the plan"]);
+  /* Ids repeat across blocks, so the row at this id last time may have been another lift. */
+  const other = (name, label) => {
+    open("Load by RPE", "5", ["140", "5"]);
+    const key = [...store.keys()].find(k => k.startsWith(`tp_sess_v1::${app.addDays(app.todayISO(), -7)}`));
+    const s = JSON.parse(store.get(key)); s.programKey = "another-block"; s.entries.w1d1e1.name = name;
+    store.set(key, JSON.stringify(s)); app.invalidateSessionIndex(); app.renderMain();
+    is(main().text, label[0], label[1]);
+  };
+  other("Back squat", ["Log set 1 · 5 reps", "another lift's load is never filled in because the id matches"]);
+  is(app.previousFor(app.dayExercises()[0], app.todayISO()), null, "…nor shown as last time");
+  other("LIFT", ["Log set 1 · 140 kg × 5", "the same lift from another block still is"]);
   row("an open-ended result is left for the athlete", "60 kg", "AMRAP", ["60", "12"], "60 kg", ["from the plan", ""]);
 
   /* Untouched values are not typed ones. */
@@ -4441,6 +4452,16 @@ console.log("\nthe focus logger: the instruments, and the regressions this can r
     watch().onclick();
     is(entry().draft.reps, "8.5", "…which records minutes");
 
+    /* A hold is the only thing under way: Finish has to see it with nothing typed. */
+    open("45 sec"); start(); at(25);
+    app.confirmFinish();
+    is([stubFor("#sheetTitle").text, entry().draft.reps], ["1 set typed but not logged", "25"], "Finish stops a running hold and asks about it");
+    app.sheetClose();
+    open("45 sec"); start(); at(0);
+    app.confirmFinish();
+    is([stubFor("#sheetTitle").text, entry().draft.holdStart], ["Finish this session?", ""], "…and one too short to measure is ended, then Finish asks as usual");
+    app.sheetClose();
+
     /* The main button mid-hold ends the hold; the set is logged by the next tap. */
     idle = open("45 sec");
     type(setInputs(exCards()[0])[1], "40");
@@ -5050,6 +5071,7 @@ console.log("\nthe plate calculator");
   openPlates(C); is(weightBox().value, "82.5", "a comma load is carried in");
   useSheet();
   is(logState(), typed, "closing it leaves a typed set exactly as it was");
+  app.openPlateSheet(app.dayExercises()[1], "135 lb"); is(weightBox().value, "", "pounds are never shown as kilos"); app.sheetClose();
   is([setLabel(C), setInputs(C)[0] === typedLoad, typedLoad.value, typedReps.value], [label, true, "82,5", "40"],
     "on the same set, in the same fields, with the same text");
 

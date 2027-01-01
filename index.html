@@ -3792,6 +3792,13 @@ function sessionsOn(date){
   const list=sessionIndex().byDate.get(txt(date));
   return list?list.slice():[];
 }
+/* What was logged under this exercise's id, where it was this exercise: ids repeat across
+   blocks and a revision can put another lift on a row, and last time's load is one tap from
+   being logged. A record with no name of its own takes its programme's. */
+function loggedById(ex){
+  const name=exerciseName(ex);
+  return (sessionIndex().byId.get(txt(ex.id))||[]).filter(r=>exerciseName(txt(r.name)?r:prescribedThen(r)||{})===name);
+}
 /* The most recent committed sets for this exercise from a session STRICTLY BEFORE
    `date`. Id first, then the normalised name; null when there is genuinely nothing,
    because the logger prints nothing rather than an empty row. */
@@ -3801,7 +3808,7 @@ function lastLoggedFor(ex,date){
   let best=null;
   /* Strictly greater, and ids are scanned first, so an id match wins a same-date tie. */
   const consider=r=>{if(r.date<date&&(!best||r.date>best.date))best=r;};
-  (idx.byId.get(txt(ex.id))||[]).forEach(consider);
+  loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
   return best;
 }
@@ -3814,7 +3821,7 @@ function previousFor(ex,date,at){
   let best=null;
   const consider=r=>{if(r.date<date&&r.block===txt(c.block)&&r.day===txt(c.day)&&
     r.week===week&&(!best||r.date>best.date))best=r;};
-  (idx.byId.get(txt(ex.id))||[]).forEach(consider);
+  loggedById(ex).forEach(consider);
   (idx.byName.get(normName(ex.name))||[]).forEach(consider);
   return best||lastLoggedFor(ex,date);
 }
@@ -3975,21 +3982,29 @@ function typedDrafts(s){
   });
   return list;
 }
+/* Ends every hold still running and keeps its time as a typed value, to be asked about with
+   the rest. Run before typedDrafts(), which does not see a hold on its own. */
+function stopHolds(s){
+  let stopped=false;
+  dayExercises().forEach(ex=>{
+    const e=s.entries[ex.id],metric=metricOf(ex);
+    if(!e||circuitOf(ex)||!entryHolding(e))return;
+    stopped=true;
+    if(stopHold(e.draft,metric))e.draft.dirty=e.draft.edited.reps=true;
+    e.sets.forEach(r=>stopHold(r.edit,metric));
+  });
+  if(stopped){saveSession(s);renderMain();}
+}
 /* Finish and export are where a typed set would otherwise go missing, so they ask rather
    than decide: nothing is logged without a tap, and nothing is discarded without one.
    `then` runs after either choice; `after` says in the sheet what that will be. */
 function confirmTypedDrafts(then,after){
   const s=getSession();
-  /* A hold still running ends here and is asked about with the rest. */
-  let stopped=false;
+  stopHolds(s);
   dayExercises().forEach(ex=>{
-    const e=s.entries[ex.id],metric=metricOf(ex);
-    if(!e||circuitOf(ex))return;
-    if(!e.done&&stopHold(e.draft,metric))stopped=e.draft.dirty=e.draft.edited.reps=true;
-    e.sets.forEach(r=>{if(stopHold(r.edit,metric))stopped=true;});
-    if(draftDirty(e))fillDraft(ex,e);
+    const e=s.entries[ex.id];
+    if(e&&!circuitOf(ex)&&draftDirty(e))fillDraft(ex,e);
   });
-  if(stopped){saveSession(s);renderMain();}
   const list=typedDrafts(s);
   if(!list.length){then();return;}
   const n=list.length,edits=list.filter(x=>x.row).length,body=el("div");
@@ -4619,6 +4634,7 @@ function openClaimPicker(){
 function finishSession(){const done=sealSession();renderMain();
   toast(done?"Session finished":"Session not finished");}
 function confirmFinish(){
+  stopHolds(getSession());
   if(typedDrafts(getSession()).length){
     confirmTypedDrafts(finishSession,"Choose, then the session finishes.");return;}
   const s=getSession(),exs=dayExercises();
@@ -6671,7 +6687,7 @@ const PLATE_MAX_KG=1000,PLATE_STEP_KG=2.5;
 /* A scratch pad: it is handed a load and never the entry, so it cannot write to the log.
    The bar picked here lasts as long as the sheet; the saved one is changed in Account. */
 function openPlateSheet(ex,load){
-  const cfg=plateConfigOf(),start=parseNum(load);
+  const cfg=plateConfigOf(),start=/lb/i.test(load)?null:parseNum(load);   /* the sheet is in kilos */
   let bar=cfg.barKg;
   const body=el("div",{className:"platesheet"});
   const box=el("input",{type:"text",value:start==null?"":fmtKg(start),
