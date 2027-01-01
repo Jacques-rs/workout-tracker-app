@@ -75,6 +75,37 @@ logged. What it promises:
   decision under an older version is not in force. Edit `privacy.html`'s consent paragraph in the
   same change.
 
+## Session reminder
+
+An opt-in notification for a workout left unfinished. What it promises:
+
+- **Off until the athlete turns it on**, on each phone, in Account → Session reminder. A phone
+  reminds only about workouts logged on it.
+- **Sent once per session**, two hours after the last logged set, and never between 21:00 and 07:00
+  the athlete's time. `claim_session_reminders()` sets `sent_at` before anything is sent, so two
+  runs at once cannot both send; a failed send is not retried, because a missed reminder beats a
+  second one. The mark stays with the session, and the athlete cannot clear it.
+- **Checked at the moment of sending.** Not sent if the session is finished, removed, a conflict
+  copy, or from a log that cannot say whether it was finished (`private.due_session_reminders()`).
+- **Nothing about the workout leaves the account.** The notification carries a kind, encrypted to
+  the phone; the words are in `sw.js`.
+
+| Table | Holds | Deleted |
+|---|---|---|
+| `push_subscriptions` | One row per phone with it on: the push service's address and the phone's keys | When it is switched off, on sign-out, when the push service says the address is dead, 60 days after the app last opened on that phone, and with the account |
+| `session_reminders` | One row per session: the two times and `sent_at`. No time zone: the phone works the times out | Unsent, a day after its time. Sent, with the session's row |
+
+**How it runs.** The `session-reminders` Cron job calls `private.run_session_reminders()` every five
+minutes, which calls the `session-reminders` Edge Function through `pg_net` only when something is
+due. The function checks a token of its own, which does nothing but start this check, claims what is
+due and sends it. It posts only to known push services, because the address is the athlete's own
+input, and logs counts only.
+
+**Accepted limits.** It needs the sets to have been saved to the account. A workout finished with no
+signal may still be reminded about until the app is next opened, which the wording allows for. One
+due in the last minutes before 21:00 can miss the final check and is then not sent. Signing out with
+no signal leaves the address on the account until the next sign-in, a failed send, or the 60 days.
+
 Add a table only when a demonstrated requirement cannot be expressed cleanly here, and do not
 prematurely normalize every exercise and set. Analytics can use Postgres JSON queries or derived
 views first.
@@ -90,6 +121,8 @@ Features outside this boundary are listed under **Deferred on purpose** in `docs
 - **A coach reads health data only through the consent check.** Any new `coach_*` function that
   returns a session payload passes it through `private.strip_health()` unless
   `private.health_consent_given()` holds, with a two-user test.
+- **A phone's notification address is a way in to that phone.** It is never returned to a coach,
+  exported, logged, or put in a URL.
 - **Coach writes stop at the library.** A `coach_*` function may add a programme row or revise
   one from the revision the coach read; it never deletes, activates, or writes `session_logs`.
   Widening coach access means a new function with its own link check and two-user test, never

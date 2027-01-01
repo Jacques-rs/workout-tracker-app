@@ -209,6 +209,7 @@ function fakePrograms(programId) {
   assert.ok(conflict, "the preserved row points at the canonical session");
   assert.equal(conflict.payload.session.overall, "stale local edit");
   assert.equal(store.getState().conflicts, 1, "history reports the conflict copy honestly");
+  assert.deepEqual([store.isSaved(key), store.savedId(key)], [true, ""], "and the copy is never the one to remind about");
 
   console.log("\nnewer local generation survives an in-flight upload");
   client.holdNextUpdate();
@@ -439,6 +440,7 @@ function fakePrograms(programId) {
     await one.open();
     one.log("first save"); await one.store.refresh();
     assert.equal(one.store.isSaved(removeKey), true, "a session the account holds says so");
+    assert.equal(one.store.savedId(removeKey), account.rows[0].id, "and gives its id, for the reminder");
     account.setOffline(true);
     one.log("edited offline");
     assert.equal(one.remove(), true);
@@ -464,6 +466,7 @@ function fakePrograms(programId) {
     account.setOffline(true);
     one.log("never sent");
     assert.equal(one.store.isSaved(removeKey), false, "a session that never synced says so");
+    assert.equal(one.store.savedId(removeKey), "", "and has no id to remind about");
     one.remove();
     assert.ok(!one.storage.getItem(QUEUE_KEY).includes("never sent"), "nothing of it is kept on the phone");
     account.setOffline(false);
@@ -612,6 +615,7 @@ function fakePrograms(programId) {
     account.setFailInserts(true);
     two.log("stale on the second phone"); await two.store.refresh();
     assert.equal(two.store.isSaved(removeKey), true, "the account has a version of this session");
+    assert.equal(two.store.savedId(removeKey), "", "but a second version of a session is never reminded about");
     two.remove(); account.setFailInserts(false);
     await two.store.retry(); await settle(two.store);
     assert.deepEqual(live(account).map(row => row.payload.session.overall), ["newer on the first phone"],

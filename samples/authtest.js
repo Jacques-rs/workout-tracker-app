@@ -63,7 +63,7 @@ function person(id, email = `${id}@example.invalid`) {
 }
 
 function makeClient({ storage = memoryStorage(), fake = fakeSupabase(), href = "https://example.test/app/",
-  search = "", hash = "", online = true, fetch = null, settingsTimeoutMs } = {}) {
+  search = "", hash = "", online = true, fetch = null, settingsTimeoutMs, signOutWaitMs } = {}) {
   const historyCalls = [];
   const location = new URL(href);
   if (search) location.search = search;
@@ -77,7 +77,7 @@ function makeClient({ storage = memoryStorage(), fake = fakeSupabase(), href = "
     config, storage, location,
     history: { replaceState(_a, _b, url) { historyCalls.push(url); } },
     navigator: { onLine: online },
-    fetch, settingsTimeoutMs,
+    fetch, settingsTimeoutMs, signOutWaitMs,
     addWindowListener(name, handler) { listeners[name] = handler; }
   });
   return { client, fake, storage, historyCalls, listeners, config };
@@ -132,6 +132,15 @@ function makeClient({ storage = memoryStorage(), fake = fakeSupabase(), href = "
     ok(JSON.parse(storage.snapshot().tp_auth_owner_v1).signedOut, "the explicit signed-out state is remembered");
     ok(!ctx.client.canImport(), "an explicitly signed-out owner must sign in before importing");
     ok(!ctx.client.canAccessCached(), "explicit sign-out also hides cached personal training");
+
+    /* What has to leave the account before the phone can no longer reach it. */
+    const leaving = makeClient({ fake: fakeSupabase(person("user-one", "one@example.invalid")), signOutWaitMs: 5 });
+    await leaving.client.init(); await tick();
+    const seen = [];
+    leaving.client.beforeSignOut(() => { seen.push(leaving.client.getState().status); return new Promise(() => {}); });
+    leaving.client.beforeSignOut(() => { throw new Error("broken"); });
+    ok((await leaving.client.signOutLocal()).ok, "sign-out goes ahead although that work hangs or fails");
+    same([seen, leaving.client.getState().status], [["authenticated"], "guest"], "and it ran while still signed in");
 
     const offline = makeClient({ storage, fake: fakeSupabase(null), online: false });
     await offline.client.init(); await tick();

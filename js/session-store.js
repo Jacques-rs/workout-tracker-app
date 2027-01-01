@@ -765,6 +765,12 @@
       stage,
       remove,
       isSaved(localKey) { return known(queue[text(localKey)]); },
+      /* The account's id for a session it holds, or "". Never a conflict copy's: the same
+         workout has another row. */
+      savedId(localKey) {
+        const item = queue[text(localKey)];
+        return item && item.revision > 0 && !item.conflictOf ? item.id : "";
+      },
       refresh,
       retry,
       loadMore,

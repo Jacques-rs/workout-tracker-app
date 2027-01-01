@@ -151,6 +151,13 @@ const sandbox = {
       return this.decision;
     }
   },
+  TPPush: {
+    state: { support: "off", on: false, busy: false, error: null }, tapped: [],
+    init(options){ this.options = options; }, subscribe(fn){ this.listener = fn; return () => {}; },
+    getState(){ return this.state; },
+    turnOn(){ this.tapped.push("on"); return Promise.resolve({ ok: true }); },
+    turnOff(){ this.tapped.push("off"); return Promise.resolve({ ok: true }); }
+  },
   window: {
     scrollY: 0, pageYOffset: 0,
     addEventListener: listen,
@@ -5655,6 +5662,69 @@ console.log("\nAccount is a menu of values, and its sub-screens have a way back"
   app.showRoute("home");
 }
 
+console.log("\nthe session reminder is a switch in Account, off until it is tapped");
+{
+  const P = sandbox.TPPush, page = stubFor("#pageBody");
+  const show = (next, sub) => { P.state = { support: "ready", on: false, busy: false, error: null, ...next };
+    app.showRoute("account", sub); return page; };
+  const row = () => page.findAll(n => n.classList.contains("mrow"))
+    .find(r => r.find(n => n.classList.contains("mrow-l")).text === "Session reminder");
+  const value = () => row().find(n => n.classList.contains("mrow-v")).text;
+  const sw = () => page.findAll(n => n.getAttribute("role") === "switch")[0];
+  show({ support: "off" });
+  is(row(), undefined, "no row at all while the app has no key to send with");
+  show({});
+  is(value(), "Off", "off by default");
+  row().onclick();
+  is([app.APP.sub, sw().getAttribute("aria-checked"), P.tapped], ["reminder", "false", []],
+    "opening its screen asks for nothing");
+  assert(/two hours/.test(page.text) && /21:00/.test(page.text) && /saved to your account/.test(page.text),
+    "which says when it comes and what it depends on");
+  sw().onclick();
+  is(P.tapped, ["on"], "only the switch turns it on");
+  show({ on: true, busy: true }, "reminder");
+  is([sw().disabled, sw().getAttribute("aria-checked")], [true, "true"], "it waits while the phone answers");
+  show({ on: true }, "reminder"); sw().onclick();
+  is(P.tapped, ["on", "off"], "and the same switch turns it off");
+  show({ on: true });
+  is(value(), "On", "the menu follows");
+  show({ error: { message: "You appear to be offline." } }, "reminder");
+  assert(/You appear to be offline/.test(page.text), "a failure is said on the screen");
+  show({ support: "home-screen" }, "reminder");
+  is(sw(), undefined, "an iPhone browser tab gets no switch");
+  assert(/Home Screen/.test(page.text) && /Share/.test(page.text), "it is told how to add the app to the Home Screen");
+  show({ support: "blocked" }, "reminder");
+  is(sw(), undefined, "nor does a phone that blocks notifications");
+  assert(/settings/.test(page.text), "which is sent to the phone's settings");
+  show({ support: "unsupported" }, "reminder");
+  assert(!sw() && /can’t show/.test(page.text), "nor a browser that has none");
+  show({ on: true, support: "blocked" }, "reminder");
+  P.state = { support: "ready", on: false, busy: false, error: null };
+  P.listener(P.state);
+  assert(!!sw(), "the screen follows the phone when that changes");
+
+  /* What the store reads to work out the time. */
+  loadFixture("program.v2.sample.json");
+  const latest = P.options.latestSet;
+  is(latest(), null, "no session, nothing to remind about");
+  const put = (day, at, status) => store.set(`tp_sess_v1::2026-07-${day}::Day`,
+    JSON.stringify({ date: `2026-07-${day}`, day: "Day", status, lastSetAt: at, entries: {} }));
+  put("13", "2026-07-13T17:00:00.000Z", "sealed"); put("14", "2026-07-14T17:00:00.000Z", "open"); put("15", "", "open");
+  is(latest(), { key: "tp_sess_v1::2026-07-14::Day", lastSetAt: "2026-07-14T17:00:00.000Z", open: true },
+    "the session with the latest logged set, wherever its date is");
+  put("16", "2026-07-16T17:00:00.000Z", "sealed");
+  is(latest().open, false, "a finished one says so");
+  store.set("tp_demo_sess_v1::2026-07-17::Day", JSON.stringify({ lastSetAt: "2026-07-17T17:00:00.000Z" }));
+  is(latest().key, "tp_sess_v1::2026-07-16::Day", "and the sample never counts");
+
+  /* The time of the last set is not in the file a coach reads. */
+  const prog = loadFixture("program.v2.sample.json");
+  const s = app.getSession(); app.stampLastSet(s);
+  assert(!/lastSet|remind/i.test(JSON.stringify(app.buildSessionPayload(s, prog))), "nothing about it reaches a session file");
+  P.state = { support: "off", on: false, busy: false, error: null }; P.tapped = [];
+  app.showRoute("home");
+}
+
 console.log("\nProgramme: block start is a row, and editing it is one tap");
 {
   loadFixture("program.v2.sample.json");
@@ -6042,7 +6112,7 @@ console.log("\nno file-format or folder wording on screen");
   assert(!WORDS.test(stubFor("#homeBody").text), "nor the hub");
   app.renderProgrammePage();
   assert(!WORDS.test(stubFor("#pageBody").text), "nor the programme screen");
-  ["", "health", "fields", "appearance", "rest", "plates"].forEach(sub => {
+  ["", "health", "fields", "appearance", "rest", "reminder", "plates"].forEach(sub => {
     app.showRoute("account", sub);
     assert(!WORDS.test(stubFor("#pageBody").text), `nor Account${sub ? " · " + sub : ""}`);
   });

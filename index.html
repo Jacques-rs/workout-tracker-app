@@ -1275,6 +1275,7 @@
 <script src="./js/session-store.js"></script>
 <script src="./js/settings-store.js"></script>
 <script src="./js/consent-store.js"></script>
+<script src="./js/push-store.js"></script>
 <script src="./js/account-data.js"></script>
 <script src="./js/coach-store.js"></script>
 <script src="./js/profile-ui.js"></script>
@@ -1417,6 +1418,7 @@ const ACCOUNT_SUBS={
   fields:{title:"Tracked fields",info:"Follows your account. Which fields you track, and what you call them, follow you to any device you sign in on. If you change one on two devices, the latest change wins."},
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
+  reminder:{title:"Session reminder",info:"Stays on this phone. It reminds you only about workouts logged on this phone, so turn it on wherever you train."},
   plates:{title:"Plate calculator",info:"Follows your account. Your bar weight and the plates you own, used to work out what goes on per side."},
   data:{title:"Your data",info:"Follows your account. The copy includes workouts that are only on this device or still to save to your account. Deleting your account removes what is saved in it and your personal data on this device. Your other devices and our backups are not erased immediately."}
 };
@@ -1944,6 +1946,34 @@ function restCueRow(){
     el("div",{className:"tl"},el("div",{className:"tn"},["Rest-over cue"," ",infoBtn("Rest-over cue",
       "A short beep and buzz when the prescribed rest is up, and at each change of an interval timer. Only while the app is open on screen — a locked phone stays silent — and the beep follows the media volume.")])),
     sw]);
+}
+/* The reminder for an unfinished session. TPPush owns the switch, because the phone can refuse
+   or withdraw it; the words on the notification itself are in sw.js. */
+function reminderState(){return window.TPPush?TPPush.getState():{support:"off",on:false,busy:false,error:null};}
+const NO_REMINDER={
+  "home-screen":"On an iPhone or iPad this works only from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open the app from there and turn it on here.",
+  blocked:"Notifications are blocked for this app. Allow them in your phone’s settings, then come back here.",
+  unsupported:"This browser can’t show notifications. On an iPhone or iPad it needs iOS 16.4 or later."
+};
+function renderReminder(host){
+  const st=reminderState();
+  host.append(el("p",{className:"dnote"},"If a workout is still open two hours after your last set, this phone reminds you once. Nothing comes between 21:00 and 07:00, and it never says what you trained."));
+  if(NO_REMINDER[st.support]){host.append(el("p",{className:"dnote"},NO_REMINDER[st.support]));return;}
+  const sw=el("button",{className:"sw",disabled:st.busy,attrs:{role:"switch","aria-checked":String(st.on),
+    "aria-label":"Session reminder"}});
+  sw.onclick=()=>{if(reminderState().on)TPPush.turnOff();else TPPush.turnOn();};
+  host.append(el("div",{className:"togrow",style:"margin-top:var(--s3)"},[el("div",{className:"tl"},el("div",{className:"tn"},"Session reminder")),sw]));
+  if(st.error)host.append(el("p",{className:"dnote",attrs:{role:"status"}},st.error.message));
+  host.append(el("p",{className:"dnote"},"It needs a signal while you train: it only works once a workout is saved to your account."));
+}
+/* The session with the latest logged set on this phone. */
+function latestSet(){
+  let best=null;
+  readPersonalSessions().forEach(({key,session})=>{
+    const at=txt(session.lastSetAt);
+    if(at&&(!best||at>best.lastSetAt))best={key,lastSetAt:at,open:session.status!=="sealed"};
+  });
+  return best;
 }
 function renderFields(host){
   host.innerHTML="";
@@ -3208,6 +3238,11 @@ async function boot(){
     buildPayload:(session,program)=>buildSessionPayload(session,program),
     onRemoved:droppedElsewhere
   });
+  /* After the sessions it listens to. Its screen has no field, so a change may rebuild it. */
+  if(window.TPPush){
+    TPPush.init({latestSet});
+    TPPush.subscribe(()=>{if(APP.route==="account"&&(!APP.sub||APP.sub==="reminder"))renderAccountPage();});
+  }
   if(window.TPProfileUI)TPProfileUI.init({
     getCachedProgram:cachedProgram,
     infoButton:infoBtn,
@@ -5480,6 +5515,7 @@ function accountValues(){
     fields:FIELD_DEFS.filter(f=>SETTINGS[f.key]).length+" on",
     appearance:pal.name+" · "+mode,
     rest:SETTINGS.restCue?"Beep on":"Off",
+    reminder:reminderState().on?"On":"Off",
     plates:fmtKg(plate.barKg)+"kg bar · "+plate.plates.length+" plate"+(plate.plates.length===1?"":"s")
   };
 }
@@ -5503,6 +5539,7 @@ function renderAccountPage(){
     menuRow("Tracked fields",v.fields,()=>openAccountSub("fields")),
     menuRow("Appearance",v.appearance,()=>openAccountSub("appearance")),
     menuRow("Rest clock",v.rest,()=>openAccountSub("rest")),
+    ...(reminderState().support==="off"?[]:[menuRow("Session reminder",v.reminder,()=>openAccountSub("reminder"))]),
     menuRow("Plate calculator",v.plates,()=>openAccountSub("plates")));
   /* A Google sign-in may never have set a password, and deletion re-authenticates with one. */
   if(authed)rows.append(menuRow("Password","",()=>{if(window.TPAuthUI)TPAuthUI.open("set-password");}));
@@ -5531,6 +5568,7 @@ function renderAccountSub(host,sub){
   }
   else if(sub==="appearance")renderAppearance(body);
   else if(sub==="rest")body.append(restCueRow());
+  else if(sub==="reminder")renderReminder(body);
   else if(sub==="plates")renderPlates(body);
   host.append(body);
 }

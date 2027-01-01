@@ -8,6 +8,8 @@ const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
 const handlers = {};
+const shown = [], opened = [], focused = [];
+let windows = [];
 
 const context = {
   URL,
@@ -18,7 +20,15 @@ const context = {
       handlers[type] = handler;
     },
     skipWaiting() {},
-    clients: { claim() {} }
+    registration: {
+      scope: "http://localhost:8000/workout/",
+      showNotification: async (title, options) => { shown.push({ title, ...options }); }
+    },
+    clients: {
+      claim() {},
+      matchAll: async () => windows,
+      openWindow: async url => { opened.push(url); }
+    }
   },
   caches: {
     open: async () => ({ addAll: async () => {}, put: async () => {} }),
@@ -73,6 +83,7 @@ for (const asset of [
   "./js/auth-ui.js",
   "./js/program-store.js",
   "./js/session-store.js",
+  "./js/push-store.js",
   "./js/account-data.js",
   "./js/profile-ui.js",
   "./privacy.html",
@@ -81,4 +92,37 @@ for (const asset of [
   assert.ok(source.includes(asset), `${asset} is precached`);
 }
 
-console.log("Service-worker authentication boundary tests passed.");
+/* Every push must show something, or the phone withdraws the permission. */
+async function push(data) {
+  let done;
+  shown.length = 0;
+  handlers.push({ data, waitUntil(value) { done = value; } });
+  await done;
+  return shown;
+}
+async function tap() {
+  let done, closed = false;
+  handlers.notificationclick({ notification: { close() { closed = true; } }, waitUntil(value) { done = value; } });
+  await done;
+  return closed;
+}
+(async () => {
+  const [note] = await push({ json: () => ({ kind: "session-open" }) });
+  assert.equal(note.title, "Your workout is still open");
+  assert.equal(note.body, "Tap to finish it. Already finished? Opening the app saves it.");
+  assert.equal(note.tag, "session-open", "a second one would replace the first, not stack");
+  for (const odd of [null, { json() { throw new Error("not json"); } }, { json: () => null }, { json: () => ({ kind: "later" }) }]) {
+    const list = await push(odd);
+    assert.equal(list.length, 1, "a push this version does not know still shows one notification");
+    assert.equal(list[0].title, "Training Tracker");
+  }
+
+  assert.equal(await tap(), true, "a tap clears it");
+  assert.deepEqual(opened, ["http://localhost:8000/workout/"], "and opens the app");
+  windows = [{ url: "http://localhost:8000/another-site/", focus: async () => focused.push("other") },
+    { url: "http://localhost:8000/workout/index.html", focus: async () => focused.push("app") }];
+  await tap();
+  assert.deepEqual([focused, opened.length], [["app"], 1], "or brings it forward if it is already open");
+
+  console.log("Service-worker boundary and notification tests passed.");
+})().catch(error => { console.error(error); process.exit(1); });
