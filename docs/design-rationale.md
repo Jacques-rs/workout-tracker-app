@@ -62,11 +62,12 @@ goes off-plan, and a day-only picker would quietly serve the wrong week's prescr
 any navigation problem, because you would train off it.
 
 A scheduled date that passes with nothing logged stays **not done** — greyed and quiet, never red,
-never auto-rolled forward.
+never auto-rolled forward. It is called missed only once its week is over, because doing Tuesday's
+session on Thursday is not missing it.
 
 **A programme that names no weekday runs in order.** Giving its days a Monday, Tuesday and Wednesday
 nobody chose means training one a day late skips the next. So Today offers the next session on any
-day, nothing is ever missed, and the calendar shows only what was done. Starting a later week moves
+day, nothing is missed while it runs, and the calendar shows only what was done. Starting a later week moves
 on: the athlete has decided, and an app that keeps bringing back last week's gap is nagging. One
 named weekday anywhere keeps the whole programme on fixed days, and a programme already on a phone
 stays there until the athlete switches it, because an update must not move anyone's training.

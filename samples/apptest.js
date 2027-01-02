@@ -186,6 +186,7 @@ const sandbox = {
 const RECORDS = require("../js/programme-records.js");
 sandbox.TPProgrammeRecords = RECORDS.createRecordStore({ auth: sandbox.TPAuth, storage: sandbox.localStorage });
 sandbox.TPProgrammeRecords.arrange = RECORDS.arrange;
+sandbox.TPProgrammeCounts = require("../js/programme-counts.js");
 /* So is the Programme screen: what it is given to draw is the app's half of it. */
 sandbox.TPProgrammeUI = require("../js/programme-ui.js").createProgrammeUI(sandbox.document);
 sandbox.window = Object.assign(sandbox.window, sandbox);
@@ -3983,7 +3984,7 @@ console.log("\nprogrammes that run in order: no weekday named in any day");
   is([says([now()]), says([now(), other()]), says([now(), other({ startDate: "2026-05-04", updatedAt: "2026-07-18" })]),
     says([now(), other({ startDate: "2026-07-08" })]), says([])], Array(5).fill(COACH),
     "an older programme is not called the next one");
-  sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ items: [{ block: "Other", date: "2026-05-04", day: A, week: 1 }] }), stage(){} };
+  sandbox.TPSessions = sandbox.window.TPSessions = { getState: () => ({ status: "ready", hasMore: false, items: [{ block: "Other", date: "2026-05-04", day: A, week: 1 }] }), stage(){} };
   is(says([now(), other({ updatedAt: "2026-07-18" })]), COACH, "nor is one already trained, however late it was edited");
   is(app.programmePlaces().next.length, 0, "and the Programme tab does not offer it either");
   delete sandbox.TPSessions; delete sandbox.window.TPSessions;
@@ -6334,7 +6335,7 @@ console.log("\nthe Programme tab: Now, Next and Past, from what the phone and th
   assert(/Strength/.test(page.text) && /Week 3 of 12 · ends Sun 20 Sep/.test(page.text), "which says the programme, the week and the end");
   assert(/1 of 36 sessions/.test(page.text) && !/v2/.test(page.text), "one count of sessions done, and no version number");
   is(cells().length, 36, "every day of every week is in the grid");
-  is([state(1, /Lower/), state(1, /Upper/), state(1, /Engine/), state(3, /Lower/)], ["Done", "Part done", "Planned", "Planned"],
+  is([state(1, /Lower/), state(1, /Upper/), state(1, /Engine/), state(3, /Lower/)], ["Done", "Part done", "Missed", "Planned"],
     "each says how it went, and one only opened is not called done");
   assert(/Mon 29 Jun/.test(says(cell(1, /Lower/))) && /Wed 1 Jul/.test(says(cell(1, /Upper/))), "on the day it was planned for, wherever it was logged");
   assert(/today/.test(says(cell(3, /Upper/))) && cells().filter(n => /today/.test(says(n))).length === 1, "with today marked");
@@ -6461,10 +6462,10 @@ console.log("\nthe Programme tab: Now, Next and Past, from what the phone and th
   app.loadProgram(program("Strength", [MON, WED, FRI], 4)); app.setAnchorMonday("2026-07-06"); app.sheetClose();
   was = sessions(); app.openProgrammePage(); btn(/^Past/).onclick();
   const list = page.findAll(n => n.classList.contains("mrow") || n.classList.contains("pt-gap")).map(n => n.text.replace("›", ""));
-  is(list, ["Cut25 May to 5 Jul · stopped early in week 61 of 16 sessions", "5 weeks between", "Base6 Apr to 19 Apr1 of 4 sessions"],
+  is(list, ["Cut25 May to 5 Jul · stopped early in week 61 of 12 sessions", "5 weeks between", "Base6 Apr to 19 Apr1 of 4 sessions"],
     "Past lists the newest first, with its dates, one count, an early stop and the gap between");
   sandbox.window.scrollY = 130; row(/^Base/).onclick();
-  is([state(1, /Lower/), state(2, /Upper/), sandbox.window.scrollY], ["Done", "Not done", 0], "a tap opens its grid, at the top");
+  is([state(1, /Lower/), state(2, /Upper/), sandbox.window.scrollY], ["Done", "Missed", 0], "a tap opens its grid, at the top");
   cell(1, /Lower/).onclick();
   assert(/Base lift 1/.test(page.text) && !/Strength lift/.test(page.text), "and a day reads against its own programme");
   assert(!btn(/today$/) && btn(/^Open /), "to read, not to start");
@@ -6655,6 +6656,103 @@ console.log("\nthe Programme tab: Now, Next and Past, from what the phone and th
     app.openPlanSub("session", { block: app.blocks()[0].key, week: 2, day }); list13()[0].onclick();
     assert(/apply the progression rule/.test(page.text), "a later tp-program-1 week says its numbers are week 1's");
   });
+
+  /* 14. Missed, not reached and extra: the grid, the day, Today and the sheets say one thing. */
+  const v1 = (name, days, weeks) => ({ meta: { block: name, athlete: "Sample", weeks, days },
+    exercises: days.map((day, i) => ({ id: "e" + i, day, name: "Lift " + i, sets: "3", reps: "8" })) });
+  const count = () => page.find(n => n.classList.contains("pt-count")).text;
+  const extras = () => page.findAll(n => n.classList.contains("pt-extras")).flatMap(n => n.findAll(x => x.classList.contains("pt-small"))).map(n => n.text);
+  const grid = re => { app.openProgrammePage(); if(re){ btn(/^Past/).onclick(); row(re)?.onclick(); } return cells().map(n => says(n).split(": ").pop()).join(","); };
+  const dayWords = (week, re) => { cell(week, re).onclick(); const w = page.find(n => n.classList.contains("pr-s")).text; stubFor("#pageBack").onclick(); return w; };
+  const head14 = iso => { app.gotoDate(iso, "calendar"); return stubFor("#main").find(n => n.classList.contains("datehead")); };
+  const home14 = () => { app.showRoute("home"); return stubFor("#homeBody").find(n => n.classList.contains("hometoday")); };
+  const copy = () => stubFor("#sheetCopy").text + stubFor("#sheetBody").text, tapStop = () => { app.openProgrammePage(); btn(/^Stop here$/).onclick(); };
+  const M = (n, w) => Array(n).fill(w).join(",");
+  for(const [v, make] of [["v2: ", program], ["v1: ", v1]]){
+    /* Dated. Weeks of Mon 29 Jun, 6, 13 and 20 July; today is Wed of the third. */
+    const dated = () => { fresh(make("Count", [MON, WED], 4), "2026-06-29"); train("2026-06-29", 1, MON, true); train("2026-07-08", 2, WED, false); app.showRoute("home"); };
+    dated(); let logs = sessions();
+    is([grid(), count(), app.missedWeeksNow()], ["Done,Missed,Missed,Part done," + M(4, "Planned"), "1 of 8 sessions", { key: app.blocks()[0].key, weeks: [1, 2] }],
+      v + "a session is missed once its week is over, and the count stays whole");
+    is([dayWords(1, /Upper/), dayWords(3, /Lower/), dayWords(3, /Upper/)], ["Missed", "Planned " + app.fmtDateLong("2026-07-13"), "Today"], "its page says so too; one earlier this week is not missed yet");
+    is([sessions() === logs, [...store.keys()].filter(k => /miss/i.test(k))], [true, []], "and nothing is stored for it");
+
+    /* Logged late. */
+    cell(1, /Upper/).onclick(); btn(/^Do this today$/).onclick();
+    is([grid().split(",")[1], dayWords(1, /Upper/), app.missedWeeksNow().weeks], ["Missed", `Missed · started ${app.fmtDateLong(wed)} · nothing logged`, [1, 2]], "only opened, it is still missed");
+    train(wed, 1, WED, true);
+    is([grid().split(",")[1], count(), extras(), app.missedWeeksNow().weeks], ["Done", "2 of 8 sessions", [], [2]], "logged late, it is done, and no extra");
+    is(head14("2026-07-01").find(n => n.classList.contains("dh-what")).text, "Done on " + app.fmtDateLong(wed), "the date it was planned for says where it is");
+    assert(!buttonOf(stubFor("#main"), /late|^Start/), "and does not offer it again");
+
+    /* A repeat. */
+    dated(); grid(); cell(1, /Lower/).onclick(); logs = sessions(); btn(/^Do it again today$/).onclick();
+    assert(/counts as an extra session/.test(copy()) && sessions() === logs, v + "doing a finished one again says it will be an extra, before it starts");
+    sheetButton(/^Start today$/).onclick(); assert(!extras().length, "opened, it is not one yet"); train(wed, 1, MON, true);
+    is([grid(), count(), extras()], ["Done,Missed,Missed,Part done," + M(4, "Planned"), "1 of 8 sessions · 1 extra", [`Extra · repeat of Week 1, Day 1 · Wed 15 Jul`]],
+      "then it is listed, and changes neither the count nor the grid");
+    assert(/^Finished .*29.* · 1 extra$/.test(dayWords(1, /Lower/)), "the day's page is about the planned one");
+    assert(logs.split("\n").every(line => sessions().includes(line)), "and every earlier session is as it was");
+    dated(); grid(); cell(2, /Upper/).onclick(); btn(/^Do it again today$/).onclick();
+    assert(/this session counts as done/.test(copy())); sheetButton(/^Start today$/).onclick(); train(wed, 2, WED, true);
+    is([grid().split(",")[3], count()], ["Done", "2 of 8 sessions · 1 extra"], "a part-done one done again is done");
+
+    /* Done ahead of its day: that day does not offer it a second time. */
+    dated(); on("2026-07-14"); train("2026-07-14", 3, WED, true); on(wed);
+    const ahead = "Done on " + app.fmtDateLong("2026-07-14");
+    is([home14().text.includes(ahead), !!buttonOf(stubFor("#homeBody"), /^Start session$/), head14(wed).text.includes(ahead), app.nextScheduled(wed).date],
+      [true, false, true, "2026-07-20"], v + "a session done ahead is not offered on its own day");
+    is([app.calendarMark(wed), app.calendarMark("2026-07-20")], ["none", "scheduled"], "and the calendar does not call it still to do");
+    stubFor("#sheetBody").children = []; app.openClaimPicker(); assert(/already logged/.test(copy()) && !/rest day/.test(copy()), "nor suggested by the day picker");
+    app.sheetClose(); app.applyClaim(3, WED);
+    assert(/Doing it again counts as an extra/.test(stubFor("#main").text), "picked all the same, it says so above Start");
+    dated(); train("2026-07-14", 3, MON, true); on("2026-07-14"); is(app.lastMissed("2026-07-14"), null, "one logged a day late is not offered late again");
+    on(wed);
+
+    /* Stopped, and finished. */
+    dated(); logs = sessions(); tapStop();
+    assert(/after the end date are marked as not reached, not missed/.test(copy()), v + "Stop says what becomes of the rest");
+    sheetButton(/^Stop here$/).onclick();
+    is([grid(/^Count/), count()], ["Done,Missed,Missed,Part done,Missed,Missed,Not reached,Not reached", "1 of 6 sessions"], "stopped: up to the end date missed, after it not reached and not counted");
+    is(sessions(), logs, "with every session and typed set as it was");
+    is([dayWords(3, /Lower/), dayWords(4, /Lower/), app.emptyWords("2026-07-13"), app.missedWeeksNow()], ["Missed", "Not reached", "Missed", { key: "", weeks: [] }], "on the day's page and its date as well");
+    dated(); logs = sessions(); on("2026-08-03"); app.endProgramme(app.blocks()[0].key, "2026-07-26", "");
+    is([grid(/^Count/), count(), sessions() === logs], ["Done,Missed,Missed,Part done," + M(4, "Missed"), "1 of 8 sessions", true], v + "finished: everything not logged is missed");
+
+    /* In order. */
+    const A1 = "Day 1 - Lower", B1 = "Day 2 - Upper", order = () => { fresh(make("Loose", [A1, B1], 3), "2026-06-01", "2026-06-01"); app.setRunInOrder(app.blocks()[0].key, true);
+      on("2026-06-02"); train("2026-06-02", 1, A1, true); on("2026-06-04"); train("2026-06-04", 2, A1, true); on(wed); app.showRoute("home"); };
+    order(); is([grid(), dayWords(1, /Upper/), app.missedWeeksNow().weeks], ["Done,Planned,Done," + M(3, "Planned"), "Planned", []], v + "in order, nothing is missed while it runs");
+    tapStop(); assert(/after the last one you logged/.test(copy())); sheetButton(/^Stop here$/).onclick();
+    is([grid(/^Loose/), count(), dayWords(1, /Upper/), dayWords(3, /Upper/)], ["Done,Missed,Done," + M(3, "Not reached"), "2 of 3 sessions", "Missed", "Not reached"], "stopped, what was skipped is missed and the rest not reached");
+    order(); on("2026-06-20"); train("2026-06-20", 3, B1, true); on(wed); app.endProgramme(app.blocks()[0].key, wed, "");
+    is([grid(/^Loose/), count()], ["Done,Missed,Done,Missed,Missed,Done", "3 of 6 sessions"], "finished, everything skipped is missed");
+  }
+
+  /* Sessions this phone has not read: nothing is called missed, and nothing an extra. */
+  const thin = program("Count", [MON, WED], 4);
+  fresh(thin, "2026-06-29"); train("2026-06-29", 1, MON, true); train(wed, 1, MON, true); account([inRow("t", thin)], "t");
+  const only = state14 => { sandbox.TPSessions = sandbox.window.TPSessions = { stage(){}, outline: async () => [], getPayload: () => state14.payload, getState: () => ({ status: "ready", items: [], hasMore: false, ...state14 }) }; };
+  const known = () => [/Missed|Not reached/.test(grid()), !!page.find(n => n.classList.contains("pt-count")), extras().length, app.missedWeeksNow().weeks.length];
+  only({}); is(known(), [true, true, 1, 2], "with the whole account read, missed and extra sessions show");
+  only({ hasMore: true }); is(known(), [false, false, 0, 0], "with more sessions than were read, none is called missed or extra");
+  assert(!/Missed/.test(dayWords(1, /Upper/)), "nor on the day's page");
+  only({ status: "loading" }); is(known(), [false, false, 0, 0], "nor before the account has answered");
+  const unread = [{ id: "x", programId: "t", block: "Count", athlete: "Sample", date: "2026-07-02", day: WED, week: 1 }];
+  only({ items: unread }); is(known(), [false, false, 0, 0], "nor while one is listed without what was logged in it");
+  only({ items: unread, payload: { finishedAt: "2026-07-02T09:00:00.000Z", entries: [{ done: true }] } });
+  is([known()[0], state(1, /Upper/)], [true, "Done"], "and once it is read, it counts");
+  only({ items: [{ ...unread[0], date: "2026-07-20", day: MON, week: 4 }], payload: { finishedAt: "2026-07-20T09:00:00.000Z", entries: [{ done: true }] } }); on("2026-07-20");
+  assert(/Done on .* on another device/.test(home14().text) && !buttonOf(stubFor("#homeBody"), /^Start session$/), "today's session done on another phone is not offered again here");
+  on(wed); alone();
+
+  /* A file that renames a day would cut its sessions off from the plan. */
+  const named = (label, name) => { const p = program(name || "Count", [MON, WED], 4); p.meta.days = [MON, label]; p.exercises.forEach(e => { if(e.day === WED) e.day = label; }); return p; };
+  fresh(thin, "2026-06-29"); train("2026-07-01", 1, WED, true); was = sessions(); let refused = "";
+  try { app.acceptProgramImport(named("Day 2 (Wed) - Press")); } catch(e) { refused = e.message; }
+  assert(/renames “Day 2 \(Wed\) - Upper”/.test(refused) && app.PROGRAM.meta.days[1] === WED && sessions() === was, "a file that renames a day with sessions in it is refused, and says which");
+  fresh(thin, "2026-06-29"); train("2026-06-29", 1, MON, true); app.acceptProgramImport(named("Day 2 (Wed) - Press"));
+  is(app.PROGRAM.meta.days[1], "Day 2 (Wed) - Press", "one that renames a day nobody has logged is not");
 
   sandbox.window.confirm = agreed; alone();
   app.todayISO = realToday; app.forgetProgram(); app.showRoute("home");
@@ -7551,7 +7649,7 @@ const startTest = removeTest.then(async () => {
     /* Stopped: nothing new in it, and what was started can be finished. */
     await set(TODAY); stop(); was = logs();
     is([top(), today().text.includes("Nothing running" + NEXT), !!buttonOf(home(), /late$|^Start/)], ["Training Tracker", true, false], v + "stopped, Today says nothing is running");
-    for(const [iso, says] of [[TODAY, "Nothing running"], ["2026-07-15", "Nothing running"], ["2026-07-06", "Not done“Alpha” has ended."], ["2026-07-07", "Rest day — nothing scheduled"]]){
+    for(const [iso, says] of [[TODAY, "Nothing running"], ["2026-07-15", "Nothing running"], ["2026-07-06", "Missed“Alpha” has ended."], ["2026-07-07", "Rest day — nothing scheduled"]]){
       const head = dated(iso); assert(head.text.includes(says) && !CLAIM.test(head.text) && !/Start session|Log it late|Next session/.test(head.text), `${iso} says “${says}” and can start nothing`);
       app.openClaimPicker(); assert(!sheetUp() && /“Alpha” has ended/.test(toast()), "nor can the header's own way in"); stubFor("#toast").textContent = "";
       const state = JSON.stringify(app.STATE); app.applyClaim(6, MON); is([JSON.stringify(app.STATE), logs() === was], [state, true], "nor a claim made some other way"); }

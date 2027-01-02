@@ -337,12 +337,16 @@
     background:transparent;font-size:var(--t-base);font-weight:800}
   .pt-day[data-state="done"]{border-color:var(--good-line);background:var(--good-soft);color:var(--good)}
   .pt-day[data-state="part"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
+  .pt-day[data-state="missed"]{border-style:dashed;border-color:var(--muted);color:var(--muted)}
+  .pt-day[data-state="not-reached"]{border-color:var(--line-soft)}
   .pt-day[data-today="true"]{box-shadow:inset 0 0 0 2px var(--accent)}
   .pt-tabs button:focus-visible,.pt-day:focus-visible,.pt-quiet button:focus-visible,
   .pt-back:focus-visible{box-shadow:var(--ring)}
   .pt-legend{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);margin-top:var(--s1);
     color:var(--muted);font-size:var(--t-sm)}
   .pt-settings{margin-top:var(--s5)}
+  .pt-extras{margin-top:var(--s5)}
+  .pt-extras h3{margin:0 0 var(--s2);color:var(--muted);font-size:var(--t-sm);font-weight:700}
   .pt-label{display:block;font-weight:700;overflow-wrap:anywhere}
   .pt-small{display:block;margin-top:2px;color:var(--muted);font-size:var(--t-sm);font-weight:400}
   .pt-small.pt-now{color:var(--accent-ink);font-weight:700}
@@ -1262,6 +1266,7 @@
 <script src="./js/account-data.js"></script>
 <script src="./js/coach-store.js"></script>
 <script src="./js/profile-ui.js"></script>
+<script src="./js/programme-counts.js"></script>
 <script src="./js/programme-ui.js"></script>
 <script>
 "use strict";
@@ -3397,10 +3402,30 @@ function dateStateOf(iso){
     const next=nextInOrder(ordered);
     if(next)return {kind:"start",date,week:next.week,day:next.day,block:ordered.key,claims:[]};
   }
-  const suggestion=ordered||blockPast(blockForDate(date))?null:scheduleForDate(date);
+  const suggestion=ordered||blockPast(blockForDate(date))?null:stillToDo(date);
   if(suggestion)return {kind:"start",date,week:suggestion.week,day:suggestion.day,
     block:blockForDate(date).key,claims:[]};
   return {kind:"rest",date,week:suggestedWeek(date),day:null,block:ctx?ctx.key:"",claims:[]};
+}
+/* The session the schedule has on this date, unless it was logged on another one: doing it again
+   is an extra, and the app never suggests one. */
+function stillToDo(iso){
+  const hit=scheduleForDate(iso);
+  return hit&&!loggedElsewhere(blockForDate(iso),hit.week,hit.day,iso)?hit:null;
+}
+/* The session that counts for this week and day, where it was logged on a date other than `iso`
+   or on another phone. */
+function loggedElsewhere(b,week,day,iso){
+  if(!b)return null;
+  return countedSession(planSessions(b,week,day).filter(r=>r.away||r.date!==iso));
+}
+function whereLogged(r){return fmtDateLong(r.date)+(r.away?" on another device":"");}
+/* What starting this week and day on `iso` would be, when it was logged before. "" if it was not. */
+function repeatWords(b,week,day,iso){
+  const r=loggedElsewhere(b,week,day,iso);
+  if(!r)return "";
+  return r.status==="sealed"?`Already done ${whereLogged(r)}. Doing it again counts as an extra session.`
+    :`Part done ${whereLogged(r)}. You can finish that one, or do all of it again.`;
 }
 /* A rest day has no (week, day) to show, but the claim picker still needs a sensible
    week preselected — the week the block is in on that date, clamped to the block. In
@@ -3433,7 +3458,7 @@ function nextScheduled(from){
       if(next)return {date:opens>todayISO()?opens:"",week:next.week,day:next.day};
       d=addDays(b.until,-1);continue;
     }
-    const hit=scheduleForDate(d);
+    const hit=stillToDo(d);
     if(hit)return {date:d,week:hit.week,day:hit.day};
   }
   return null;
@@ -3464,9 +3489,19 @@ function newsOn(iso){
 }
 /* What an empty date is. */
 function emptyWords(iso){
-  const news=newsOn(iso),b=blockForDate(iso);
+  const news=newsOn(iso),b=blockForDate(iso),hit=plannedDay(iso);
   return news?news.what:!b?"No programme on this date":b.sched.inOrder?"No session on this date"
-    :scheduleForDate(iso,b.sched)&&blockPast(b)?"Not done":"Rest day — nothing scheduled";
+    :hit&&hit.words||"Rest day — nothing scheduled";
+}
+/* The planned session of a date that has none on it, when it cannot be started there: done on
+   another date, or in a programme that is over. */
+function plannedDay(iso){
+  const b=blockForDate(iso),hit=b&&scheduleForDate(iso,b.sched);
+  if(!hit)return null;
+  const r=loggedElsewhere(b,hit.week,hit.day,iso);
+  if(r)return {words:(r.status==="sealed"?"Done on ":"Part done on ")+whereLogged(r)};
+  const p=blockPast(b)&&placeOf(b.key);
+  return p?{words:STATE_WORDS[countState(programmeCounts(p,b),hit.week,hit.day)]||"Not done"}:null;
 }
 /* Is there a stored session under the open date + day? This is what separates "start"
    from "resume": the claim is a record on disk, not a flag in memory. */
@@ -3757,7 +3792,18 @@ function loadProgram(obj){
   adoptDate(todayISO());
   renderAll();resetViewScroll();
 }
+/* The days this programme was logged under that a file of it no longer has. A logged session is
+   matched to the plan by its day's name, so its planned one would read as missed. */
+function daysRenamed(obj){
+  const mine=cachedProgram();
+  if(!mine||!obj||!obj.meta||programKeyOf(mine)!==programKeyOf(obj))return [];
+  const had=dayLabels(mine),has=dayLabels(obj);
+  return [...new Set(readPersonalSessions().map(r=>r.session).filter(v=>sessionOfProgram(v,mine)).map(v=>txt(v.day)))]
+    .filter(d=>had.includes(d)&&!has.includes(d));
+}
 function acceptProgramImport(obj,fromProfile=APP.surface==="profile"){
+  const renamed=daysRenamed(obj);
+  if(renamed.length)throw new Error(`This file renames “${renamed[0]}”, which you have sessions under. Ask your coach to keep the day names.`);
   /* A file of the programme in use is a revision of it. Any other waits in Next until it is
      started. */
   if(window.TPPrograms&&TPPrograms.addProgram&&obj&&obj.meta&&Array.isArray(obj.exercises)&&
@@ -5310,7 +5356,8 @@ function openClaimPicker(){
   const sched=dateSchedule();
   const weeks=sched?sched.weeks:1;
   const ordered=!!(sched&&sched.inOrder),block=blockByKey(STATE.block);
-  const suggestion=ordered?block&&nextInOrder(block):scheduleForDate(STATE.date);
+  const suggestion=ordered?block&&nextInOrder(block):stillToDo(STATE.date);
+  const planned=ordered||suggestion?null:scheduleForDate(STATE.date);
   const stored=sessionsOn(STATE.date);
   let week=Math.min(weeks,Math.max(1,Number(STATE.week)||(suggestion?suggestion.week:1)));
   let day=txt(STATE.day)||(suggestion?suggestion.day:days[0]);
@@ -5319,7 +5366,7 @@ function openClaimPicker(){
   const dec=el("button",{className:"stepbtn",attrs:{"aria-label":"Previous week"}},"‹");
   const val=el("div",{className:"stepval tnum"});
   const inc=el("button",{className:"stepbtn",attrs:{"aria-label":"Next week"}},"›");
-  const list=el("div",{className:"daylist"});
+  const list=el("div",{className:"daylist"}),says=el("div");
   const confirm=el("button",{className:"primary"},"");
   /* Rebuilt on a tap, never on a keystroke — there is no text input in this sheet. */
   const paint=()=>{
@@ -5340,6 +5387,8 @@ function openClaimPicker(){
       };
       list.append(b);
     });
+    const again=repeatWords(block,week,day,STATE.date);
+    says.innerHTML="";if(again)says.append(sheetNote("",again));
     confirm.textContent=`Train Week ${week} · ${dayParts(day).num||dayParts(day).short}`;
   };
   dec.onclick=()=>{week=Math.max(1,week-1);paint();};
@@ -5350,13 +5399,14 @@ function openClaimPicker(){
   const row=el("div",{className:"sheet-actions"});
   const cancel=el("button",{className:"ghost"},"Cancel");cancel.onclick=sheetClose;
   row.append(cancel,confirm);
-  wrap.append(stepper,list,row);
+  wrap.append(stepper,list,says,row);
   const effect=stored.length
     ?"Change the week and what you logged moves with it. Change the day and it stays as its own session on this date."
     :"Nothing is moved — the session you create is what this date holds.";
   sheetOpen("Doing a different day?",
     ordered?`${fmtDate(STATE.date)} · this programme runs in order${suggestion?`, and next is Week ${suggestion.week} · ${dayTheme(suggestion.day)}`:""}. ${effect}`
     :suggestion?`${fmtDate(STATE.date)} · the schedule suggests Week ${suggestion.week} · ${dayParts(suggestion.day).short}. ${effect}`
+      :planned?`${fmtDate(STATE.date)} · Week ${planned.week} · ${dayParts(planned.day).short} is already logged. ${effect}`
               :`${fmtDate(STATE.date)} is ${blockForDate(STATE.date)?"a rest day on the schedule":"outside the weeks of this programme"}. ${effect}`,
     wrap);
 }
@@ -5411,12 +5461,14 @@ function dateHead(s){
   if(st==="rest"){
     const next=news||ended?null:nextScheduled(STATE.date);
     if(news)box.append(el("div",{className:"dh-status"},news.text));
-    else if(ended&&emptyWords(STATE.date)==="Not done")box.append(el("div",{className:"dh-status"},`“${programmeName(owner.program)}” has ended.`));
+    else if(ended&&plannedDay(STATE.date))box.append(el("div",{className:"dh-status"},`“${programmeName(owner.program)}” has ended.`));
     if(next)box.append(el("div",{className:"dh-status"},
       next.date?`Next session · ${fmtDateLong(next.date)} · Week ${next.week} · ${dayParts(next.day).short}`
         :`Next session · Week ${next.week} · ${dayTheme(next.day)}`));
     offerClaim();
   }else if(st==="start"){
+    const again=repeatWords(owner,STATE.week,STATE.day,STATE.date);
+    if(again)box.append(el("div",{className:"dh-status"},again));
     const go=el("button",{className:"primary"},past?"Log it late":"Start session");
     go.onclick=()=>{
       /* Midnight has turned this button into the other one: show that before acting on it. */
@@ -5537,7 +5589,7 @@ function lastMissed(from){
     if(b&&(b.sched.inOrder||blockEnded(b)||(now&&b.key!==now.key)))return null;
     const hit=scheduleForDate(d);
     if(!hit)continue;
-    if(sessionsOn(d).length)return null;
+    if(sessionsOn(d).length||!stillToDo(d))return null;
     return {date:d,week:hit.week,day:hit.day};
   }
   return null;
@@ -5591,9 +5643,9 @@ function homeToday(today,d,news){
   if(d.kind==="rest"){
     /* The one state with no action. A hub with no answer at all reads as broken, so the
        same line points at the next session. */
-    const next=nextScheduled(today);
+    const next=nextScheduled(today),hit=plannedDay(today),what=hit?hit.words:"Rest day";
     box.append(el("div",{className:"ht-what"},
-      next&&next.date?`Rest day · next is ${fmtDateLong(next.date)}`:"Rest day"));
+      next&&next.date?`${what} · next is ${fmtDateLong(next.date)}`:what));
     return box;
   }
   box.append(el("div",{className:"ht-what"},
@@ -5603,6 +5655,8 @@ function homeToday(today,d,news){
     const p=recordProgress(d.claims[0]);
     box.append(el("p",{className:"ht-note"},"✓ Finished"+(p.total&&p.done<p.total?` · ${p.done} of ${p.total}`:"")));
   }
+  const again=d.kind==="start"?repeatWords(blockByKey(d.block),d.week,d.day,today):"";
+  if(again)box.append(el("p",{className:"ht-note"},again));
   const label=d.kind==="start"?"Start session":d.kind==="resume"?"Resume":"Review";
   const go=el("button",{className:d.kind==="review"?"ghost":"primary"},label);
   go.onclick=()=>{
@@ -5742,11 +5796,11 @@ function calendarWeek(b,monday){
   return week;
 }
 /* One mark per cell. "claimed" is a session that exists with nothing logged in it yet;
-   "scheduled" is a date the plan wants and nothing has happened on — greyed and quiet,
+   "scheduled" is a date the plan wants and its session is not logged on any — greyed and quiet,
    never red and never rolled forward. */
 function calendarMark(iso){
   const stored=sessionsOn(iso);
-  return stored.length?sessionsMark(stored):scheduleForDate(iso)?"scheduled":"none";
+  return stored.length?sessionsMark(stored):stillToDo(iso)?"scheduled":"none";
 }
 /* The plan marks its days with this too, so it and the calendar cannot disagree. */
 function sessionsMark(list){
@@ -5858,36 +5912,62 @@ function placeOf(key){
   return [now,...next,...past].find(p=>p&&p.key===key)||null;
 }
 /* Sessions the account holds that this phone has not read: it lists only recent ones, and a
-   count made without the rest would be wrong. See sessionsInBlock(). */
+   count made without the rest would be wrong. Before the account was ever asked, any may be
+   missing. See sessionsInBlock(). */
 function sessionsMissing(p,b,list){
-  if(!OUTLINE)return !!b.away&&p.status!=="waiting";
+  if(APP.source==="sample"||p.status==="waiting")return false;
+  if(list.some(r=>r.away&&!r.read))return true;
+  if(!OUTLINE){
+    const st=window.TPSessions&&TPSessions.getState?TPSessions.getState():null;
+    return !!b.away||!!st&&(st.status!=="ready"||!!st.hasMore);
+  }
   const ids=b.ids||libraryRows().filter(r=>r.key===p.key).map(r=>r.id),known=new Set(list.map(r=>r.date));
   return OUTLINE.some(x=>ids.includes(x.programId)&&!known.has(x.date));
 }
 const GRID_STATE={sealed:"done",part:"part"};
+const STATE_WORDS={missed:"Missed","not-reached":"Not reached"};
+/* What counts in a programme, as js/programme-counts.js has it. Everything that says done, missed
+   or not reached asks this, so no two screens can disagree. While sessions are missing from this
+   phone, nothing is called missed or not reached and no extra is listed. */
+function programmeCounts(p,b,list){
+  b=b||planOf(p);list=list||planSessions(b);
+  const inOrder=b.sched.inOrder,days=[];
+  for(let week=1;week<=b.sched.weeks;week++)b.sched.days.forEach(({label})=>{
+    if(sessionExercises(b.program,week,label).length)
+      days.push({week,day:label,date:inOrder?"":dateFor(week,label,b.sched)});});
+  const c=TPProgrammeCounts.count({status:p.status,inOrder,today:todayISO(),startDate:p.startDate,endDate:p.endDate,days,
+    sessions:list.map(r=>({week:r.week,day:r.day,date:r.date,state:GRID_STATE[sessionsMark([r])]||"open"}))});
+  if(!sessionsMissing(p,b,list))return c;
+  return {...c,planned:0,extras:[],missedWeeks:[],days:c.days.map(d=>STATE_WORDS[d.state]?{...d,state:"open"}:d)};
+}
+function countState(counts,week,day){
+  const hit=counts.days.find(d=>d.week===week&&d.day===day);
+  return hit?hit.state:"open";
+}
+/* The weeks of the programme in Now with a missed session, as { key, weeks }. None for one that
+   runs in order, or while sessions are missing from this phone. */
+function missedWeeksNow(){
+  const {now}=programmePlaces();
+  return now?{key:now.key,weeks:programmeCounts(now).missedWeeks}:{key:"",weeks:[]};
+}
 /* One programme as the screen draws it; the shape is at the top of js/programme-ui.js. A day's
    date is the planned one, wherever its session was logged. */
 function programmeCard(p,update){
   const {program,...rest}=p,b=planOf(p),list=planSessions(b),inOrder=b.sched.inOrder;
-  const current=p.status==="running"?planWeek(b):0;
-  let done=0,planned=0,last=1;
-  const grid=Array.from({length:b.sched.weeks},(_,i)=>{
-    const week=i+1,days=planDays(b,week,list).map(day=>{
-      const mine=list.filter(r=>r.week===week&&r.day===day),state=mine.length&&GRID_STATE[sessionsMark(mine)]||"open";
-      if(mine.length)last=week;
-      planned++;if(state==="done")done++;
-      return {day,title:inOrder?planDayName(day):dayTheme(day),date:inOrder?"":dateFor(week,day,b.sched),state};
-    });
-    return {week,label:"Week "+week,current:week===current,days};
-  });
+  const current=p.status==="running"?planWeek(b):0,counts=programmeCounts(p,b,list);
+  const title=day=>inOrder?planDayName(day):dayTheme(day);
+  const last=Math.max(1,...list.map(r=>r.week));
+  const grid=Array.from({length:b.sched.weeks},(_,i)=>({week:i+1,label:"Week "+(i+1),current:i+1===current,
+    days:counts.days.filter(d=>d.week===i+1).map(d=>({day:d.day,title:title(d.day),
+      date:inOrder?"":dateFor(d.week,d.day,b.sched),state:d.state}))}));
   const ran=daysBetween(p.startDate,p.endDate),picked=p.status==="waiting"&&pickedStart(recordsNow()[p.key]);
   /* A next one that already has its Monday ends this one the day before. */
   const next=p.status==="running"&&!p.endDate?nextPicked():null,cut=next?addDays(next.startDate,-1):"";
   if(cut&&!(p.plannedEnd&&p.plannedEnd<cut))rest.endDate=cut;
   rest.stopReason=reasonAllowed()?p.stopReason:"";
-  return {...rest,title:programmeName(program),weeks:b.sched.weeks,inOrder,done,
-    planned:sessionsMissing(p,b,list)?0:planned,
-    stoppedWeek:p.status!=="stopped"?0:inOrder?last:ran==null?0:Math.min(b.sched.weeks,Math.floor(ran/7)+1),
+  return {...rest,title:programmeName(program),weeks:b.sched.weeks,inOrder,done:counts.done,planned:counts.planned,
+    extras:counts.extras.map(x=>({...x,title:title(x.day)})),
+    stoppedWeek:p.status!=="stopped"?0:inOrder?Math.min(b.sched.weeks,last):ran==null?0:Math.min(b.sched.weeks,Math.floor(ran/7)+1),
     update:update&&p.programId===update.id?{reason:update.changeNote}:null,picked,
     over:p.status==="running"&&inOrder&&!b.away&&list.length>0&&!nextInOrder(b),grid};
 }
@@ -5988,7 +6068,7 @@ function openStart(key){
       if(TPProgrammeUI.isOver(programmeCard(now),today))says.append(sheetNote("",`“${old}” moves to Past ${pick>today?"on that day":"now"}.`));
       else if(pick<=today&&item&&!item.trained)says.append(sheetNote(`This replaces “${old}”`,", which has nothing logged in it."));
       else if(end&&cut()>=end)says.append(sheetNote("",`“${old}” will be finished by then, and moves to Past.`));
-      else says.append(sheetNote(`This ends “${old}” early`,`, on ${fmtDateLong(cut())}. What you logged in it is kept.`));
+      else says.append(sheetNote(`This ends “${old}” early`,`, on ${fmtDateLong(cut())}. What you logged in it is kept, and later sessions are marked as not reached.`));
     }
     const next=nextPicked();
     if(next&&next.key!==key)says.append(sheetNote("",`“${programmeName(next.program)}” will no longer start on ${fmtDateLong(next.startDate)}.`));
@@ -6053,7 +6133,7 @@ function openStop(v){
     sheetNote("","Only you and your coach can see the reason."));
   wrap.append(sheetRow(go));
   sheetOpen(`Stop “${v.title}” here?`,
-    "This ends the programme early. Everything you logged is kept. You can undo this until you start another programme.",wrap,()=>{open=false;});
+    `This ends the programme early. Everything you logged is kept, and sessions after ${v.inOrder?"the last one you logged":"the end date"} are marked as not reached, not missed. You can undo this until you start another programme.`,wrap,()=>{open=false;});
   refreshOutline(true).then(read=>{if(read&&open)limit();});
 }
 function openFinish(v){
@@ -6174,48 +6254,48 @@ function planWeek(b){
   return days==null?1:Math.min(weeks,Math.max(1,Math.floor(days/7)+1));
 }
 /* One that is only in the account says how far it got through its saved copy. */
-function planSessions(b){
-  return sessionsInBlock(b).map(r=>{
+function planSessions(b,week,day){
+  return sessionsInBlock(b).filter(r=>!week||(r.week===week&&r.day===day)).map(r=>{
     if(!r.away)return r;
-    const p=TPSessions.getPayload&&TPSessions.getPayload(r.id)||{},progress=coachProgress(p);
+    const read=TPSessions.getPayload&&TPSessions.getPayload(r.id),p=read||{},progress=coachProgress(p);
     const all=progress.total>0&&progress.done===progress.total;
-    return {...r,progress,status:txt(p.finishedAt)||(p.finishedAt==null&&all)?"sealed":"open"};
+    return {...r,read:!!read,progress,status:txt(p.finishedAt)||(p.finishedAt==null&&all)?"sealed":"open"};
   });
 }
-/* The programme's days with something in them that week, and any other day logged in it. */
-function planDays(b,week,list){
-  const days=b.sched.days.map(d=>d.label).filter(d=>sessionExercises(b.program,week,d).length||
-    list.some(r=>r.week===week&&r.day===d));
-  list.forEach(r=>{if(r.week===week&&days.indexOf(r.day)<0)days.push(r.day);});
-  return days;
+/* Of several sessions of one week and day, the one that counts, by the rule count() has: the first
+   finished, else the first with something logged. null when nothing is. `list` is oldest first. */
+function countedSession(list){
+  return ["sealed","part"].map(mark=>list.find(r=>sessionsMark([r])===mark)).find(Boolean)||null;
 }
 function planDayName(day){
   const short=dayParts(day).short,theme=dayTheme(day);
   return theme.indexOf(short)===0?theme:short+" · "+theme;
 }
-/* What one planned day says: its mark, its words, and the session they are about. */
-function planState(b,week,day,list){
-  const mine=list.filter(r=>r.week===week&&r.day===day);
-  if(mine.length){
-    const mark=sessionsMark(mine),r=mine.filter(x=>sessionsMark([x])===mark).pop();
-    const p=recordProgress(r),on=fmtDateLong(r.date),far=p.total?`${p.done} of ${p.total} done`:"";
-    const bits=mark==="sealed"?["Finished "+on,p.done<p.total?far:""]:mark==="part"?["Unfinished",far,on]
-      :["Started "+on,"nothing logged"];
-    if(r.away)bits.push("on another device");
-    return {mark,rec:r,tone:mark==="sealed"?"done":mark==="part"?"now":"",words:bits.filter(Boolean).join(" · ")};
+/* What one planned day says: its words, and the session they are about. */
+function planState(p,b,week,day,list){
+  const mine=list.filter(r=>r.week===week&&r.day===day),counts=programmeCounts(p,b,list);
+  const lost=STATE_WORDS[countState(counts,week,day)]||"",r=countedSession(mine)||mine[mine.length-1];
+  if(r){
+    const mark=sessionsMark([r]),g=recordProgress(r),on=fmtDateLong(r.date),far=g.total?`${g.done} of ${g.total} done`:"";
+    const bits=mark==="sealed"?["Finished "+on,g.done<g.total?far:""]:mark==="part"?["Unfinished",far,on]
+      :[lost,(lost?"started ":"Started ")+on,"nothing logged"];
+    const extras=counts.extras.filter(x=>x.week===week&&x.day===day).length;
+    bits.push(r.away?"on another device":"",extras?extras+" extra":"");
+    return {rec:r,tone:mark==="sealed"?"done":mark==="part"?"now":"",words:bits.filter(Boolean).join(" · ")};
   }
   const today=todayISO(),d=dateStateOf(today),order=b.sched.inOrder;
   const date=order?"":dateFor(week,day,b.sched),next=order&&!b.away&&nextInOrder(b);
-  const now=d.kind==="start"&&d.week===week&&d.day===day&&(!d.block||d.block===b.key);
-  const past=b.until<=today||(order?!b.away&&week<planWeek(b):!!date&&date<today);
-  return {mark:"scheduled",rec:null,tone:now?"now":"",words:now?(order?"Next":"Today"):past?"Not done"
-    :order?(next&&next.week===week&&next.day===day?"Next":""):date===today?"Planned today":fmtDateLong(date)};
+  const now=!lost&&d.kind==="start"&&d.week===week&&d.day===day&&(!d.block||d.block===b.key);
+  const going=p.status==="running"||p.status==="waiting";
+  return {rec:null,tone:now?"now":"",words:lost||(now?(order?"Next":"Today"):!going?"Not done"
+    :order?(next&&next.week===week&&next.day===day?"Next":"Planned")
+    :date===today?"Planned today":date?"Planned "+fmtDateLong(date):"Planned")};
 }
 /* One planned session, to read. Its actions open a logged one on its own date or start this
    one today; a past programme, or one that is not on this phone, is only for reading. */
 function renderPlanSession(host){
   const {block,week,day}=APP.plan.at,p=placeOf(block),b=planOf(p),today=todayISO();
-  const list=planSessions(b),mine=list.filter(r=>r.week===week&&r.day===day),st=planState(b,week,day,list);
+  const list=planSessions(b),mine=list.filter(r=>r.week===week&&r.day===day),st=planState(p,b,week,day,list);
   const exs=sessionExercises(b.program,week,day),acts=el("div",{className:"planacts"});
   const add=(className,label,onclick)=>{const x=el("button",{className},label);x.onclick=onclick;acts.append(x);};
   const here=mine.filter(r=>!r.away).reverse();
@@ -6254,8 +6334,8 @@ function planExercise(){
 /* One planned exercise, to read: its card, then all the coach wrote for it, drawn by what the
    exercise screen of a live session uses. The notes start open, because they are what it is for. */
 function renderPlanExercise(host){
-  const {block,week,day}=APP.plan.at,b=planOf(placeOf(block)),ex=planExercise(),spec=circuitOf(ex);
-  const card=planCard(ex,planEntries(planState(b,week,day,planSessions(b))));
+  const {block,week,day}=APP.plan.at,p=placeOf(block),b=planOf(p),ex=planExercise(),spec=circuitOf(ex);
+  const card=planCard(ex,planEntries(planState(p,b,week,day,planSessions(b))));
   card.append(...captureChips(ex),...(spec?[circuitPlan(ex,spec)]:[]),...coachNotes(ex,true));
   host.append(el("div",{},[...planBanner(b,week),card]));
 }
@@ -6301,10 +6381,14 @@ function doToday(b,week,day,again){
       sheetActions("Open today's session",()=>openLogged(there)));
     return;
   }
-  const before=planSessions(b).filter(r=>r.week===week&&r.day===day);
+  const list=planSessions(b),before=list.filter(r=>r.week===week&&r.day===day);
   if(before.length&&!again){
+    const first=countedSession(before);
+    const means=!first?"Starting it today makes a second session."
+      :first.status==="sealed"?"Doing it again counts as an extra session, outside your planned ones."
+      :"Finish it today and this session counts as done. The unfinished one is then listed as an extra.";
     sheetOpen("Do this session again?",
-      `${planState(b,week,day,before).words}. Starting it today makes a second session. The first one stays as it is.`,
+      `${planState(placeOf(b.key),b,week,day,list).words}. ${means} ${before.length>1?"The others stay as they are.":"The first one stays as it is."}`,
       sheetActions("Start today",()=>doToday(b,week,day,true)));
     return;
   }
