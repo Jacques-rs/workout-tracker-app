@@ -87,27 +87,27 @@ check("another day on the same date is untouched",
 
 
 class FakeAccount:
-    """The two reads a pull makes, answered from memory."""
+    """The reads a pull makes, answered from memory."""
     def __init__(self, sessions):
         self.sessions = sessions
 
     def rpc(self, name, **args):
         return {"coach_programs": [{"payload": base}],
                 "coach_athletes_linked": [],
-                "coach_session_logs": self.sessions}[name]
+                "coach_session_logs": self.sessions, "coach_programme_facts": None}[name]
 
 
 FINISH = {"2026-01-19": {"finishedAt": "2026-01-19T17:41:52.310Z"},
           "2026-01-20": {"finishedAt": ""}, "2026-01-21": {}}
 with tempfile.TemporaryDirectory() as root:
     with contextlib.redirect_stdout(io.StringIO()):
-        cmd_pull(FakeAccount([{"id": date, "payload": {"schema": "tp-session-3", "date": date,
+        cmd_pull(FakeAccount([{"id": date, "session_date": date, "day": DAY1, "week": 2, "payload": {"schema": "tp-session-3", "date": date,
                                                        "day": DAY1, **finish}}
                               for date, finish in FINISH.items()]),
                  types.SimpleNamespace(athlete="fixture-slug", since=None, root=root))
     logs = os.path.join(root, "fixture-slug", "logs")
     got = {}
-    for name in os.listdir(logs):
+    for name in filter(lambda n: n.startswith("session-"), os.listdir(logs)):
         with open(os.path.join(logs, name), encoding="utf-8") as f:
             log = json.load(f)
         got[log["date"]] = {k: v for k, v in log.items() if k == "finishedAt"}
@@ -120,6 +120,13 @@ check("the review skill reads finishedAt and keeps an absent key as not known",
       "`finishedAt` says whether they tapped Finish" in skill
       and "Key absent, on any version: not known." in skill
       and "Never call that session unfinished" in skill)
+
+check("the review skill keeps missed, not reached, not known and repeated apart",
+      all(words in skill for words in ("`notReached` is not missed.", "is not missed.** Say it is not known",
+                                       "An `extras` log is a repeat.", "it is not planned progress")))
+check("and still reviews a week with missed sessions and nothing logged",
+      "A week with missed sessions and nothing logged is not empty: review it." in skill
+      and "With nothing logged in it, keep the programme's present `reviewedThrough`" in skill)
 
 # --- Allowed ----------------------------------------------------------------
 logged = {(1, DAY1)}
@@ -141,6 +148,17 @@ def swap(prog):
 check("substituting an exercise in place passes",
       not revision_problems(base, revised(swap), logged))
 
+
+def reorder(week):
+    def change(prog):
+        day = rows(prog, week, DAY1)
+        day[0]["name"], day[1]["name"] = day[1]["name"], day[0]["name"]
+    return change
+
+
+check("a reorder within a day not yet trained passes",
+      not revision_problems(base, revised(reorder(3)), logged))
+
 # --- Refused ----------------------------------------------------------------
 
 
@@ -148,13 +166,8 @@ def trained_edit(prog):
     rows(prog, 1, DAY1)[0]["load"] = "rewritten"
 
 
-def reorder(prog):
-    day = rows(prog, 3, DAY1)
-    day[0]["name"], day[1]["name"] = day[1]["name"], day[0]["name"]
-
-
 def insert_mid_day(prog):
-    day = rows(prog, 3, DAY1)
+    day = rows(prog, 1, DAY1)
     for i in range(len(day) - 1, 0, -1):
         day[i]["name"] = day[i - 1]["name"]
     day[0]["name"] = "New opener"
@@ -163,8 +176,9 @@ def insert_mid_day(prog):
 CASES = {
     "an edit to a week that already has a logged session":
         (revised(trained_edit), "already has a logged session"),
-    "a reorder within a day": (revised(reorder), "moved from"),
-    "an insert that shifts the rest of the day down": (revised(insert_mid_day), "moved from"),
+    "a reorder within a trained day": (revised(reorder(1)), "already has a logged session"),
+    "an insert that shifts a trained day down":
+        (revised(insert_mid_day), "already has a logged session"),
     "skipping a version": (revised(version=base["meta"]["version"] + 2), "must be v"),
     "re-publishing the same version": (revised(version=base["meta"]["version"]), "must be v"),
     "no changeNote": (revised(changeNote=""), "changeNote is missing"),

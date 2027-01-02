@@ -16,6 +16,7 @@ const vm = require("vm");
 const ROOT = path.join(__dirname, "..", "..", "..");
 const { createSettingsStore } = require(path.join(ROOT, "js", "settings-store.js"));
 const { createRecordStore } = require(path.join(ROOT, "js", "programme-records.js"));
+const { createReasonStore } = require(path.join(ROOT, "js", "missed-reasons.js"));
 const { createProgramStore } = require(path.join(ROOT, "js", "program-store.js"));
 const { createSessionStore } = require(path.join(ROOT, "js", "session-store.js"));
 
@@ -182,6 +183,34 @@ async function programmeRecordsFlow(api, apiKey, session) {
     "and a phone whose clock runs an hour ahead does not undo what the other does next");
 }
 
+async function missedReasonsFlow(api, apiKey, session) {
+  const library = phoneWith(createProgramStore, api, apiKey, session);
+  const imported = await library.importProgram(
+    { meta: { schema: "tp-program-2", block: "Reason test", weeks: 4, version: 1 }, exercises: [] });
+  const phone = programmes => {
+    const store = phoneWith(createReasonStore, api, apiKey, session);
+    store.init({ programmes: () => programmes });
+    return store;
+  };
+  const mine = { id: imported.id, key: "k" };
+  const first = phone([{ id: randomUUID(), key: "not-uploaded" }, mine]), second = phone([mine]);
+  first.put("not-uploaded", 1, "Busy");
+  first.put("k", 1, "Travel"); first.put("k", 2, "");
+  const created = await first.sync();
+  check(created.status === "ready" && created.pending,
+    `a programme not in the account keeps its answer waiting (${created.error ? created.error.message : "no error"})`);
+  await second.sync();
+  check(second.get("k", 1).reason === "Travel" && second.get("k", 2).reason === "",
+    "and another phone reads back the other programme's answer and skip");
+  first.put("k", 1, "Busy", new Date(Date.now() + 3600000).toISOString());
+  await first.sync(); await second.sync();
+  check(second.get("k", 1).reason === "Busy", "a changed answer reaches the other phone");
+  second.put("k", 1, "");
+  await second.sync(); await first.sync();
+  check([first, second].every(store => store.get("k", 1).reason === ""),
+    "and a phone whose clock runs an hour ahead does not undo what the other does next");
+}
+
 async function main() {
   const status = localStatus();
   const api = status.API_URL;
@@ -266,6 +295,7 @@ async function main() {
     const session = await newLogin.json();
     await accountSettingsFlow(api, status.PUBLISHABLE_KEY, session);
     await programmeRecordsFlow(api, status.PUBLISHABLE_KEY, session);
+    await missedReasonsFlow(api, status.PUBLISHABLE_KEY, session);
 
     const oldLogin = await request(`${api}/auth/v1/token?grant_type=password`, {
       method: "POST", headers: jsonHeaders(status.PUBLISHABLE_KEY),

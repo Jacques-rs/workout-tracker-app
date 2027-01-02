@@ -18,9 +18,13 @@
                 done, planned, stoppedWeek, update: null | { reason },
                 picked: a waiting one's startDate was chosen by the athlete, not only planned,
                 over: nothing is left to train, where the dates and the count cannot say so,
-                grid: [{ week, label, current, days: [{ day, title, date, state }] }] }
+                grid: [{ week, label, current, days: [{ day, title, date, state }] }],
+                extras: [{ week, day, title, date, state }], repeats in date order, or absent }
 
-     `date` is the day a session is planned for, which is what lets the grid name its columns.
+     A day's state is "done", "part", "missed", "not-reached" or "open", as
+     js/programme-counts.js gives it, and an extra's is "done" or "part".
+     In the grid `date` is the day a session is planned for, which is what lets it name its
+     columns; an extra's is the day it was done.
      Every callback is optional, and a control whose callback is missing is not drawn:
 
        onDay(key, week, day)       a day in any grid
@@ -40,7 +44,8 @@
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const TABS = [["now", "Now"], ["next", "Next"], ["past", "Past"]];
-  const MARK = { done: "✓", part: "◐" };
+  const MARK = { done: "✓", part: "◐", missed: "–", "not-reached": "" };
+  const WORDS = { done: "Done", part: "Part done", missed: "Missed", "not-reached": "Not reached" };
   const DAY_MS = 864e5;
   const MAX_COLUMNS = 7;
 
@@ -83,6 +88,9 @@
   function gridOf(v) {
     return Array.isArray(v.grid) ? v.grid : [];
   }
+  function extrasOf(v) {
+    return Array.isArray(v.extras) ? v.extras : [];
+  }
 
   function isOver(v, today) {
     if (v.status !== "running") return false;
@@ -117,7 +125,16 @@
   // The one count. A programme nobody trained has nothing to count.
   function countWords(v) {
     if (v.status === "waiting" || v.status === "never-started" || !(v.planned > 0)) return "";
-    return `${v.done || 0} of ${plural(v.planned, "session")}`;
+    const extras = extrasOf(v).length;
+    return `${v.done || 0} of ${plural(v.planned, "session")}${extras ? " · " + extras + " extra" : ""}`;
+  }
+  // "Day 2": the number its label gives, else its place in the week it repeats.
+  function dayWords(v, extra) {
+    const numbered = /^\s*Day\s+(\d+)/i.exec(text(extra.day));
+    if (numbered) return "Day " + numbered[1];
+    const row = gridOf(v).find(r => r.week === extra.week);
+    const at = row ? row.days.findIndex(d => d.day === extra.day) : -1;
+    return at < 0 ? text(extra.day) : "Day " + (at + 1);
   }
   // The empty weeks between two programmes that were trained. Less than one is not a gap.
   function gapWords(newer, older) {
@@ -207,9 +224,8 @@
 
     function dayCell(v, row, day, today) {
       const isToday = v.status === "running" && !v.inOrder && !!day.date && day.date === today;
-      const state = MARK[day.state] ? day.state : "open";
-      const words = { done: "Done", part: "Part done",
-        open: v.status === "running" || v.status === "waiting" ? "Planned" : "Not done" }[state];
+      const state = WORDS[day.state] ? day.state : "open";
+      const words = WORDS[state] || (v.status === "running" || v.status === "waiting" ? "Planned" : "Not done");
       const when = v.inOrder ? "" : longDate(day.date);
       return node("button", {
         className: "pt-day",
@@ -244,10 +260,24 @@
       const heads = columns && columns.some(c => c.name)
         ? line(node("span"), columns.map(c => node("span", { className: "pt-head" }, c.name)), { "aria-hidden": "true" })
         : null;
-      const legend = [["done", "Done"], ["part", "Part done"]].filter(([state]) => states.has(state))
-        .map(([state, words]) => node("span", {}, `${MARK[state]} ${words}`));
+      const legend = Object.keys(WORDS).filter(state => states.has(state))
+        .map(state => node("span", {}, MARK[state] ? `${MARK[state]} ${WORDS[state]}` : `Faded: ${WORDS[state].toLowerCase()}`));
       return node("div", { className: "pt-grid" }, [heads, ...lines,
         legend.length ? node("div", { className: "pt-legend" }, legend) : null]);
+    }
+
+    // Outside the numbered weeks, because a repeat is in none of them.
+    function extraRows(v) {
+      const extras = extrasOf(v);
+      if (!extras.length) return null;
+      return node("section", { className: "pt-extras" }, [
+        node("h3", {}, "Extra sessions"),
+        node("div", { className: "mrows" }, extras.map(extra => node("div", { className: "mrow" }, node("span", { className: "grow" }, [
+          node("span", { className: "pt-label" }, text(extra.title) || text(extra.day)),
+          node("span", { className: "pt-small" }, [`Extra · repeat of Week ${extra.week}, ${dayWords(v, extra)}`,
+            longDate(extra.date), extra.state === "part" ? WORDS.part : ""].filter(Boolean).join(" · "))
+        ]))))
+      ]);
     }
 
     function startRow(v) {
@@ -287,6 +317,7 @@
         updateBox(v),
         slot("mainAction", v, today),
         grid(v, today),
+        extraRows(v),
         live ? node("div", { className: "mrows pt-settings" }, [startRow(v), orderRow(v)]) : null,
         !live && reason ? node("p", { className: "page-copy" }, "Reason: " + reason) : null,
         slot("endActions", v, today),

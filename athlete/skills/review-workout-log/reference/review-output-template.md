@@ -17,6 +17,19 @@ the headline. List the files so there is no ambiguity about which logs these are
 > Everything completed except Friday's sled, cut short; front squat top sets ran 20 kg under
 > prescription all week.
 
+Then one line on the plan, from `programme-facts.json`, never from counting files:
+
+> **5 of 12 planned sessions done.** Missed in week 3: all three (travelling). Wednesday's press was
+> also done a second time, which adds load but not progress.
+
+- Give the reason only when `reasonIs` is `given`. Otherwise say "no reason given yet" for `no answer` or
+  `skipped`, and nothing for `not shared`. Never "no reason".
+- Leave out what was not reached, or say "not reached, because the programme stopped". Never "missed".
+- Where something is `"not known"`, say that.
+
+If nothing was logged, this section is the missed week, sections 2 and 3 are one line each ("nothing
+logged"), and section 4 says how to come back to training.
+
 If a session's `finishedAt` is `""`, say it was not finished. If the key is absent, say nothing, or
 "not known if finished" where it matters — never "unfinished".
 

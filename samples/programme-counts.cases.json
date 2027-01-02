@@ -1,0 +1,286 @@
+{
+  "about": "What counts in a programme. samples/programmecountstest.js holds js/programme-counts.js to these, and any other reader of the same logs must give the same answers. Rows are [week, day, date] for a planned day and [week, day, date, state] everywhere else. A case takes its planned days from `plans` by name, and a case with no `today`, `startDate` or `endDate` has \"\".",
+  "plans": {
+    "dated": [
+      [1, "Day 1 (Mon) - Squat", "2026-10-12"], [1, "Day 2 (Wed) - Press", "2026-10-14"], [1, "Day 3 (Sat) - Engine", "2026-10-17"],
+      [2, "Day 1 (Mon) - Squat", "2026-10-19"], [2, "Day 2 (Wed) - Press", "2026-10-21"], [2, "Day 3 (Sat) - Engine", "2026-10-24"],
+      [3, "Day 1 (Mon) - Squat", "2026-10-26"], [3, "Day 2 (Wed) - Press", "2026-10-28"], [3, "Day 3 (Sat) - Engine", "2026-10-31"]
+    ],
+    "order": [
+      [1, "Day 1 - Squat", ""], [1, "Day 2 - Press", ""],
+      [2, "Day 1 - Squat", ""], [2, "Day 2 - Press", ""],
+      [3, "Day 1 - Squat", ""], [3, "Day 2 - Press", ""]
+    ],
+    "v1": [
+      [1, "Mon", "2026-10-12"], [1, "Thu", "2026-10-15"],
+      [2, "Mon", "2026-10-19"], [2, "Thu", "2026-10-22"]
+    ]
+  },
+  "cases": [
+    {
+      "name": "running: a session is missed once its week is over, and the week in progress has none",
+      "status": "running", "today": "2026-10-25", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 3 (Sat) - Engine", "2026-10-17", "part"],
+        [2, "Day 1 (Mon) - Squat", "2026-10-19", "done"]
+      ],
+      "expect": {
+        "done": 2, "planned": 9,
+        "states": ["done", "missed", "part", "done", "open", "open", "open", "open", "open"],
+        "extras": [], "missedWeeks": [1]
+      }
+    },
+    {
+      "name": "running: the Monday after, the week before is over",
+      "status": "running", "today": "2026-10-26", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 3 (Sat) - Engine", "2026-10-17", "part"],
+        [2, "Day 1 (Mon) - Squat", "2026-10-19", "done"]
+      ],
+      "expect": {
+        "done": 2, "planned": 9,
+        "states": ["done", "missed", "part", "done", "missed", "missed", "open", "open", "open"],
+        "extras": [], "missedWeeks": [1, 2]
+      }
+    },
+    {
+      "name": "running: a late log makes a missed session done or part done",
+      "status": "running", "today": "2026-10-26", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 2 (Wed) - Press", "2026-10-26", "done"],
+        [1, "Day 3 (Sat) - Engine", "2026-10-17", "done"], [2, "Day 1 (Mon) - Squat", "2026-10-19", "done"],
+        [2, "Day 2 (Wed) - Press", "2026-10-21", "done"], [2, "Day 3 (Sat) - Engine", "2026-10-25", "part"]
+      ],
+      "expect": {
+        "done": 5, "planned": 9,
+        "states": ["done", "done", "done", "done", "done", "part", "open", "open", "open"],
+        "extras": [], "missedWeeks": []
+      }
+    },
+    {
+      "name": "running: one only opened is not logged, so it is missed, and is no extra",
+      "status": "running", "today": "2026-10-20", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "open"], [1, "Day 2 (Wed) - Press", "2026-10-14", "done"],
+        [1, "Day 2 (Wed) - Press", "2026-10-16", "open"], [1, "Day 3 (Sat) - Engine", "2026-10-17", "done"],
+        [2, "Day 1 (Mon) - Squat", "2026-10-20", "open"]
+      ],
+      "expect": {
+        "done": 2, "planned": 9,
+        "states": ["missed", "done", "done", "open", "open", "open", "open", "open", "open"],
+        "extras": [], "missedWeeks": [1]
+      }
+    },
+    {
+      "name": "running: an end still to come marks nothing not reached",
+      "status": "running", "today": "2026-10-13", "startDate": "2026-10-12", "endDate": "2026-10-18", "plan": "dated",
+      "sessions": [[1, "Day 1 (Mon) - Squat", "2026-10-12", "done"]],
+      "expect": {
+        "done": 1, "planned": 9,
+        "states": ["done", "open", "open", "open", "open", "open", "open", "open", "open"],
+        "extras": [], "missedWeeks": []
+      }
+    },
+    {
+      "name": "running: after the last week, before it is finished",
+      "status": "running", "today": "2026-11-02", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [[3, "Day 3 (Sat) - Engine", "2026-10-31", "done"]],
+      "expect": {
+        "done": 1, "planned": 9,
+        "states": ["missed", "missed", "missed", "missed", "missed", "missed", "missed", "missed", "done"],
+        "extras": [], "missedWeeks": [1, 2, 3]
+      }
+    },
+    {
+      "name": "a repeat is an extra and changes neither count, whether finished or not",
+      "status": "running", "today": "2026-10-23", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 2 (Wed) - Press", "2026-10-23", "part"], [1, "Day 1 (Mon) - Squat", "2026-10-22", "done"],
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 2 (Wed) - Press", "2026-10-14", "done"],
+        [1, "Day 3 (Sat) - Engine", "2026-10-17", "done"], [1, "Day 1 (Mon) - Squat", "2026-10-18", "done"]
+      ],
+      "expect": {
+        "done": 3, "planned": 9,
+        "states": ["done", "done", "done", "open", "open", "open", "open", "open", "open"],
+        "extras": [
+          [1, "Day 1 (Mon) - Squat", "2026-10-18", "done"], [1, "Day 1 (Mon) - Squat", "2026-10-22", "done"],
+          [1, "Day 2 (Wed) - Press", "2026-10-23", "part"]
+        ],
+        "missedWeeks": []
+      }
+    },
+    {
+      "name": "the first finished one is the planned one, so a part-done session done again is done",
+      "status": "running", "today": "2026-10-18", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "part"], [1, "Day 1 (Mon) - Squat", "2026-10-15", "done"],
+        [1, "Day 1 (Mon) - Squat", "2026-10-18", "done"]
+      ],
+      "expect": {
+        "done": 1, "planned": 9,
+        "states": ["done", "open", "open", "open", "open", "open", "open", "open", "open"],
+        "extras": [[1, "Day 1 (Mon) - Squat", "2026-10-12", "part"], [1, "Day 1 (Mon) - Squat", "2026-10-18", "done"]],
+        "missedWeeks": []
+      }
+    },
+    {
+      "name": "with none finished, the first part-done one is the planned one",
+      "status": "running", "today": "2026-10-18", "startDate": "2026-10-12", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-15", "part"], [1, "Day 1 (Mon) - Squat", "2026-10-12", "part"]
+      ],
+      "expect": {
+        "done": 0, "planned": 9,
+        "states": ["part", "open", "open", "open", "open", "open", "open", "open", "open"],
+        "extras": [[1, "Day 1 (Mon) - Squat", "2026-10-15", "part"]],
+        "missedWeeks": []
+      }
+    },
+    {
+      "name": "finished: everything not logged is missed",
+      "status": "ended", "today": "2026-12-01", "startDate": "2026-10-12", "endDate": "2026-11-01", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 2 (Wed) - Press", "2026-10-14", "done"],
+        [1, "Day 3 (Sat) - Engine", "2026-10-17", "done"], [2, "Day 1 (Mon) - Squat", "2026-10-19", "part"],
+        [2, "Day 3 (Sat) - Engine", "2026-10-24", "done"], [3, "Day 1 (Mon) - Squat", "2026-10-26", "done"],
+        [3, "Day 2 (Wed) - Press", "2026-10-28", "done"], [1, "Day 1 (Mon) - Squat", "2026-10-31", "done"]
+      ],
+      "expect": {
+        "done": 6, "planned": 9,
+        "states": ["done", "done", "done", "part", "missed", "done", "done", "done", "missed"],
+        "extras": [[1, "Day 1 (Mon) - Squat", "2026-10-31", "done"]],
+        "missedWeeks": [2, 3]
+      }
+    },
+    {
+      "name": "stopped: after the end date is not reached; up to and on it is missed, with its week cut short",
+      "status": "stopped", "today": "2026-10-21", "startDate": "2026-10-12", "endDate": "2026-10-21", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 2 (Wed) - Press", "2026-10-14", "done"],
+        [1, "Day 3 (Sat) - Engine", "2026-10-17", "done"], [2, "Day 1 (Mon) - Squat", "2026-10-19", "done"]
+      ],
+      "expect": {
+        "done": 4, "planned": 5,
+        "states": ["done", "done", "done", "done", "missed", "not-reached", "not-reached", "not-reached", "not-reached"],
+        "extras": [], "missedWeeks": [2]
+      }
+    },
+    {
+      "name": "stopped: one done ahead of its date still counts, and one only opened does not",
+      "status": "stopped", "today": "2026-12-01", "startDate": "2026-10-12", "endDate": "2026-10-20", "plan": "dated",
+      "sessions": [
+        [1, "Day 1 (Mon) - Squat", "2026-10-12", "done"], [1, "Day 2 (Wed) - Press", "2026-10-14", "done"],
+        [1, "Day 3 (Sat) - Engine", "2026-10-17", "done"], [2, "Day 1 (Mon) - Squat", "2026-10-19", "done"],
+        [2, "Day 3 (Sat) - Engine", "2026-10-20", "done"], [2, "Day 2 (Wed) - Press", "2026-10-20", "open"]
+      ],
+      "expect": {
+        "done": 5, "planned": 5,
+        "states": ["done", "done", "done", "done", "not-reached", "done", "not-reached", "not-reached", "not-reached"],
+        "extras": [], "missedWeeks": []
+      }
+    },
+    {
+      "name": "in order, running: nothing is missed, however long ago or far ahead",
+      "status": "running", "inOrder": true, "today": "2027-03-01", "startDate": "2026-10-12", "plan": "order",
+      "sessions": [[1, "Day 1 - Squat", "2026-10-12", "done"], [2, "Day 2 - Press", "2026-10-20", "done"]],
+      "expect": {
+        "done": 2, "planned": 6,
+        "states": ["done", "open", "open", "done", "open", "open"],
+        "extras": [], "missedWeeks": []
+      }
+    },
+    {
+      "name": "in order, finished: everything not logged is missed",
+      "status": "ended", "inOrder": true, "today": "2026-12-01", "startDate": "2026-10-12", "endDate": "2026-11-10", "plan": "order",
+      "sessions": [
+        [1, "Day 1 - Squat", "2026-10-12", "done"], [2, "Day 1 - Squat", "2026-10-20", "done"],
+        [2, "Day 2 - Press", "2026-10-22", "done"], [3, "Day 1 - Squat", "2026-11-10", "done"]
+      ],
+      "expect": {
+        "done": 4, "planned": 6,
+        "states": ["done", "missed", "done", "done", "done", "missed"],
+        "extras": [], "missedWeeks": [1, 3]
+      }
+    },
+    {
+      "name": "in order, stopped: skipped before the furthest logged session is missed, after it is not reached",
+      "status": "stopped", "inOrder": true, "today": "2026-12-01", "startDate": "2026-10-12", "endDate": "2026-10-30", "plan": "order",
+      "sessions": [
+        [1, "Day 1 - Squat", "2026-10-12", "done"], [2, "Day 1 - Squat", "2026-10-20", "part"],
+        [1, "Day 1 - Squat", "2026-10-28", "done"], [2, "Day 2 - Press", "2026-10-30", "open"]
+      ],
+      "expect": {
+        "done": 1, "planned": 3,
+        "states": ["done", "missed", "part", "not-reached", "not-reached", "not-reached"],
+        "extras": [[1, "Day 1 - Squat", "2026-10-28", "done"]],
+        "missedWeeks": [1]
+      }
+    },
+    {
+      "name": "in order, stopped with nothing logged: nothing was reached",
+      "status": "stopped", "inOrder": true, "today": "2026-12-01", "startDate": "2026-10-12", "endDate": "2026-10-13", "plan": "order",
+      "sessions": [],
+      "expect": {
+        "done": 0, "planned": 0,
+        "states": ["not-reached", "not-reached", "not-reached", "not-reached", "not-reached", "not-reached"],
+        "extras": [], "missedWeeks": []
+      }
+    },
+    {
+      "name": "stopped on set days but with no dates left to go by: as if in order",
+      "status": "stopped", "today": "2026-12-01", "plan": "order",
+      "sessions": [[1, "Day 2 - Press", "2026-10-14", "done"]],
+      "expect": {
+        "done": 1, "planned": 2,
+        "states": ["missed", "done", "not-reached", "not-reached", "not-reached", "not-reached"],
+        "extras": [], "missedWeeks": [1]
+      }
+    },
+    {
+      "name": "waiting: nothing is missed, even with a planned start gone by",
+      "status": "waiting", "today": "2026-12-01", "startDate": "2026-10-12", "plan": "v1",
+      "sessions": [],
+      "expect": { "done": 0, "planned": 4, "states": ["open", "open", "open", "open"], "extras": [], "missedWeeks": [] }
+    },
+    {
+      "name": "never started: nothing is missed",
+      "status": "never-started", "today": "2026-12-01", "plan": "order",
+      "sessions": [],
+      "expect": { "done": 0, "planned": 6, "states": ["open", "open", "open", "open", "open", "open"], "extras": [], "missedWeeks": [] }
+    },
+    {
+      "name": "a v1 programme, with plain weekday labels",
+      "status": "running", "today": "2026-10-20", "startDate": "2026-10-12", "plan": "v1",
+      "sessions": [[1, "Thu", "2026-10-15", "done"], [1, "Thu", "2026-10-20", "done"]],
+      "expect": {
+        "done": 1, "planned": 4, "states": ["missed", "done", "open", "open"],
+        "extras": [[1, "Thu", "2026-10-20", "done"]], "missedWeeks": [1]
+      }
+    },
+    {
+      "name": "a day name the plan does not have: logged work counts in its week, a second is an extra, one only opened is left out",
+      "status": "running", "today": "2026-10-20", "startDate": "2026-10-12", "plan": "v1",
+      "sessions": [
+        [1, "Mon", "2026-10-12", "done"], [1, "Thu", "2026-10-15", "done"],
+        [1, "Sat", "2026-10-17", "done"], [1, "Sat", "2026-10-18", "part"], [2, "Sun", "2026-10-20", "open"]
+      ],
+      "expect": {
+        "done": 3, "planned": 5,
+        "days": [
+          [1, "Mon", "2026-10-12", "done"], [1, "Thu", "2026-10-15", "done"], [1, "Sat", "", "done"],
+          [2, "Mon", "2026-10-19", "open"], [2, "Thu", "2026-10-22", "open"]
+        ],
+        "extras": [[1, "Sat", "2026-10-18", "part"]], "missedWeeks": []
+      }
+    },
+    {
+      "name": "a week past the programme's last: left out, so it is never longer than planned",
+      "status": "ended", "today": "2026-12-01", "startDate": "2026-10-12", "endDate": "2026-10-25", "plan": "v1",
+      "sessions": [
+        [1, "Mon", "2026-10-12", "done"], [1, "Thu", "2026-10-15", "done"], [2, "Mon", "2026-10-19", "done"],
+        [2, "Thu", "2026-10-22", "done"], [3, "Mon", "2026-10-24", "done"]
+      ],
+      "expect": { "done": 4, "planned": 4, "states": ["done", "done", "done", "done"], "extras": [], "missedWeeks": [] }
+    }
+  ]
+}
