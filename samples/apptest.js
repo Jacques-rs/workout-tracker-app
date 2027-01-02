@@ -6571,6 +6571,91 @@ console.log("\nthe Programme tab: Now, Next and Past, from what the phone and th
   app.openProgrammePage(); assert(!btn(/^Add a programme$/), "nobody is offered an import they may not do");
   sandbox.TPAuth.canImport = may;
 
+  /* 13. An exercise of a planned day, to read. */
+  const list13 = () => page.findAll(n => n.classList.contains("ov"));
+  const openUp = (week, re, i) => { cell(week, re).onclick(); list13()[i || 0].onclick(); };
+  const everything = () => JSON.stringify([...store.entries()].sort());
+  const noted = (name, extra) => { const p = program(name, [MON, WED], 4, extra);
+    p.exercises.forEach(e => Object.assign(e, { focus: `${name} cue ${e.id}`, progression: `${name} rule ${e.id}`, logHint: "Top load; knee pain" }));
+    p.exercises.push({ ...p.exercises[0], id: "w1d1e2", name: "Bare lift", load: "", rpe: "", focus: "", progression: "", logHint: "" });
+    return p; };
+  fresh(noted("Base"), "2026-04-06"); train("2026-04-06", 1, MON, true);
+  app.loadProgram(noted("Strength")); app.setAnchorMonday("2026-07-06"); app.sheetClose();
+  app.adoptDate(wed); let all = everything(); held = JSON.stringify(app.STATE);
+  app.openProgrammePage(); sandbox.window.scrollY = 90; cell(2, /Lower/).onclick();
+  const first = list13()[0];
+  is([first.getAttribute("role"), first.getAttribute("tabindex"), says(first)],
+    ["button", "0", "Open Strength lift 1, 2 × 5 · 101 kg · RPE 7"], "a planned exercise is a button that says what it opens");
+  assert(/›/.test(first.text), "and looks like one");
+  tab.clear(); app.syncBack(); const tabKeys = [...tab.keys()];
+  sandbox.window.scrollY = 310; first.onclick();
+  is([app.APP.sub, title.text, sandbox.window.scrollY, app.backDepth()], ["exercise", "Week 2 · Mon", 0, 3], "a tap opens it at the top, one step deeper");
+  assert(/Strength lift 1/.test(page.text) && /101 kg/.test(page.text) && /Strength cue w2d1e1/.test(page.text) &&
+    /Strength rule w2d1e1/.test(page.text) && /Top load/.test(page.text), "with the prescription, the notes, the rule and what to capture");
+  is(page.findAll(n => n.tagName === "DETAILS").map(n => n.open), [true, true], "already open to read");
+  is(page.findAll(n => /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(n.tagName) || n.getAttribute("role") === "button").length, 0, "and nothing to type in or tap");
+  is([everything() === all, JSON.stringify(app.STATE) === held, [...tab.keys()]], [true, true, tabKeys], "opening it stores nothing but the remembered place, and moves nothing");
+  app.renderProgrammePage(); is(app.APP.sub, "exercise", "a redraw leaves it open");
+  stubFor("#pageBack").onclick();
+  is([app.APP.sub, sandbox.window.scrollY, app.backDepth()], ["session", 310, 2], "back goes to the day's list, where it was left");
+  ["Enter", " "].forEach(key => { let stopped = false;
+    list13()[0].onkeydown({ key, preventDefault(){ stopped = true; } });
+    is([app.APP.sub, stopped], ["exercise", true], `${key === " " ? "Space" : key} opens it too`);
+    app.stepBack(); });
+  is([app.APP.sub, sandbox.window.scrollY], ["session", 310], "the phone's Back does the same");
+  app.stepBack(); is([app.APP.sub, sandbox.window.scrollY], [null, 90], "then the grid, where that was left");
+
+  openUp(1, /Lower/, 1);
+  assert(/Bare lift/.test(page.text) && !/Capture|Coach notes|Progression/.test(page.text), "a field left empty is not shown");
+
+  /* A refresh, and an exercise that has gone since. */
+  const again = () => { app.PROGRAM = null; app.invalidateSessionIndex(); ui.show("now");
+    Object.assign(app.APP, { route: "entry", sub: null, source: null, plan: { at: null, day: 0, scroll: 0, list: 0 } });
+    app.HELD = app.readPlace(); app.bootSurface(); };
+  app.syncBack(); again();
+  is([app.APP.route, app.APP.sub, /Bare lift/.test(page.text)], ["programme", "exercise", true], "a refresh keeps the exercise open");
+  app.syncBack();
+  { const p = JSON.parse(tab.get("tp_place_v1")); p.plan.at.ex = "gone"; tab.set("tp_place_v1", JSON.stringify(p)); } again();
+  is([app.APP.sub, list13().length], ["session", 2], "one that is no longer there falls back to its day");
+  list13()[0].onclick(); app.APP.plan.at.ex = "gone"; app.renderProgrammePage();
+  is([app.APP.sub, app.backDepth()], ["session", 2], "and so does one that goes while it is open");
+
+  /* Past: its own programme's words, and what was logged. Both programmes use the same ids. */
+  app.openProgrammePage(); btn(/^Past/).onclick(); row(/^Base/)?.onclick();
+  cell(1, /Lower/).onclick();
+  assert(/100 · 5/.test(list13()[0].text) && /100 · 5/.test(says(list13()[0])), "a logged day's card still says what was logged");
+  list13()[0].onclick();
+  assert(/Base cue w1d1e1/.test(page.text) && !/Strength/.test(page.text), "a past exercise reads from its own programme");
+  assert(/100 · 5/.test(page.text), "with what was logged");
+  is([everything() === all, JSON.stringify(app.STATE) === held], [true, true], "and still nothing is stored or moved");
+
+  /* Next, and one this phone does not hold. */
+  const there = noted("Travel", { startDate: "2026-07-06" }), ahead = noted("Power", { startDate: "2026-09-07" });
+  fresh(); account([inRow("a", there), inRow("n", ahead)], "");
+  logged([{ id: "t1", programId: "a", block: "Travel", athlete: "Sample", date: "2026-07-07", day: MON, week: 1 }]);
+  app.openProgrammePage(); openUp(1, /Lower/);
+  assert(/Travel cue w1d1e1/.test(page.text), "one running on another phone opens too");
+  app.openProgrammePage(); btn(/^Next/).onclick(); openUp(3, /Upper/);
+  assert(/Power cue w3d2e1/.test(page.text) && !app.PROGRAM, "and one still waiting, with no programme on this phone");
+
+  /* The live exercise screen is the measure: the same words, for every exercise of a day. */
+  const written = n => n.findAll(x => x.classList.contains("hintchips") || x.classList.contains("circuitplan") || x.classList.contains("rx") ||
+    (x.tagName === "DETAILS" && /^(Coach notes|Progression rule)/.test(x.text))).map(x => x.text);
+  ["program.v2.sample.json", "program.sample.json"].forEach(file => {
+    const p = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8")), day = p.meta.days[0];
+    const row = { ...p.exercises.find(e => e.day === day) };
+    p.exercises.push({ ...row, id: "amrap", name: "Finisher", sets: "12 min AMRAP", reps: "5 burpees + 10 swings", load: "24 kg" },
+      { ...row, id: "rounds", name: "Circuit", sets: "3 rounds", reps: "200 m row; 10 push-ups" });
+    fresh(p, "2026-07-13"); app.gotoDate(wed, "home"); app.applyClaim(1, day);
+    const exs = app.dayExercises(), live = exs.map((ex, i) => { app.STATE.focus = i; return written(app.logCard(ex, app.getSession(), i)); });
+    app.openPlanSub("session", { block: app.blocks()[0].key, week: 1, day });
+    is(exs.map((ex, i) => { list13()[i].onclick(); const w = written(page); app.stepBack(); return w; }), live,
+      `${file}: all ${exs.length} exercises read as they do in a session, circuits included`);
+    if(/v2/.test(file)) return;
+    app.openPlanSub("session", { block: app.blocks()[0].key, week: 2, day }); list13()[0].onclick();
+    assert(/apply the progression rule/.test(page.text), "a later tp-program-1 week says its numbers are week 1's");
+  });
+
   sandbox.window.confirm = agreed; alone();
   app.todayISO = realToday; app.forgetProgram(); app.showRoute("home");
 }
@@ -6845,6 +6930,7 @@ console.log("\nevery control has a spoken name");
   page("the calendar", () => app.showRoute("calendar"));
   page("the programme", () => app.openProgrammePage());
   page("a planned session", () => app.openPlanSub("session", { block: app.blocks()[0].key, week: 1, day: app.PROGRAM.meta.days[0] }));
+  page("a planned exercise", () => app.openPlanExercise(app.PROGRAM.exercises[0]));
   sheet("the start date", () => app.openStartDate());
   page("Account", () => app.showRoute("account"));
   const push = sandbox.TPPush.state; sandbox.TPPush.state = { support: "ok", on: true, busy: false, error: null };

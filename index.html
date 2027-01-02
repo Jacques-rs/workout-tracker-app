@@ -1313,13 +1313,13 @@ let PROGRAM=null, STATE={week:1,day:null,block:"",date:todayISO(),focus:0,setEdi
      calendar   a continuous scroll of weeks
      date       the date view and the focus logger
      programme  Now, Next and Past (js/programme-ui.js holds the tab and the programme open);
-                `plan` is the planned session open and the scrolls to return to
+                `plan` is the planned session open, its exercise if one is, and the scrolls to return to
      account    the account, sync state, and the device/account settings split
      clients    a coach's linked athletes, read-only (`coach` says which one and how deep)
    `from` is where a jump to the date view came from, so back returns there rather than
    always to the hub — one level, because there is nothing deeper to remember. */
 const APP={surface:"profile",route:"entry",sub:null,source:null,from:"home",notice:false,
-  coach:{athlete:null,session:null,week:0,day:""},plan:{at:null,scroll:0,list:0}};
+  coach:{athlete:null,session:null,week:0,day:""},plan:{at:null,day:0,scroll:0,list:0}};
 let SAMPLE_PROGRAM=null;
 let OVERVIEW_SCROLL=0;
 
@@ -1436,7 +1436,7 @@ function showRoute(route,sub){
   document.body.classList.toggle("has-tabs",tabs);
   paintTabs();
   $("#pageBack").hidden=!(APP.sub||APP.route==="clients"&&coachCanGoBack());
-  $("#pageBack").setAttribute("aria-label",APP.route==="programme"?"Back to Programme":APP.route==="clients"?"Back":"Back to Account");
+  $("#pageBack").setAttribute("aria-label",APP.sub==="exercise"?"Back to the session":APP.route==="programme"?"Back to Programme":APP.route==="clients"?"Back":"Back to Account");
   /* The clients screen titles itself, because its title is a name that arrives later. */
   if(page&&APP.route!=="clients"){
     const t=$("#pageTitle"),sc=ACCOUNT_SUBS[APP.sub];
@@ -1491,7 +1491,7 @@ function paintTabs(){
 }
 function openHome(){showRoute("home");scrollTop();}
 function openCalendarPage(){showRoute("calendar");}
-function openProgrammeTab(tab){APP.plan={at:null,scroll:0,list:0};TPProgrammeUI.show(tab);showRoute("programme");scrollTop();}
+function openProgrammeTab(tab){APP.plan={at:null,day:0,scroll:0,list:0};TPProgrammeUI.show(tab);showRoute("programme");scrollTop();}
 function openProgrammePage(){openProgrammeTab("now");}
 function openAccountPage(){showRoute("account");scrollTop();}
 function openAccountSub(sub){showRoute("account",sub);scrollTop();}
@@ -1533,7 +1533,7 @@ function backDepth(){
   if(APP.route==="clients")return over+1+(c.session||c.day?1:0)+(c.athlete&&coachClients().length>1?1:0);
   if(APP.route==="date")return over+1+(viewMode()==="focus"?1:0)+
     (APP.from==="calendar"?1:APP.from==="programme"?(programmeSub("session")?2:1)+programmeOpen():0);
-  return over+(PAGE_TITLES[APP.route]?1:0)+(APP.sub?1:0)+
+  return over+(PAGE_TITLES[APP.route]?1:0)+(APP.sub==="exercise"?2:APP.sub?1:0)+
     (APP.route==="programme"||(APP.route==="entry"&&cachedAccess())?programmeOpen():0);
 }
 function stepBack(){
@@ -6134,25 +6134,37 @@ TPProgrammeUI.init({
   mainAction:programmeAction,endActions:programmeEnds,rowAction:undoEndButton,
   nowNote:()=>window.TPProfileUI&&TPProfileUI.libraryNote?TPProfileUI.libraryNote():null
 });
-/* The planned session, if it can still be shown: a programme can be removed or replaced under it. */
+/* The planned session or its exercise, if it can still be shown: a programme can be removed or
+   replaced under it. An exercise that has gone falls back to its session. */
 function programmeSub(sub){
+  if(sub==="exercise")return programmeSub("session")&&(planExercise()?sub:"session");
   return sub==="session"&&cachedAccess()&&APP.plan.at&&placeOf(APP.plan.at.block)?sub:null;
 }
 function programmeTitle(){
   const at=APP.plan.at;
-  return APP.sub==="session"?`Week ${at.week} · ${dayParts(at.day).short}`:PAGE_TITLES.programme;
+  return APP.sub?`Week ${at.week} · ${dayParts(at.day).short}`:PAGE_TITLES.programme;
 }
 function renderProgrammePage(){
   const host=$("#pageBody");if(!host)return;
-  if(APP.sub&&APP.route==="programme"&&APP.sub!==programmeSub(APP.sub)){showRoute("programme");return;}
+  if(APP.sub&&APP.route==="programme"&&APP.sub!==programmeSub(APP.sub)){showRoute("programme",programmeSub(APP.sub));return;}
   host.innerHTML="";DRAWN_ON=todayISO();
   if(APP.sub==="session")renderPlanSession(host);
+  else if(APP.sub==="exercise")renderPlanExercise(host);
   else if(window.TPProfileUI&&TPProfileUI.renderProgramme)TPProfileUI.renderProgramme(host);
 }
 function openPlanSub(sub,at){
   APP.plan.at=at||null;APP.plan.scroll=currentScrollY();showRoute("programme",sub);scrollTop();
 }
-function backToPlan(){showRoute("programme");if(window.scrollTo)window.scrollTo(0,APP.plan.scroll);}
+function openPlanExercise(ex){
+  APP.plan.at={...APP.plan.at,ex:ex.id};APP.plan.day=currentScrollY();showRoute("programme","exercise");scrollTop();
+}
+function backToPlan(){
+  if(APP.sub==="exercise"){
+    const {block,week,day}=APP.plan.at;APP.plan.at={block,week,day};
+    showRoute("programme","session");if(window.scrollTo)window.scrollTo(0,APP.plan.day);return;
+  }
+  showRoute("programme");if(window.scrollTo)window.scrollTo(0,APP.plan.scroll);
+}
 /* The week being trained: the one claimed today, else the next session's in order, else by date. */
 function planWeek(b){
   const today=todayISO(),d=dateStateOf(today),weeks=b.sched.weeks;
@@ -6218,27 +6230,57 @@ function renderPlanSession(host){
   host.append(el("div",{},[el("div",{className:"prog-name"},dayTheme(day)),
     el("div",{className:"prog-meta"},txt(b.program.meta.block)),
     el("div",{className:"pr-s",attrs:{"data-tone":st.tone}},st.words),acts]));
-  const cards=el("div"),authored=b.program.exercises.map(e=>Number(e.week)||1);
-  /* Only a v1 programme has rows for a week it did not write. */
-  if(exs.length&&week>Math.max(...authored))
-    cards.append(el("div",{className:"banner"},`Week ${week} · Week-1 numbers · apply the progression rule`));
+  const cards=el("div");
+  if(exs.length)cards.append(...planBanner(b,week));
   if(!exs.length)cards.append(el("p",{className:"cl-empty"},"No exercises for this day in the programme."));
-  const entries=st.rec&&!st.rec.away?JSON.parse(JSON.stringify(st.rec.record.entries||{})):null;
-  exs.forEach(ex=>cards.append(planCard(ex,entries)));
+  const entries=planEntries(st);
+  exs.forEach(ex=>cards.append(planCard(ex,entries,()=>openPlanExercise(ex))));
   host.append(cards);
 }
+/* Only a v1 programme has rows for a week it did not write. */
+function planBanner(b,week){
+  return week>Math.max(...b.program.exercises.map(e=>Number(e.week)||1))
+    ?[el("div",{className:"banner"},`Week ${week} · Week-1 numbers · apply the progression rule`)]:[];
+}
+/* A copy, because reading a log fills in its missing keys. */
+function planEntries(st){
+  return st.rec&&!st.rec.away?JSON.parse(JSON.stringify(st.rec.record.entries||{})):null;
+}
+/* The exercise open on the planned-session screen, from its own programme's rows. */
+function planExercise(){
+  const {block,week,day,ex}=APP.plan.at;
+  return sessionExercises(planOf(placeOf(block)).program,week,day).find(x=>x.id===ex)||null;
+}
+/* One planned exercise, to read: its card, then all the coach wrote for it, drawn by what the
+   exercise screen of a live session uses. The notes start open, because they are what it is for. */
+function renderPlanExercise(host){
+  const {block,week,day}=APP.plan.at,b=planOf(placeOf(block)),ex=planExercise(),spec=circuitOf(ex);
+  const card=planCard(ex,planEntries(planState(b,week,day,planSessions(b))));
+  card.append(...captureChips(ex),...(spec?[circuitPlan(ex,spec)]:[]),...coachNotes(ex,true));
+  host.append(el("div",{},[...planBanner(b,week),card]));
+}
 /* An exercise as prescribed and, once its session exists, what the Overview says about it.
-   `entries` is a copy: reading a log fills in its missing keys. */
-function planCard(ex,entries){
-  const cat=catOf(ex),body=el("div",{className:"grow"},exerciseHead(ex)),row=el("div",{className:"ov-row"},body);
+   With `onopen` the whole card is a button. */
+function planCard(ex,entries,onopen){
+  const cat=catOf(ex),head=exerciseHead(ex),body=el("div",{className:"grow"},head),row=el("div",{className:"ov-row"},body);
   const c=el("div",{className:"card"},[el("span",{className:"rail"}),row]);
+  let says=head.map(n=>n.textContent).join(", ");
   if(cat)c.style.setProperty("--cat",cat.color);
-  if(!entries)return c;
-  const stored=entries[ex.id]||{},e={...blankEntry(),...stored};normalizeEntry(e,stored);
-  const st=entryState(e);
-  if(st==="done")c.classList.add("done");
-  body.append(el("div",{className:"ov-status",attrs:{"data-state":st}},statusLine(ex,e)));
-  row.append(el("span",{className:"ov-badge",attrs:{"data-state":st,"aria-hidden":"true"}},STATE_BADGE[st]));
+  if(entries){
+    const stored=entries[ex.id]||{},e={...blankEntry(),...stored};normalizeEntry(e,stored);
+    const st=entryState(e),line=statusLine(ex,e);
+    if(st==="done")c.classList.add("done");
+    says+=" — "+line;
+    body.append(el("div",{className:"ov-status",attrs:{"data-state":st}},line));
+    row.append(el("span",{className:"ov-badge",attrs:{"data-state":st,"aria-hidden":"true"}},STATE_BADGE[st]));
+  }
+  if(onopen){
+    c.classList.add("ov");
+    c.setAttribute("role","button");c.setAttribute("tabindex","0");c.setAttribute("aria-label","Open "+says);
+    row.append(el("span",{className:"mrow-c",attrs:{"aria-hidden":"true"}},"›"));
+    c.onclick=onopen;
+    c.onkeydown=ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();onopen();}};
+  }
   return c;
 }
 /* A stored session on its own date. Its week is its own, so the claim moves nothing. */
@@ -6708,6 +6750,14 @@ function exerciseHead(ex){
   const meta=metaLine(ex);
   if(meta)nodes.push(el("div",{className:"rx meta"},meta));
   return nodes;
+}
+
+/* What else the coach wrote for an exercise: what to capture, then the notes and the rule.
+   Shared by Log and the planned exercise, so neither can leave out what the other shows. */
+function captureChips(ex){const hints=parseHints(ex);return hints.length?[hintChips(hints)]:[];}
+function coachNotes(ex,open){
+  return [["Coach notes",ex.focus],["Progression rule",ex.progression]].filter(([,body])=>body)
+    .map(([title,body])=>{const d=collapse(title,body);d.open=!!open;return d;});
 }
 
 function collapse(title,body){
@@ -8040,8 +8090,7 @@ function logCard(ex,s,idx){
   if(cat)c.style.setProperty("--cat",cat.color);
   c.append(el("span",{className:"rail"}));
   c.append(...exerciseHead(ex));
-  const hints=parseHints(ex);
-  if(hints.length)c.append(hintChips(hints));
+  c.append(...captureChips(ex));
   /* The rest clock and "last time", above the fields and below the prescription, so all
      six things the athlete is tracking are on screen at once. Both follow the set
      counter — "last time" reads the set about to be logged, and the clock only starts
@@ -8068,8 +8117,7 @@ function logCard(ex,s,idx){
   redraw("");
   c.append(editorHost);
 
-  if(ex.focus)c.append(collapse("Coach notes",ex.focus));
-  if(ex.progression)c.append(collapse("Progression rule",ex.progression));
+  c.append(...coachNotes(ex));
   buildSummaryPanel(summaryHost,ex,e,s);
   c.append(collapse("Summary & notes",summaryHost));
   return c;
