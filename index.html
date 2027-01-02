@@ -256,6 +256,9 @@
     font-size:var(--t-xs);font-weight:800;letter-spacing:.12em;text-transform:uppercase;
     color:var(--muted);text-align:left}
   .hs-link:focus-visible{box-shadow:var(--ring)}
+  .missedask{margin-top:var(--s5);padding:var(--s4);border:1px solid var(--line);border-radius:var(--r)}
+  .missedask .rpe-grid{margin-top:var(--s3)}
+  .missedask>.quietaction{min-height:var(--h-tap);margin-top:var(--s2)}
   .wkstrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
   /* Missed is an outline, never a colour: it is an offer, not an accusation. */
   .cal-cell[data-missed="true"]{border-style:dashed;border-color:var(--muted)}
@@ -1260,6 +1263,7 @@
 <script src="./js/program-store.js"></script>
 <script src="./js/session-store.js"></script>
 <script src="./js/programme-records.js"></script>
+<script src="./js/missed-reasons.js"></script>
 <script src="./js/settings-store.js"></script>
 <script src="./js/consent-store.js"></script>
 <script src="./js/push-store.js"></script>
@@ -1901,6 +1905,8 @@ function consentChanged(){
   applyAccountSettings();
   if(FIELD_DEFS.map(f=>SETTINGS[f.key]).join()!==before)repaintTracked();
   else if(APP.route==="account")renderAccountPage();
+  paintMissedAsk();
+  if(!REASONS_READ)syncReasons().catch(()=>{});
   maybeAskConsent();
 }
 function decideConsent(action){
@@ -3111,6 +3117,7 @@ async function syncRecords(){
     store.keep(arranged(programmeItems()).keep,true);
   else settleRecords();
   if(alignPhone()||JSON.stringify(store.read())!==before)repaintProgrammes();
+  syncReasons().catch(()=>{});
 }
 function libraryRead(){return syncRecords().catch(()=>{}).then(settleNotice);}
 /* The account changed a date. An open date is left as it is: it may hold a field mid-word. */
@@ -3163,7 +3170,7 @@ function recordRemoval(program,entry){
   const store=recordStore();
   if(!store||!program)return;
   const key=programKeyOf(program),record=store.read().records[key];
-  if(!entry){store.forget(key);return;}
+  if(!entry){store.forget(key);if(reasonStore())reasonStore().forget(key);return;}
   if(record&&record.endDate)return;
   const start=mondayOf(entry.anchorMonday),today=todayISO();
   const planned=runsInOrder(program)?"":addDays(start,Math.max(1,Math.floor(Number(program.meta.weeks)||1))*7-1);
@@ -3879,6 +3886,7 @@ async function boot(){
   if(window.TPProgrammeRecords&&TPProgrammeRecords.init)TPProgrammeRecords.init({
     programmes:libraryRows,onMerged:recordsMerged
   });
+  if(window.TPMissedReasons&&TPMissedReasons.init)TPMissedReasons.init({programmes:libraryRows,onMerged:paintReasons});
   /* Account-scoped settings, initialised before the surfaces that render them. A merged
      record arriving from another device is adopted rather than ignored. */
   if(window.TPAccountSettings)TPAccountSettings.init({
@@ -3984,7 +3992,7 @@ async function boot(){
 /* Drop the loaded programme and everything derived from it, without touching the
    sessions on disk — those are the training record, not a cache. */
 function forgetProgram(){
-  PROGRAM=null;SCHEDULE=null;BLOCKS=null;OUTLINE=null;OUTLINE_READ=0;APP.source=null;invalidateSessionIndex();
+  PROGRAM=null;SCHEDULE=null;BLOCKS=null;OUTLINE=null;OUTLINE_READ=0;REASONS_READ="";APP.source=null;invalidateSessionIndex();
   TPProgrammeUI.show("now");
 }
 /* Where a launch lands; a refresh goes back to its own screen. The hub answers "what am I
@@ -5759,6 +5767,70 @@ function renderHome(){
   const open=PROGRAM?homeUnfinished(today):null;
   if(open)host.append(open);
   if(PROGRAM)host.append(weekStrip(today,d,news));
+  host.append(MISSED_ASK=el("div"));
+  paintMissedAsk();
+}
+
+/* ---------- why sessions were missed ----------
+   One question on Today about last week, for the programme in Now. Nothing is asked, read from
+   the account, stored or shown unless reasonAllowed(). See "Asking why" in docs/architecture.md. */
+function reasonStore(){return APP.source!=="sample"&&window.TPMissedReasons||null;}
+/* The day this run last read both the account's sessions and its answers, or "". */
+let REASONS_READ="",MISSED_ASK=null;
+async function syncReasons(){
+  const store=reasonStore(),may=()=>!!reasonStore()&&reasonAllowed()&&!!window.TPPrograms&&!!TPPrograms.isListed&&TPPrograms.isListed();
+  if(!store||!may())return;
+  const today=todayISO(),{status}=await store.sync();
+  if(status!=="ready"||!await refreshOutline()||!may())return;
+  REASONS_READ=today;
+  paintMissedAsk();
+}
+/* The question to ask now, as { key, week, days }, or null. Only ever about last week, and only
+   once the account was read since that week ended: another phone may hold the session or answer. */
+function missedToAsk(){
+  const store=reasonStore(),today=todayISO();
+  if(!store||!reasonAllowed()||!REASONS_READ||REASONS_READ<mondayOf(today))return null;
+  const {key,weeks}=missedWeeksNow();
+  if(!weeks.length)return null;
+  const p=placeOf(key),week=daysBetween(planOf(p).sched.anchorMonday,mondayOf(today))/7;
+  if(!weeks.includes(week)||store.get(key,week))return null;
+  return {key,week,days:programmeCounts(p).days.filter(d=>d.week===week&&d.state==="missed")};
+}
+const MISSED_REASONS=["Ill or hurt","Too sore","Travelling","No time"];
+/* Last on the screen and filled in place, so nothing above it moves when it comes or goes. */
+function paintMissedAsk(){
+  if(!MISSED_ASK||APP.route!=="home")return;
+  MISSED_ASK.innerHTML="";
+  const ask=missedToAsk();
+  if(!ask)return;
+  const n=ask.days.length,title=`You missed ${n===1?"a session":n+" sessions"} last week`;
+  const answer=reason=>{
+    /* Consent can go while this is on screen. */
+    if(reasonAllowed()&&reasonStore()){
+      if(!reasonStore().put(ask.key,ask.week,reason)){
+        toast("Could not save it. Free up space on this device, then try again.");return;
+      }
+      toast(reason?"Reason saved":"Skipped");
+    }
+    paintMissedAsk();
+  };
+  const button=(className,label,reason)=>{const b=el("button",{className},label);b.onclick=()=>answer(reason);return b;};
+  MISSED_ASK.append(el("div",{className:"missedask",attrs:{role:"group","aria-label":title}},[
+    el("strong",{},title),
+    ...ask.days.map(d=>el("p",{className:"ht-note"},planDayName(dayLabelOn(d.day,d.date)))),
+    el("p",{className:"ht-note"},"Want to tell your coach why? Only you and your coach can see the reason."),
+    el("div",{className:"rpe-grid wide"},MISSED_REASONS.map(r=>button("",r,r))),
+    button("quietaction","Skip","")]));
+}
+/* Another phone answered. */
+function paintReasons(){
+  paintMissedAsk();
+  if(APP.route==="programme")renderProgrammePage();
+}
+/* What was said about the week of a session that is still missed, or "". */
+function missedReason(key,week,state){
+  const a=state==="missed"&&reasonStore()&&reasonAllowed()?reasonStore().get(key,week):null;
+  return a?a.reason:"";
 }
 
 /* ---------- the calendar ----------
@@ -6296,6 +6368,7 @@ function planState(p,b,week,day,list){
 function renderPlanSession(host){
   const {block,week,day}=APP.plan.at,p=placeOf(block),b=planOf(p),today=todayISO();
   const list=planSessions(b),mine=list.filter(r=>r.week===week&&r.day===day),st=planState(p,b,week,day,list);
+  const why=missedReason(block,week,countState(programmeCounts(p,b,list),week,day));
   const exs=sessionExercises(b.program,week,day),acts=el("div",{className:"planacts"});
   const add=(className,label,onclick)=>{const x=el("button",{className},label);x.onclick=onclick;acts.append(x);};
   const here=mine.filter(r=>!r.away).reverse();
@@ -6309,7 +6382,8 @@ function renderPlanSession(host){
   }
   host.append(el("div",{},[el("div",{className:"prog-name"},dayTheme(day)),
     el("div",{className:"prog-meta"},txt(b.program.meta.block)),
-    el("div",{className:"pr-s",attrs:{"data-tone":st.tone}},st.words),acts]));
+    el("div",{className:"pr-s",attrs:{"data-tone":st.tone}},st.words),
+    el("div",{className:"pr-s"},why?"Reason: "+why:""),acts]));
   const cards=el("div");
   if(exs.length)cards.append(...planBanner(b,week));
   if(!exs.length)cards.append(el("p",{className:"cl-empty"},"No exercises for this day in the programme."));

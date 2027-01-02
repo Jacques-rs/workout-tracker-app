@@ -184,6 +184,7 @@ const sandbox = {
 };
 /* The real one: every programme action in this file also has to keep the record straight. */
 const RECORDS = require("../js/programme-records.js");
+const REASONS = require("../js/missed-reasons.js");
 sandbox.TPProgrammeRecords = RECORDS.createRecordStore({ auth: sandbox.TPAuth, storage: sandbox.localStorage });
 sandbox.TPProgrammeRecords.arrange = RECORDS.arrange;
 sandbox.TPProgrammeCounts = require("../js/programme-counts.js");
@@ -7286,13 +7287,21 @@ const startTest = removeTest.then(async () => {
       exercises: Array.from({ length: v1 ? 1 : weeks }, (_, w) => days.map((day, d) => ({ id: `w${w + 1}d${d + 1}e1`, ...(v1 ? {} : { week: w + 1 }), day,
         name: name + " lift", sets: "1", reps: "5", load: "100", rpe: "RPE 7", tempo: "", rest: "", logHint: "", focus: "", progression: "" }))).flat() }; };
   const world = (programs, sessions = []) => ({ programs: programs.map(([id, payload], i) => ({ id, payload, revision: 1, title: payload.meta.block,
-    created_at: `2026-01-0${i + 1}T00:00:00Z`, updated_at: `2026-01-0${i + 1}T00:00:00Z`, deleted_at: null })), records: new Map(), sessions: [...sessions] });
-  let net = true, account = null, programs = null, records = null;
+    created_at: `2026-01-0${i + 1}T00:00:00Z`, updated_at: `2026-01-0${i + 1}T00:00:00Z`, deleted_at: null })), records: new Map(), reasons: new Map(), reasonCalls: 0, sessions: [...sessions] });
+  let net = true, account = null, programs = null, records = null, reasons = null;
   const clientOf = acc => {
     const down = { data: null, error: { code: "network_error", message: "Failed to fetch" } }, answer = f => async () => net ? f() : down;
     const noTable = { data: null, error: { code: "PGRST205", message: "no table" } }, kept = f => answer(() => acc.missing ? noTable : f());
     const copy = r => JSON.parse(JSON.stringify(r));
     return { from: table => {
+      if(table === "missed_reasons"){
+        const at = r => r.program_id + "#" + r.week, call = f => { acc.reasonCalls++; return acc.noReasons ? noTable : f(); };
+        return { select: answer(() => call(() => ({ data: [...acc.reasons.values()].map(copy), error: null }))),
+          insert: rows => ({ select: answer(() => call(() => { rows.forEach(r => acc.reasons.set(at(r), copy(r))); return { data: copy(rows), error: null }; })) }),
+          update: change => { const q = {}; q.eq = (k, v) => { q[k] = v; return q; };
+            q.lte = (_, when) => ({ select: answer(() => call(() => { const r = acc.reasons.get(at(q)); if(!r || r.changed_at > when) return { data: [], error: null };
+              Object.assign(r, change); return { data: [copy(r)], error: null }; })) }); return q; } };
+      }
       if(table === "programme_records") return {
         select: kept(() => ({ data: [...acc.records.values()].map(copy), error: null })),
         insert: rows => ({ select: kept(() => { rows.forEach(r => acc.records.set(r.program_id, copy(r))); return { data: copy(rows), error: null }; }) }),
@@ -7319,6 +7328,8 @@ const startTest = removeTest.then(async () => {
     records = RECORDS.createRecordStore({ storage: sandbox.localStorage, auth }); records.arrange = RECORDS.arrange;
     records.init({ programmes: app.libraryRows, onMerged: app.recordsMerged });
     sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = records;
+    reasons = REASONS.createReasonStore({ storage: sandbox.localStorage, auth }); reasons.init({ programmes: app.libraryRows, onMerged: app.paintReasons });
+    sandbox.TPMissedReasons = sandbox.window.TPMissedReasons = reasons;
     sandbox.TPSessions = sandbox.window.TPSessions = { stage(){}, getState: () => ({ status: net ? "ready" : "offline", items: [], hasMore: false }),
       outline: async () => { if(!net) throw new Error("Failed to fetch"); return JSON.parse(JSON.stringify(account.sessions)); } };
     programs = createProgramStore({ auth, storage: sandbox.localStorage, randomUUID: () => "new-" + (account.programs.length + 1) });
@@ -7758,6 +7769,103 @@ const startTest = removeTest.then(async () => {
     is(await refresh(TODAY, signal), ["programme", "next", key(C2)], `and with nothing in use on the phone${how}`);
     app.TPProgrammeUI.show("past"); app.showRoute("entry"); is(await refresh(TODAY, signal), ["entry", "past", ""], `on the first screen too${how}`);
   }
+  /* Why sessions were missed. Alpha is in week 6; of week 5, Wednesday was not done. */
+  {
+    const host = stubFor("#homeBody"), card = () => host.find(n => n.classList.contains("missedask")), tapCard = re => buttonOf(card(), re).onclick();
+    const WEEK5 = "2026-06-29", sessions5 = [{ programId: "a", date: "2026-06-01", week: 1 }, { programId: "a", date: WEEK5, week: 5 }];
+    const clean = (p = A) => phoneOf(p, "a", [logged(p, 1, MON, "2026-06-01"), logged(p, 5, MON, WEEK5)]);
+    const newWorld = () => { account = world([["a", A]], sessions5); };
+    const open5 = async (cells = clean(), day = TODAY, signal = true) => { await boot(cells, day, signal); await settle(); app.showRoute("home"); };
+    const ask5 = async () => { newWorld(); await open5(); };
+    const reasonOf = week => (account.reasons.get("a#" + week) || {}).reason;
+    const dayPage = (week, day) => { app.openPlanSub("session", { block: key(A), week, day }); const t = page.findAll(n => n.classList.contains("pr-s")).map(n => n.text).filter(Boolean).join(" | "); app.showRoute("home"); return t; };
+    const stored = () => [...store.keys()].filter(k => /missed_reasons/.test(k));
+
+    /* Version 1, which is what everybody has agreed to. */
+    for(const [why, more] of [["consent to version 1", { version: 1 }], ["version 2 declined", { action: "declined" }], ["version 2 withdrawn", { action: "withdrawn" }]]){
+      terms(more); await ask5();
+      is([app.missedWeeksNow().weeks.includes(5), !!card(), stored(), account.reasonCalls], [true, false, [], 0], `with ${why}, no question, nothing stored and the account not asked`);
+      store.set(REASONS.LOCAL_KEY, JSON.stringify({ answers: { [key(A)]: { 5: { reason: "Ill or hurt", at: "2026-07-06T08:00:00.000Z" } } } }));
+      is(dayPage(5, WED), "Missed", "and a reason already on the phone is not shown");
+    }
+
+    terms(); await ask5(); was = logs();
+    assert(/You missed a session last week/.test(card().text) && /Wed · Upper/.test(card().text), "with consent that covers it, Today asks about last week and names the session");
+    is(card().findAll(n => n.tagName === "BUTTON").map(b => b.text), ["Ill or hurt", "Too sore", "Travelling", "No time", "Skip"], "with a few answers and a way past");
+    is([host.children[host.children.length - 1].children[0] === card(), card().findAll(n => /\bprimary\b/.test(n.className)).length], [true, 0], "last on the screen, and never the main action");
+    const startBtn = buttonOf(host, /^Start session$/), before = host.children.slice();
+    assert(startBtn, "Start is there as on any day");
+    tapCard(/^Travelling$/); await settle();
+    is([!!card(), reasonOf(5), stubFor("#toast").textContent], [false, "Travelling", "Reason saved"], "one tap answers it, and it is gone");
+    is([buttonOf(host, /^Start session$/) === startBtn, host.children.every((n, i) => n === before[i]), logs() === was], [true, true, true], "without rebuilding Start, or touching a session");
+    is([dayPage(5, WED), dayPage(5, MON).includes("Reason"), dayPage(4, WED)], ["Missed | Reason: Travelling", false, "Missed"], "the reason is on that week's missed session, and no other");
+    const oneAnswered = save();
+
+    /* The other phone. */
+    await open5(); is(!!card(), false, "another phone does not ask again");
+    is(dayPage(5, WED), "Missed | Reason: Travelling", "and shows the reason");
+    await open5(oneAnswered, TODAY, false); is(!!card(), false, "nor does this one, opened again with no signal");
+
+    /* Skipped. */
+    await ask5(); tapCard(/^Skip$/); await settle();
+    is([!!card(), reasonOf(5), dayPage(5, WED)], [false, "", "Missed"], "a skip closes it, and leaves no reason to show");
+    await open5(); is(!!card(), false, "on the other phone too");
+
+    /* Last week only. */
+    await open5(clean(), "2026-07-13");
+    assert(/You missed 2 sessions last week/.test(card().text), "a week later it asks about the newly finished week");
+    tapCard(/^No time$/); await settle(); is([!!card(), reasonOf(6), reasonOf(5)], [false, "No time", ""], "once, whatever older weeks are unanswered");
+    newWorld(); await open5(clean(), "2026-08-10"); assert(/last week/.test(card().text), "the last week is asked about in the week after it");
+    await open5(clean(), "2026-08-17"); is([now(), !!card()], ["Alpha", false], "and not in a later one");
+
+    /* No signal, and an account not read since the week ended. */
+    newWorld(); await open5(clean(), TODAY, false); is([/Alpha/.test(host.text), !!card()], [true, false], "with no signal it does not ask");
+    net = true; await programs.refresh(); await sync(); assert(card(), "and does once the account was read, with Today already open");
+    net = false; tapCard(/^Too sore$/); await settle(); is([!!card(), reasonOf(5)], [false, undefined], "answered without signal, it goes");
+    net = true; await sync(); is(reasonOf(5), "Too sore", "and the answer is sent later");
+    newWorld(); await open5(clean(), "2026-07-12"); on("2026-07-13"); app.renderHome(); is(!!card(), false, "left open over the weekend, it waits for the account");
+    await sync(); await settle(); assert(card(), "and then asks");
+    newWorld(); account.noReasons = true; await open5(); is(!!card(), false, "nor does it ask while the account cannot hold the answer");
+
+    /* Arriving late, here because consent was given after the account was read. */
+    terms({ version: 1 }); await ask5(); const nodes = host.children.slice(), start5 = buttonOf(host, /^Start session$/);
+    assert(!card() && start5, "before consent, only Today"); terms(); app.consentChanged(); await settle();
+    is([!!card(), host.children.length === nodes.length && host.children.every((n, i) => n === nodes[i]), buttonOf(host, /^Start session$/) === start5], [true, true, true],
+      "the question comes into its own place, with Start and the rest left alone");
+
+    /* Logged late. */
+    await ask5(); tapCard(/^Ill or hurt$/); await settle();
+    store.set(...logged(A, 5, WED, "2026-07-07")); app.invalidateSessionIndex();
+    is([/Reason/.test(dayPage(5, WED)), reasonOf(5)], [false, "Ill or hurt"], "a session logged late is not missed, so its page gives no reason");
+    await ask5(); store.set(...logged(A, 5, WED, "2026-07-07")); app.invalidateSessionIndex(); app.renderHome(); is(!!card(), false, "and is not asked about");
+
+    /* A full phone. */
+    await ask5(); PHONE_FULL = true; tapCard(/^Ill or hurt$/); PHONE_FULL = false;
+    assert(card() && /Free up space/.test(stubFor("#toast").textContent), "an answer the phone cannot keep is said, and the question stays");
+    terms({ action: "withdrawn" }); tapCard(/^Ill or hurt$/); await settle();
+    is([!!card(), stored(), account.reasons.size], [false, [], 0], "nothing is stored if consent goes while it is on screen"); terms();
+
+    /* Signed out, deleted, sample, removed. */
+    await ask5(); tapCard(/^Ill or hurt$/); await settle(); const cached = sandbox.TPAuth.canAccessCached;
+    sandbox.TPAuth.canAccessCached = () => false; app.renderHome(); is([!!card(), app.missedReason(key(A), 5, "missed")], [false, ""], "signed out, neither question nor reason shows");
+    sandbox.TPAuth.canAccessCached = cached;
+    require("../js/account-data.js").clearPersonalDeviceState(sandbox.localStorage); account = world([["a", A]], sessions5); app.forgetProgram(); app.renderHome();
+    is([!!card(), app.missedReason(key(A), 5, "missed"), stored()], [false, "", []], "a deleted account leaves no answer on the phone");
+    await ask5(); app.APP.source = "sample"; app.renderHome(); is([!!card(), app.reasonStore()], [false, null], "the sample never asks, and has nowhere to write");
+    await ask5(); tapCard(/^No time$/); app.recordRemoval(A, null); is(reasons.get(key(A), 5), null, "a programme removed untrained takes its answers off the phone");
+
+    /* In order, and stopped. */
+    const days = ["Day 1 - Lower", "Day 2 - Upper"], loose = make("Loose", 10, {}, days), looseCells = phoneOf(loose, "a", [logged(loose, 1, days[0], "2026-06-01")]);
+    account = world([["a", loose]], sessions5.slice(0, 1)); await open5(looseCells); assert(card(), "dated, one that names no weekday is asked about");
+    app.setRunInOrder(key(loose), true); await settle(); app.showRoute("home"); is(!!card(), false, "a programme that runs in order is not asked about");
+    await ask5(); app.endProgramme(key(A), "2026-07-07", ""); app.renderHome(); is(!!card(), false, "nor one that was stopped");
+
+    /* A tp-program-1 file. */
+    const old1 = make("Old", 10, { schema: "tp-program-1" }); account = world([["a", old1]], sessions5);
+    await open5(clean(old1)); assert(/You missed a session last week/.test(card().text), "a tp-program-1 file asks the same way");
+    sandbox.TPConsent.decision = consent; delete sandbox.TPMissedReasons; delete sandbox.window.TPMissedReasons;
+  }
+
   sandbox.sessionStorage.clear && sandbox.sessionStorage.clear(); app.HELD = null;
   app.todayISO = realToday; ["TPPrograms", "TPSessions"].forEach(k => { delete sandbox[k]; delete sandbox.window[k]; });
   sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = realRecords; store.clear(); app.forgetProgram();
