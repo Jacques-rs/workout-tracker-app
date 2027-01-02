@@ -23,10 +23,6 @@ select ok(not has_column_privilege('authenticated', 'public.missed_reasons', 'we
   'or to another week');
 select ok(not has_column_privilege('authenticated', 'public.missed_reasons', 'revision', 'update'),
   'and its revision is never set by hand');
-select is(
-  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.proname like 'coach\_%' and p.prosrc like '%missed_reasons%'),
-  0::bigint, 'no coach function reads the answers');
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000801', 'reason-one@example.invalid'),

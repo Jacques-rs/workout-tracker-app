@@ -1,6 +1,6 @@
 ---
 name: review-workout-log
-description: Use when an athlete or coach wants a training week reviewed and the weeks ahead adjusted. Pulls every session logged since the programme's reviewedThrough date (tp-session-1, -2 or -3), compares each logged load/reps/RPE/pain against the prescription for that exact week and day, applies the pain-monitoring and readiness rules from the profile and phase map, and proposes the smallest effective adjustment to the untrained weeks plus pre-authorised conditional rules the athlete can apply alone at the gym. Stops at an approval gate; only on approval does it snapshot, rebuild with a change note, and publish the revision to the athlete's phone. Do NOT use this to scope a new block — that is the program-planner skill — or to write a programme from an approved plan, which is program-builder. Triggers on "review my week", "weekly review", "review my last session", "here's my log", "what do we do next", "adjust the programme".
+description: Use when an athlete or coach wants a training week reviewed and the weeks ahead adjusted, a week with missed sessions included. Pulls every session logged since the programme's reviewedThrough date (tp-session-1, -2 or -3) and what was missed, compares each logged load/reps/RPE/pain against the prescription for that exact week and day, applies the pain-monitoring and readiness rules from the profile and phase map, and proposes the smallest effective adjustment to the untrained weeks plus pre-authorised conditional rules the athlete can apply alone at the gym. Stops at an approval gate; only on approval does it snapshot, rebuild with a change note, and publish the revision to the athlete's phone. Do NOT use this to scope a new block — that is the program-planner skill — or to write a programme from an approved plan, which is program-builder. Triggers on "review my week", "weekly review", "review my last session", "here's my log", "what do we do next", "adjust the programme".
 ---
 
 # Review Workout Log
@@ -8,8 +8,8 @@ description: Use when an athlete or coach wants a training week reviewed and the
 The third step of the coaching loop: **plan** (`program-planner`) → **build** (`program-builder`) → **train** (the tracker PWA) → **review** (this skill).
 
 The unit is the **review window**: every session logged after the active programme's
-`meta.reviewedThrough` (from its first session, if it has none). A review covers the whole
-window, never a single file picked out of it.
+`meta.reviewedThrough` (from its first session, if it has none), and every session missed in a week
+that ended after it. A review covers the whole window, never a single file picked out of it.
 
 A review that ends in chat has not been delivered: the app goes on showing the original
 prescription, and the advice sits in a scrollback the athlete cannot read under a barbell. So a
@@ -18,7 +18,7 @@ with a version bump, a one-line change note the athlete sees, and a changelog en
 **why**.
 
 ## When NOT to use
-- The window is empty after the pull in step 1 — nothing has been logged since the last review. Say so and stop.
+- The window is empty after the pull in step 1: no session logged since the last review, **and** nothing `missed` with `inWindow: true` in `programme-facts.json`. Say so and stop. A week with missed sessions and nothing logged is not empty: review it. Nothing logged while `status` or the unlogged days are `"not known"` is not proof either way: say what is not known, and ask the athlete.
 - The athlete wants a whole new block scoped → `program-planner`.
 - An approved plan needs writing into a programme → `program-builder`.
 - A single factual question about one exercise ("was I meant to do 4 or 5 sets?") → read the programme and answer directly. Don't run a review.
@@ -52,11 +52,13 @@ active.** Do not guess by modification time.
 python3 athlete/skills/program-builder/scripts/coach_sync.py pull --athlete <slug>
 ```
 This writes every session synced since the latest `reviewedThrough` into `athlete/<slug>/logs/`;
-add `--since <date>` only when the athlete asks for a different window. If the pull cannot run —
+beside them `programme-facts.json`, which says what was planned and not done. Add `--since <date>` only when the athlete asks for a different window. If the pull cannot run —
 no network, or the athlete is not linked to the coach account — ask the athlete to export the
-missing sessions from the app into `logs/`, and say the review was built from files.
+missing sessions from the app into `logs/`, and say the review was built from files. `programme-facts.json`
+is then missing or out of date (`asOf` says when it was written), so what was missed is not known.
 
 - **Every log in the window**, read together — the week's pattern is the evidence, and a single session inside it is one data point. A conflict copy (`-conflict-` in its name) is the same session edited on two devices: read both and say which one you relied on. An earlier copy (`-earlier-`) is the same date and day started under one programme version and finished under the next; the pull warns about it — read both the same way.
+- **`programme-facts.json`** — how the week went against the plan. See "What was planned and not done" below.
 - **Logs in the window that a previous "no change" review already covered** are trend context: name what they showed in one line and spend the review on what is new.
 - `athlete/<slug>/personal-profile.md` — injuries, pain-monitoring protocol, readiness hard stops, overreaching history. **This is where the rules come from.** They are never hardcoded here.
 - The active `program.json`, for the prescription for that exact week and day.
@@ -95,6 +97,28 @@ handful of readings that change a **conclusion**.
   untouched ones. What was skipped is often the most informative part of the file.
 - **Nothing parses.** Every logged and prescribed value is a string — ranges, prose, and an RPE
   that may carry a half point (`"7.5"`). Read the unit off `prescribed.reps`.
+
+#### What was planned and not done — read it, never work it out
+
+`programme-facts.json` counts as the athlete's phone does. Use its `done` and `planned`, and never count
+files or infer a missed session from a gap between dates. Its fields are in `docs/data-contracts.md`. What
+changes a conclusion:
+
+- **`missed`** is a finding: name the week and the sessions. Before changing anything, weigh the reason: "Ill or hurt"
+  goes to the profile's rules for illness and injury, "Too sore" to load, and "Travelling" or "No time" is
+  no evidence about the training.
+- **A reason is the athlete's words about a whole week**, not about one session. `reasonIs` says what an
+  empty one is, and none of them means there was no reason: `no answer` and `skipped` are worth one
+  question at most, and `not shared` is the athlete's choice, so do not ask.
+- **`notReached` is not missed.** The programme was stopped first. Never count it against adherence.
+- **`notKnown`, or any `"not known"`, is not missed.** Say it is not known.
+- **An `extras` log is a repeat.** Match it to its file by date and day. Its sets, RPE and pain are real load
+  and real evidence, but it is not planned progress: never count it as a session done, as a further
+  week, or as a step in the progression.
+- **A missed week did not happen.** The next prescription was written to follow it, so check whether it
+  still does before saying "as written".
+- It sees only synced sessions. Before a proposal rests on a missed session, ask the athlete whether it
+  is still on the phone.
 
 #### Morning pain — read the date gap, not just the number
 
@@ -180,7 +204,9 @@ In this order. The snapshot comes first because it is the step that cannot be un
    arguments, and fill its two placeholders:
    - `--change-note` — one line, at most 280 characters, written **to the athlete**: what changes
      in which week and the logged reason. `"W5 D1: low-bar squat replaces front squat; knee 4→6/10 over three weeks"`, not `"revision per review"`.
-   - `--reviewed-through` — the date of the **latest session in the window**.
+   - `--reviewed-through` — the date of the **latest session in the window**. With nothing logged in
+     it, keep the programme's present `reviewedThrough`, or the day before its start if it has none:
+     a later date would hide a session that is logged late or has not synced.
 
    Then rebuild the workbook from the same file:
    ```bash
@@ -228,6 +254,8 @@ A single chat response, structured as `reference/review-output-template.md`. No 
 ## Verification checklist (before presenting the review)
 
 - The **right athlete's** profile was read, and every rule applied comes from *that* profile.
+- The sessions done, missed, not reached and repeated are those in `programme-facts.json`: no repeat
+  counted as progress, nothing not reached or not known called missed, no empty reason read as "no reason".
 - Every session in the window was read — the count of logs reviewed matches what the pull wrote,
   plus any already in `logs/` after `reviewedThrough`.
 - The prescription compared against is the one for the **logged week and day** — and either
@@ -253,6 +281,6 @@ from both is the check. What they cannot tell you:
 - The `CHANGELOG.md` entry reads as an **explanation**, not a diff. "W5 load reduced" tells the
   next block's planning nothing.
 - The change note reads as a sentence to the athlete, and `--reviewed-through` is the window's
-  latest session date.
+  latest session date, or unchanged if nothing was logged.
 - `coach_sync.py revise` exited 0 — a dry run alone published nothing.
 - The **last line** of the response tells the athlete to tap Use the update.

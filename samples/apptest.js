@@ -7877,7 +7877,46 @@ const startTest = removeTest.then(async () => {
   sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = realRecords; store.clear(); app.forgetProgram();
 });
 
-startTest.catch(error => fail("stopped: " + error.stack)).then(() => {
+/* The same made-up account as samples/coachfactstest.py reads, so the coach and the phone are held to
+   one answer: on a new phone, and on the one the running programme is trained from. */
+const coachTest = startTest.then(async () => {
+  console.log("\nwhat the coach reads, on the phone");
+  const fix = JSON.parse(fs.readFileSync(path.join(ROOT, "samples", "coach-facts.cases.json"), "utf8"));
+  const realToday = app.todayISO, realRecords = sandbox.TPProgrammeRecords, flat = list => list.map(d => [d.week, d.day, d.date, d.state]);
+  for(const trains of [false, true]){
+    store.clear(); app.forgetProgram(); app.PROGRAM = null; app.todayISO = () => fix.today;
+    const rows = fix.programs.map(p => ({ id: p.id, payload: p.payload, updatedAt: p.updated_at,
+      createdAt: fix.account.programmes.find(x => x.programmeId === p.id).createdAt }));
+    const logs = fix.sessions.slice().sort((a, b) => a.session_date < b.session_date ? 1 : a.session_date > b.session_date ? -1 : a.updated_at < b.updated_at ? 1 : -1);
+    const mine = rows.find(r => /^Running/.test(r.payload.meta.block)), active = trains ? { id: mine.id } : null;
+    sandbox.TPPrograms = sandbox.window.TPPrograms = { library: () => rows, isListed: () => true, getActiveIdentity: () => active,
+      getState: () => ({ status: "ready", items: [], activeId: active && active.id }) };
+    sandbox.TPSessions = sandbox.window.TPSessions = { stage(){}, getPayload: id => logs.find(r => r.id === id).payload,
+      getState: () => ({ status: "ready", hasMore: false, items: logs.map(r => ({ id: r.id, programId: r.program_id,
+        block: r.payload.block, athlete: r.payload.athlete, date: r.session_date, day: r.day, week: r.week })) }),
+      outline: async () => logs.map(r => ({ programId: r.program_id, date: r.session_date, week: r.week })) };
+    const records = {};
+    fix.account.programmeRecords.forEach(r => { const key = app.programKeyOf(rows.find(p => p.id === r.programmeId).payload);
+      records[key] = RECORDS.mergeRecord(records[key], { startDate: r.startDate, endDate: r.endDate, stopReason: r.stopReason, at: r.changedAt }); });
+    store.set(RECORDS.LOCAL_KEY, JSON.stringify({ sorted: true, records }));
+    sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = RECORDS.createRecordStore({ storage: sandbox.localStorage });
+    sandbox.TPProgrammeRecords.arrange = RECORDS.arrange;
+    app.ACCOUNT_SETTINGS = { values: { ...fix.account.runInOrder }, at: {} };
+    if(active){ store.set("tp_program_v1", JSON.stringify(mine.payload));
+      store.set("tp_schedule_v1", JSON.stringify({ programKey: app.programKeyOf(mine.payload), anchorMonday: "2026-10-05" })); }
+    app.APP.route = "home"; app.bootSurface(); await app.refreshOutline(true);
+    Object.entries(fix.expect).forEach(([key, want]) => {
+      const p = app.placeOf(key), c = app.programmeCounts(p);
+      const got = { status: p.status, startDate: p.startDate, endDate: p.endDate, done: c.done, planned: c.planned };
+      is(want.days ? { ...got, days: flat(c.days), extras: flat(c.extras) } : got, want,
+        `${p.program.meta.block}, ${trains ? "with one in use" : "on a new phone"}`);
+    });
+  }
+  app.todayISO = realToday; ["TPPrograms", "TPSessions"].forEach(k => { delete sandbox[k]; delete sandbox.window[k]; });
+  sandbox.TPProgrammeRecords = sandbox.window.TPProgrammeRecords = realRecords; store.clear(); app.forgetProgram();
+});
+
+coachTest.catch(error => fail("stopped: " + error.stack)).then(() => {
   console.log(failures ? `\n${failures} FAILED\n` : "\nall passed\n");
   process.exit(failures ? 1 : 0);
 });

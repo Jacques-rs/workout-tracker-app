@@ -34,7 +34,7 @@ unzip -l program-builder.skill   # SKILL.md must be the first-level entry
 
 ## What a bundle must contain
 
-`ls` the directory for the file list. Three dependencies are easy to leave out, and each breaks
+`ls` the directory for the file list. Four dependencies are easy to leave out, and each breaks
 the skill silently rather than loudly:
 
 - **`program-builder/scripts/rows_common.py`** — the single definition of how `rows.json` is
@@ -44,6 +44,8 @@ the skill silently rather than loudly:
 - **`program-builder/scripts/validate_program.py`** — imported by `build_program_json.py`, which
   runs it over the assembled programme and refuses to write a file that fails. Without it the
   build does not run at all.
+- **`program-builder/scripts/programme_facts.py`** — imported by `coach_sync.py`, which cannot pull,
+  publish or revise without it.
 - **`program-builder/` itself, when bundling `review-workout-log`** — the review skill revises a
   block by editing `rows.json` and re-running the builder's two scripts, so a revision generates
   through the same code path as the original build. On its own it can propose a change and
