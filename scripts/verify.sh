@@ -72,6 +72,9 @@ node samples/authtest.js
 echo "==> Running account/profile UI tests"
 node samples/profiletest.js
 
+echo "==> Running programme counting tests"
+node samples/programmecountstest.js
+
 echo "==> Running Now, Next and Past screen tests"
 node samples/programmeuitest.js
 
@@ -83,6 +86,9 @@ node samples/programstoretest.js
 
 echo "==> Running programme record tests"
 node samples/programmerecordstest.js
+
+echo "==> Running missed-session reason tests"
+node samples/missedreasonstest.js
 
 echo "==> Running session synchronization tests"
 node samples/sessionstoretest.js
@@ -108,5 +114,8 @@ python3 samples/validatortest.py
 
 echo "==> Running coach sync guard tests"
 python3 samples/coachsynctest.py
+
+echo "==> Checking the coach reads what the phone says"
+python3 samples/coachfactstest.py
 
 echo "All repository verification passed."

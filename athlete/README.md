@@ -20,7 +20,8 @@ athlete/
     focus-menu.md              optional: the focus types this athlete rotates through
     plans/                     Program Planning Docs (planner output)
     programs/                  one folder per block (see below)
-    logs/                      session-<date>-<day>.json exported by the app
+    logs/                      session-<date>-<day>.json exported by the app, and
+                               programme-facts.json, rewritten by every pull
 ```
 
 ### Inside `programs/` — the block folder
@@ -90,7 +91,8 @@ There is nothing to register and no file to edit: the ignore rules already cover
 
 `skills/program-builder/scripts/coach_sync.py` signs in as **the coach** and reaches only the
 athletes an administrator has linked to that account; its docstring has the commands and the
-connection settings. It pulls unreviewed sessions into `<slug>/logs/`, publishes a new block to
+connection settings. It pulls unreviewed sessions into `<slug>/logs/`, with `programme-facts.json`
+beside them (what was done, missed, not reached and repeated, as the phone counts it), publishes a new block to
 the athlete's library, and publishes a revision onto the block already there. It never activates
 anything: the athlete taps Start or Use the update on their own phone.
 

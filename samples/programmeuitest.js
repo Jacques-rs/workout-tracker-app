@@ -130,6 +130,44 @@ console.log("\nNow: the programme and its grid");
   same(s.calls, [["onDay", "now", 2, "Day 4"]], "a tap on a day calls back with the programme, week and day");
 }
 
+console.log("\nmissed, not reached and extra");
+{
+  const grid = weeks("2026-06-15", 3, { states: { "1-1": "done", "1-2": "missed", "1-3": "part", "1-4": "done", "2-1": "done",
+    "2-2": "missed", "2-3": "not-reached", "2-4": "not-reached", "3-1": "not-reached", "3-2": "not-reached", "3-3": "not-reached", "3-4": "not-reached" } });
+  const extras = [{ week: 1, day: "Day 1", title: "Lower strength", date: "2026-06-20", state: "done" },
+    { week: 2, day: "Day 1", title: "Lower strength", date: "2026-06-24", state: "part" }];
+  const stopped = { ...base, weeks: 3, endDate: "2026-06-24", stoppedWeek: 2, done: 3, planned: 6, grid, extras };
+  const s = screen({ now: null, next: [], past: [stopped] }).tap("Past");
+  ok(spoken(s.find("CrossFit Base")).endsWith("3 of 6 sessions · 2 extra"), "the list counts extras apart from the planned ones");
+  s.tap("CrossFit Base");
+  const days = s.all("pt-day");
+  same([1, 6].map(i => [spoken(days[i]), days[i].textContent, days[i].attributes["data-state"]]), [
+    ["Week 1, Upper strength, Tue 16 Jun: Missed", "–", "missed"],
+    ["Week 2, Conditioning, Thu 25 Jun: Not reached", "", "not-reached"]
+  ], "each says what it is, and a missed one has its own mark");
+  same(s.all("pt-legend")[0].children.map(n => n.textContent), ["✓ Done", "◐ Part done", "– Missed", "Faded: not reached"], "the legend explains both");
+  same([days.length, s.all("pt-weekno").length], [12, 3], "extras add no day and no week");
+  const box = s.all("pt-extras")[0];
+  same(box.findAll(has("mrow")).map(spoken), [
+    "Lower strength Extra · repeat of Week 1, Day 1 · Sat 20 Jun",
+    "Lower strength Extra · repeat of Week 2, Day 1 · Wed 24 Jun · Part done"
+  ], "each extra says what it repeats and when, and whether it was only part done");
+  const order = s.all("pt-page")[0].children;
+  ok(order.indexOf(box) > order.findIndex(has("pt-grid")) && !s.all("pt-grid")[0].findAll(n => n === box).length, "under the grid, not in it");
+  same(problems(s.host), [], "and every control still has a full spoken name");
+
+  const named = (label, day) => { const g = weeks("2026-10-12", 3); g[2].days[1].day = label;
+    return screen({ now: { ...now, weeks: 3, grid: g, extras: [{ week: 3, day, title: "Press", date: "2026-11-11", state: "done" }] }, next: [], past: [] })
+      .all("pt-extras")[0].findAll(has("pt-small"))[0].textContent; };
+  same([named("Tue", "Tue"), named("Day 5 (Tue) - Press", "Day 5 (Tue) - Press"), named("Tue", "Old name")],
+    ["Extra · repeat of Week 3, Day 2 · Wed 11 Nov", "Extra · repeat of Week 3, Day 5 · Wed 11 Nov", "Extra · repeat of Week 3, Old name · Wed 11 Nov"],
+    "the day goes by the number in its label, then its place in that week, then its name");
+
+  const going = screen({ now: { ...now, extras: [] }, next: [], past: [] });
+  ok(!going.all("pt-extras").length && going.text().includes("14 of 36 sessions") && !/extra/i.test(going.text()), "no extras, nothing about them");
+  ok(!screen(full).all("pt-extras").length, "nor for a view that has no such field");
+}
+
 console.log("\nthe grid keeps its columns");
 {
   const grid = weeks("2026-10-12", 2);

@@ -10,7 +10,9 @@ read or write an athlete it is not linked to, delete anything, or activate a
 programme on a phone. The athlete still taps Start or Use the update.
 
   athletes                         list the athletes linked to you
-  pull    --athlete <slug>         write unreviewed sessions into logs/
+  pull    --athlete <slug>         write unreviewed sessions into logs/, and beside
+                                   them programme-facts.json: dates, what was done,
+                                   missed and why, not reached, and repeats
   publish --athlete <slug> --program <program.json> [--athlete-email <e>]
                                    add a NEW block to the athlete's library;
                                    the email is needed only for a first block
@@ -24,11 +26,12 @@ programme on a phone. The athlete still taps Start or Use the update.
   - is not exactly the next meta.version, or lacks changeNote/reviewedThrough;
   - changes the block's identity (block, athlete, weeks, days) - the app would
     treat it as a different block;
-  - changes any (week, day) that already has a logged session;
-  - moves an exercise to a different id, which is what a reorder or a mid-day
-    insert does - logged sets are stored by id and would land on the wrong row.
-Substituting an exercise in place, and editing loads, reps or notes in weeks
-not yet trained, are fine.
+  - changes any (week, day) that already has a logged session, including its
+    order: logged sets are stored by id, ids follow position, and a moved row
+    would inherit another exercise's sets.
+Anything inside a day with no logged session may change, order included. Only
+synced sessions are visible here, so before reordering a day, confirm the
+athlete has not started it on the phone.
 
 Connection: TP_SUPABASE_URL and TP_SUPABASE_PUBLISHABLE_KEY if set, otherwise
 the HOSTED endpoint in js/auth-config.js (the browser-safe key the app already
@@ -55,6 +58,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from programme_facts import facts, program_key, slug  # noqa: E402
 from validate_program import validate  # noqa: E402
 
 ATHLETE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -62,11 +66,18 @@ ATHLETE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 REPO_ROOT = os.path.dirname(ATHLETE_ROOT)
 SESSION_FILE = os.path.join(REPO_ROOT, ".coach-session.json")
 SELF = "self"  # athlete id meaning "the signed-in account's own rows"
+FACTS_FILE = "programme-facts.json"
 IDENTITY = ("block", "athleteId", "athlete", "weeks", "days", "schema")
 
 
 class Refused(Exception):
     """A check failed before anything was sent."""
+
+
+class ApiError(RuntimeError):
+    def __init__(self, message, code=""):
+        super().__init__(message)
+        self.code = code
 
 
 def die(msg):
@@ -75,19 +86,6 @@ def die(msg):
 
 
 # --- Mirrors of the app, so the two sides agree on identity and filenames ----
-
-def slug(s):
-    """index.html slug()."""
-    s = re.sub(r"[^a-z0-9]+", "-", (s or "").lower())
-    return re.sub(r"(^-|-$)", "", s)[:40]
-
-
-def program_key(payload):
-    """index.html programKeyOf(): same key = a revision of the same block."""
-    m = payload.get("meta") or {}
-    return "|".join([slug(m.get("block")), slug(m.get("athleteId") or m.get("athlete")),
-                     str(int(m.get("weeks") or 0)), str(len(m.get("days") or []))])
-
 
 def session_filename(payload):
     """index.html sessionFilename()."""
@@ -129,23 +127,7 @@ def revision_problems(old, new, logged):
             problems.append(f"week {week}, {day!r} already has a logged session; a revision "
                             "may only change weeks that have not been trained")
 
-    old_at = {e.get("id"): e.get("name") for e in old.get("exercises") or []}
-    for e in new.get("exercises") or []:
-        moved_from = [i for i, name in old_at.items()
-                      if name == e.get("name") and i != e.get("id")
-                      and _same_day(old, i, e)]
-        if moved_from and old_at.get(e.get("id")) != e.get("name"):
-            problems.append(f"{e.get('name')!r} moved from {moved_from[0]} to {e.get('id')}; "
-                            "substitute in place rather than reordering - logged sets are "
-                            "stored by id")
     return problems
-
-
-def _same_day(prog, exercise_id, other):
-    for e in prog.get("exercises") or []:
-        if e.get("id") == exercise_id:
-            return e.get("week") == other.get("week") and e.get("day") == other.get("day")
-    return False
 
 
 def check_payload(payload, path):
@@ -178,7 +160,7 @@ class Account:
                 detail = {}
             msg = detail.get("message") or detail.get("msg") or detail.get(
                 "error_description") or err.reason
-            raise RuntimeError(f"{path}: HTTP {err.code} - {msg}") from None
+            raise ApiError(f"{path}: HTTP {err.code} - {msg}", detail.get("code") or "") from None
 
     def sign_in(self, email, password):
         res = self._post("/auth/v1/token?grant_type=password",
@@ -195,14 +177,28 @@ class Account:
         self._post("/auth/v1/logout?scope=local", {})
 
     def rpc(self, name, **args):
+        if name == "coach_session_logs":
+            return self._all_pages(args)
         if args.get("athlete") == SELF:
             return self._own(name, args)
         return self._post(f"/rest/v1/rpc/{name}", args)
 
+    # The server caps the rows of one answer, and sessions come oldest first: a cut list would
+    # lose the newest, which would then read as missed. So until a page comes back empty.
+    def _all_pages(self, args):
+        rows = []
+        while True:
+            page = f"order=session_date.asc,updated_at.asc,id.asc&limit=1000&offset={len(rows)}"
+            got = self._own("coach_session_logs", args, page) if args.get("athlete") == SELF \
+                else self._post(f"/rest/v1/rpc/coach_session_logs?{page}", args)
+            if not got:
+                return rows
+            rows += got
+
     # The coach link refuses a self-link (coach_athletes_not_self), so a coach who also
     # trains from this account reaches their OWN rows through the owner tables and RLS,
     # with the same row shapes and the same revision guard as the coach_* functions.
-    def _own(self, name, args):
+    def _own(self, name, args, page=""):
         rep = {"Prefer": "return=representation"}
         if name == "coach_programs":
             return self._post("/rest/v1/programs?select=id,title,schema_version,"
@@ -215,7 +211,10 @@ class Account:
                               "session_date,day,week,schema_version,program_version,"
                               "payload,revision,updated_at&deleted_at=is.null"
                               + (f"&session_date=gt.{since}" if since else "")
-                              + "&order=session_date.asc,updated_at.asc,id.asc", None, "GET")
+                              + "&" + page, None, "GET")
+        if name == "coach_programme_facts":
+            me = self._post("/auth/v1/user", None, "GET")["id"]
+            return self._post(f"/rest/v1/rpc/{name}", {"athlete": me})
         if name == "coach_publish_program":
             payload = args["payload"]
             return self._post("/rest/v1/programs?select=id,revision", {
@@ -390,7 +389,8 @@ def cmd_pull(account, a):
     athlete_id, programs = find_athlete(account, a.athlete)
     since = a.since or max((p["payload"].get("meta", {}).get("reviewedThrough") or ""
                             for p in programs), default="") or None
-    rows = account.rpc("coach_session_logs", athlete=athlete_id, since=since) or []
+    every = account.rpc("coach_session_logs", athlete=athlete_id) or []
+    rows = [r for r in every if not since or r["session_date"] > since]
     logs = os.path.join(a.root, a.athlete, "logs")
     os.makedirs(logs, exist_ok=True)
     written = 0
@@ -416,6 +416,35 @@ def cmd_pull(account, a):
         written += 1
         print(f"{kind}: {path}")
     print(f"OK: {len(rows)} session(s) after {since or 'the start'}, {written} written to {logs}")
+    write_facts(account, athlete_id, programs, every, since or "", logs)
+
+
+def write_facts(account, athlete_id, programs, rows, since, logs):
+    try:
+        known = account.rpc("coach_programme_facts", athlete=athlete_id)
+    except ApiError as err:
+        if err.code != "PGRST202":
+            raise
+        known = None
+        print("NOTE: this account's database does not have coach_programme_facts yet. Start and "
+              "end dates, what was missed or not reached, and the reasons are written as \"not "
+              "known\"; what was done and repeated is complete.")
+    found = facts(programs, rows, known, datetime.date.today().isoformat(), since)
+    path = os.path.join(logs, FACTS_FILE)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(found, ensure_ascii=False, indent=2) + "\n")
+    print(f"programme facts: {path}")
+    # Counts only: a reason is health data and stays in the file.
+    for p in found["programmes"]:
+        if p["status"] in ("waiting", "never-started"):
+            continue
+        new = [len(w["sessions"]) for w in p["missed"] if w["inWindow"]]
+        print(f"  {p['block']}: {p['status']}, {p['done']} done, planned {p['planned']}, "
+              f"{sum(new)} missed since the last review, {len(p['notReached'])} not reached, "
+              f"{len(p['notKnown'])} not known, {len(p['extras'])} extra")
+    if found["sessionsWithNoProgramme"]:
+        print(f"NOTE: {found['sessionsWithNoProgramme']} session(s) belong to no programme in the "
+              "library and are in no count")
 
 
 def _read_program(path):
