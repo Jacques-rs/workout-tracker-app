@@ -63,6 +63,20 @@ def coach_sync(*args, root):
                           cwd=ROOT, env=env, capture_output=True, text=True)
 
 
+def own(user, table, body):
+    call("POST", "/rest/v1/" + table, bearer=user["token"], body=body)
+
+
+def session_files(root):
+    return sorted(n for n in os.listdir(os.path.join(root, SLUG, "logs")) if n.startswith("session-"))
+
+
+def facts_of(root, program):
+    with open(os.path.join(root, SLUG, "logs", "programme-facts.json"), encoding="utf-8") as f:
+        found = json.load(f)
+    return next(p for p in found["programmes"] if p["block"] == program["meta"]["block"])
+
+
 with open(os.path.join(ROOT, "samples", "program.v2.sample.json"), encoding="utf-8") as f:
     fixture = json.load(f)
 DAY1 = fixture["meta"]["days"][0]
@@ -100,10 +114,37 @@ try:
           "and never an unlinked one")
 
     res = coach_sync("pull", "--athlete", SLUG, root=root)
-    logs = sorted(os.listdir(os.path.join(root, SLUG, "logs")))
+    logs = session_files(root)
     check(res.returncode == 0
           and logs == ["session-2026-01-19-day-1-mon-clean-skill-front-squat-knee-c.json"],
           "pull writes only sessions after reviewedThrough, under the app's export name")
+
+    facts = facts_of(root, fixture)
+    check([facts["status"], facts["missed"], facts["planned"]] == ["not known", [], "not known"],
+          "a programme with no record yet is not known, and nothing in it is called missed")
+
+    # Stopped in week 3, with a reason for stopping and one for week 1, and no consent yet.
+    own(athlete, "programme_records", {"program_id": program["id"], "started_on": "2026-01-05",
+        "ended_on": "2026-01-21", "stop_reason": "Made-up stop",
+        "changed_at": "2026-01-21T08:00:00Z"})
+    own(athlete, "missed_reasons", {"program_id": program["id"], "week": 1, "reason": "Made-up week",
+        "changed_at": "2026-01-12T08:00:00Z"})
+    res = coach_sync("pull", "--athlete", SLUG, root=root)
+    facts = facts_of(root, fixture)
+    check(res.returncode == 0 and [facts["status"], facts["startDate"], facts["endDate"]]
+          == ["stopped", "2026-01-05", "2026-01-21"], "the pull says when it started and stopped")
+    check([w["week"] for w in facts["missed"]] == [1, 2, 3] and {d["week"] for d in facts["notReached"]} == {4}
+          and facts["planned"] == 6, "what was missed, and apart from it what was not reached")
+    check({w["reasonIs"] for w in facts["missed"]} | {facts["stopReasonIs"]} == {"not shared"}
+          and "Made-up" not in json.dumps(facts), "and without consent, no reason")
+    own(athlete, "health_consents", {"id": str(uuid.uuid4()), "action": "given", "consent_version": 1,
+        "decided_at": "2026-01-22T08:00:00Z"})
+    res = coach_sync("pull", "--athlete", SLUG, root=root)
+    facts = facts_of(root, fixture)
+    check([[w["reason"], w["reasonIs"]] for w in facts["missed"]]
+          == [["Made-up week", "given"], ["", "no answer"], ["", "no answer"]]
+          and facts["stopReason"] == "Made-up stop", "with consent, both reasons")
+    check("Made-up" not in res.stdout, "which are never printed")
 
     # Started under one programme row, finished under another: two live rows, one export name.
     restarted = copy.deepcopy(fixture)
@@ -118,7 +159,7 @@ try:
                "payload": {"schema": "tp-session-3", "date": "2026-01-19", "day": DAY1,
                            "week": 3, "finished": True}})
     res = coach_sync("pull", "--athlete", SLUG, root=root)
-    logs = sorted(os.listdir(os.path.join(root, SLUG, "logs")))
+    logs = session_files(root)
     canonical = os.path.join(root, SLUG, "logs", logs[-1])
     with open(canonical, encoding="utf-8") as f:
         newest = json.load(f)
@@ -136,7 +177,7 @@ try:
          body={"payload": {"schema": "tp-session-3", "date": "2026-01-19", "day": DAY1,
                            "week": 3, "corrected": True}})
     res = coach_sync("pull", "--athlete", SLUG, root=root)
-    logs = sorted(os.listdir(os.path.join(root, SLUG, "logs")))
+    logs = session_files(root)
     with open(canonical, encoding="utf-8") as f:
         newest = json.load(f)
     check(res.returncode == 0 and len(logs) == 2 and newest.get("corrected") is True
@@ -193,6 +234,21 @@ try:
           "and refuses to publish the same block twice")
     check(call("GET", "/rest/v1/programs?select=id", bearer=coach["token"]) == [],
           "none of it appears in the coach's own library")
+
+    # A coach who trains too reads their own account, which no link covers.
+    mine = copy.deepcopy(fixture)
+    mine["meta"].update(athleteId="coach-slug", block="COACH BLOCK")
+    row = call("POST", "/rest/v1/programs", bearer=coach["token"], prefer="return=representation",
+               body={"title": "Own", "schema_version": "tp-program-2", "payload": mine})[0]
+    call("POST", "/rest/v1/programme_records", bearer=coach["token"],
+         body={"program_id": row["id"], "started_on": "2026-01-05", "ended_on": "2026-01-11",
+               "changed_at": "2026-01-11T08:00:00Z"})
+    res = coach_sync("pull", "--athlete", "coach-slug", root=root)
+    with open(os.path.join(root, "coach-slug", "logs", "programme-facts.json"), encoding="utf-8") as f:
+        facts = json.load(f)["programmes"]
+    check(res.returncode == 0 and [(p["block"], p["status"], p["endDate"]) for p in facts]
+          == [("COACH BLOCK", "stopped", "2026-01-11")],
+          "a coach's own account gives the same facts, and nobody else's")
 finally:
     for user in users:
         call("DELETE", f"/auth/v1/admin/users/{user['id']}", key=SECRET)

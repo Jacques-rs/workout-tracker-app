@@ -583,7 +583,7 @@ changes it; the app does not re-send old ones to fill it in.
 
 ### Consumer expectations (the review step)
 
-The coach reads every `athlete/<slug>/logs/*.json` logged since the programme's `meta.reviewedThrough` and compares logged load/reps/RPE against `prescribed`, checks `painDuring` and the morning pain field against the pain-monitoring rules, reads `readiness`/`sleep` for the autoregulation call, and then recommends the smallest effective adjustment. **Keep that in mind before dropping any field** — that is the reason this section exists.
+The coach reads every `athlete/<slug>/logs/session-*.json` logged since the programme's `meta.reviewedThrough` and compares logged load/reps/RPE against `prescribed`, checks `painDuring` and the morning pain field against the pain-monitoring rules, reads `readiness`/`sleep` for the autoregulation call, and then recommends the smallest effective adjustment. **Keep that in mind before dropping any field** — that is the reason this section exists.
 
 **Read `schema` first**, then `tracking`, then the entries. Everything a reader needs to do that
 is above: the two tables, "Per-set logging", "Circuit logging", "Morning pain",
@@ -592,6 +592,38 @@ is above: the two tables, "Per-set logging", "Circuit logging", "Morning pain",
 What to *do* with those facts — the order of the review, which deviations are findings, how an
 adjustment is sized and gated — belongs to the `review-workout-log` skill in `athlete/skills/`,
 not here. This document owns the shape of the file; the skill owns the procedure.
+
+## Beside the logs: `programme-facts.json` (schema `tp-programme-facts-1`)
+
+Written by `coach_sync.py pull` into `athlete/<slug>/logs/`, replaced by every pull, and read by
+`review-workout-log`. It is not a session log and the app never sees it. It says what the logs cannot: what was
+planned and not done. The rules are the phone's; `programme_facts.py` owns this shape.
+
+At the top: `asOf`, `reviewedThrough` (`""` before the first review), `reasonsShared` (the athlete's
+health-data consent: `true`, `false` or `"not known"`), and `sessionsWithNoProgramme`, how many sessions no
+programme in the library explains. Then `programmes`, the running one first:
+
+| Field | Meaning |
+|---|---|
+| `status` | `running`, `waiting`, `ended`, `stopped` (before its planned end) or `never-started`. |
+| `startDate`, `endDate`, `plannedEnd` | Days, inclusive. `""` when there is none. For a waiting programme, `startDate` is the planned one. |
+| `runsInOrder` | It has no set days, so its dates are `""` and nothing in it is missed while it runs. |
+| `done`, `planned` | The phone's count. `planned` leaves out what was not reached; extras are in neither. |
+| `partDone[]` | Logged and not finished, with the log's `date`. `finish` is `"not finished"`, or `"not known"` on a log without `finishedAt`. |
+| `missed[]` | By week: the `sessions` missed, each with its planned `date`, and the week's `reason`. `inWindow` is true when the week ended after `reviewedThrough`. |
+| `notReached[]` | After the programme was stopped. Never missed. |
+| `notKnown[]` | Planned, with no log, and no way to say whether it was missed. Never missed. |
+| `extras[]` | Another log of a `week` and `day` already counted. `repeatOf` is the date of the one that counts: the first finished, else the first. |
+| `stopReason` | On a stopped programme. |
+
+- **`"not known"` can stand in any of these**, for an account whose database lacks
+  `coach_programme_facts`, a programme with no record yet, or an answer that rests on something the
+  athlete does not share. `done`, `partDone` and `extras` are always known.
+- **An empty reason is never "no reason".** `reasonIs` and `stopReasonIs` say what it is: `given`,
+  `skipped` (asked, and passed over), `no answer` (not asked, or not answered), `none given` (stopping
+  only), `not shared` (no consent in force) or `not known`.
+- **One reason covers every session missed that week**, and does not say which.
+- **It sees only what has synced.** A session still on the phone reads as missed until it does.
 
 ## Account portability file (`tp-account-export-1`)
 

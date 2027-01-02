@@ -71,7 +71,8 @@ logged. What it promises:
   future `decided_at` to it. Rows are in `export_own_account()` and go with the account.
 - **Withdrawal stops further use, and does not erase.** Without consent in force,
   `coach_session_logs` blanks every health reading and marks it untracked in *every* log, earlier
-  ones included; readiness and training still reach the coach. Logs keep their stored readings, and
+  ones included, and `coach_programme_facts` withholds every reason; readiness, training and programme
+  dates still reach the coach. Logs keep their stored readings, and
   erasure is Delete account.
 - **New terms ask again.** `private.health_consent_version()` and `CONSENT_VERSION` in
   `index.html` are bumped together, in a migration, only when the health-data terms change; a
@@ -87,8 +88,8 @@ When an athlete started and ended each programme, so every phone agrees. What it
   fast phone clock cannot win for ever.
 - **It never looks like an update.** The dates have their own table because every write to `programs`
   moves the `revision` that phones and coaches compare.
-- **No coach reads it yet.** `stop_reason` may name an injury ("Ill or hurt"), so a `coach_*`
-  function that returns it has to treat it as health data, behind the consent check.
+- **A linked coach reads it** through `coach_programme_facts`, below. `stop_reason` may name an injury
+  ("Ill or hurt"), so it is health data and the dates are not.
 - **A reason needs health-data consent in force.** Without it none is asked for, stored or shown, and
   stopping works the same.
 - It is in `export_own_account()`, and goes with its programme or the account.
@@ -108,12 +109,28 @@ Why an athlete missed sessions, one answer per programme and week. What it promi
 - **A reason is health data**, because it can name an illness or injury. Without
   health-data consent in force nothing is asked, stored or shown, not even a skip. The store does not
   check this, so whatever calls it must.
-- **No coach can read it.** No `coach_*` function returns it. One that does has to put the reason
-  behind the consent check.
+- **Only the athlete and a linked coach can read it**, the coach through `coach_programme_facts`, below.
 - It is in `export_own_account()`, and goes with its programme or the account. An account deleted on a
   phone takes the phone's answers too, and one arriving late is not written back.
 
 Its migration, too, can follow the app.
+
+## What a coach reads about a programme
+
+`coach_programme_facts(athlete)` gives a linked coach what the phone counts from: each programme's
+start and end date, why it was stopped, why sessions were missed, and whether it runs in order. What
+it promises:
+
+- **Dates always, reasons only with health-data consent in force.** Without it both reasons are
+  withheld, earlier ones included, and `healthConsent: false` says so, so a coach never reads the
+  silence as "no reason". It does not say that a reason exists.
+- **It gives what was recorded and counts nothing.** What was missed, not reached or repeated is worked
+  out by `programme_facts.py`, by the phone's rules.
+- **From the settings it takes the run-in-order choice only.**
+- **A coach who trains too may ask for their own account**, which no link can cover. That is the one
+  call it answers without a link.
+
+`coach_sync.py` works against a database without it: it says so, and writes "not known".
 
 ## Session reminder
 
@@ -190,7 +207,8 @@ Features outside this boundary are listed under **Deferred on purpose** in `docs
   a documented default.
 - **A coach reads health data only through the consent check.** Any new `coach_*` function that
   returns a session payload passes it through `private.strip_health()` unless
-  `private.health_consent_given()` holds, with a two-user test.
+  `private.health_consent_given()` holds, and one that returns a reason withholds it the same way,
+  with a two-user test.
 - **A phone's notification address is a way in to that phone.** It is never returned to a coach,
   exported, logged, or put in a URL.
 - **Coach writes stop at the library.** A `coach_*` function may add a programme row or revise

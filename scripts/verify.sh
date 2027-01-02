@@ -115,4 +115,7 @@ python3 samples/validatortest.py
 echo "==> Running coach sync guard tests"
 python3 samples/coachsynctest.py
 
+echo "==> Checking the coach reads what the phone says"
+python3 samples/coachfactstest.py
+
 echo "All repository verification passed."

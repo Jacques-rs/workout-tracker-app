@@ -16,7 +16,7 @@
 | `js/coach-store.js` | A coach's read-only view of linked athletes — the browser's only caller of the `coach_*` functions. Polls one athlete while their screen shows, and keeps what it reads in memory only. |
 | `js/account-data.js` | Sole account portability/deletion boundary. Combines the owner-scoped RPC snapshot with safe current-device state; it never exports credentials or demo data. |
 | `js/profile-ui.js` | The Account section, the states around the programmes (signed out, loading, sample, not saved), and the entry gate. It receives stores/callbacks and makes no backend call. |
-| `js/programme-counts.js` | What counts in a programme: done, part done, missed, not reached and extras. Pure; the comment at its top is the contract. |
+| `js/programme-counts.js` | What counts in a programme: done, part done, missed, not reached and extras. Pure; the comment at its top is the contract. The coach's side mirrors it, and `arrange()`, in `athlete/skills/program-builder/scripts/programme_facts.py`: change a rule in both, and `samples/coachfactstest.py` says if they part. |
 | `js/programme-ui.js` | The Now, Next and Past screen. Draws a plain view model and calls back; it reads no store. The comment at its top is the contract. |
 | `vendor/supabase-js-2.111.0.min.js` | Pinned browser SDK; origin and checksum are recorded in `vendor/README.md`. |
 | `sw.js` | Service worker. Caches the app shell and signed-out privacy notice for offline use, and shows notifications; their wording lives here. |

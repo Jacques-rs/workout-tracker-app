@@ -87,27 +87,27 @@ check("another day on the same date is untouched",
 
 
 class FakeAccount:
-    """The two reads a pull makes, answered from memory."""
+    """The reads a pull makes, answered from memory."""
     def __init__(self, sessions):
         self.sessions = sessions
 
     def rpc(self, name, **args):
         return {"coach_programs": [{"payload": base}],
                 "coach_athletes_linked": [],
-                "coach_session_logs": self.sessions}[name]
+                "coach_session_logs": self.sessions, "coach_programme_facts": None}[name]
 
 
 FINISH = {"2026-01-19": {"finishedAt": "2026-01-19T17:41:52.310Z"},
           "2026-01-20": {"finishedAt": ""}, "2026-01-21": {}}
 with tempfile.TemporaryDirectory() as root:
     with contextlib.redirect_stdout(io.StringIO()):
-        cmd_pull(FakeAccount([{"id": date, "payload": {"schema": "tp-session-3", "date": date,
+        cmd_pull(FakeAccount([{"id": date, "session_date": date, "day": DAY1, "week": 2, "payload": {"schema": "tp-session-3", "date": date,
                                                        "day": DAY1, **finish}}
                               for date, finish in FINISH.items()]),
                  types.SimpleNamespace(athlete="fixture-slug", since=None, root=root))
     logs = os.path.join(root, "fixture-slug", "logs")
     got = {}
-    for name in os.listdir(logs):
+    for name in filter(lambda n: n.startswith("session-"), os.listdir(logs)):
         with open(os.path.join(logs, name), encoding="utf-8") as f:
             log = json.load(f)
         got[log["date"]] = {k: v for k, v in log.items() if k == "finishedAt"}
@@ -120,6 +120,13 @@ check("the review skill reads finishedAt and keeps an absent key as not known",
       "`finishedAt` says whether they tapped Finish" in skill
       and "Key absent, on any version: not known." in skill
       and "Never call that session unfinished" in skill)
+
+check("the review skill keeps missed, not reached, not known and repeated apart",
+      all(words in skill for words in ("`notReached` is not missed.", "is not missed.** Say it is not known",
+                                       "An `extras` log is a repeat.", "it is not planned progress")))
+check("and still reviews a week with missed sessions and nothing logged",
+      "A week with missed sessions and nothing logged is not empty: review it." in skill
+      and "With nothing logged in it, keep the programme's present `reviewedThrough`" in skill)
 
 # --- Allowed ----------------------------------------------------------------
 logged = {(1, DAY1)}
