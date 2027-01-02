@@ -56,14 +56,15 @@ library.
 
 ## Health-data consent
 
-Pain per exercise, pain on waking, sleep, bodyweight and HRV / notes are health data, recorded on
-an account only with the athlete's explicit consent. Readiness and training are not, and are always
+Pain per exercise, pain on waking, sleep, bodyweight, HRV / notes, and the reasons for stopping a
+programme or missing sessions are health data, recorded on an account only with the athlete's
+explicit consent. Readiness and training are not, and are always
 logged. What it promises:
 
 - **Asked once, in the app.** The first open after sign-in asks; Not now is a decision too. The
   athlete gives or withdraws consent at any time in Account → Health data. A signed-out install
   keeps everything on the phone and is never asked.
-- **Without consent, logging is unchanged except that the health fields are hidden.** The check is
+- **Without consent, logging is unchanged except that the health fields are hidden** and no reason is asked for. The check is
   local and never waits on the network; see `docs/architecture.md`.
 - **Every decision is kept.** Rows are insert-only for the athlete — changing your mind is a new
   row — and the latest by `decided_at` is in force. The server sets `recorded_at` and clamps a
@@ -88,9 +89,8 @@ When an athlete started and ended each programme, so every phone agrees. What it
   moves the `revision` that phones and coaches compare.
 - **No coach reads it yet.** `stop_reason` may name an injury ("Ill or hurt"), so a `coach_*`
   function that returns it has to treat it as health data, behind the consent check.
-- **No reason is collected yet.** The terms athletes have agreed to do not cover one. The app waits for
-  consent to version `REASON_CONSENT` in `index.html`. Raising the consent version to it turns the
-  reason on, so `privacy.html` and the consent sheet name it in that change.
+- **A reason needs health-data consent in force.** Without it none is asked for, stored or shown, and
+  stopping works the same.
 - It is in `export_own_account()`, and goes with its programme or the account.
 
 **The migration can follow the app.** Without the table the app keeps the records on the phone, shows
@@ -105,9 +105,9 @@ Why an athlete missed sessions, one answer per programme and week. What it promi
 - **The phone decides and the account keeps**, as for programme records, week by week: the later
   change wins, a skip included, and the server clamps `changed_at`. With no signal, signed out, or
   for a programme the account does not have yet, the answer waits on the phone.
-- **A reason is health data**, because it can name an illness or injury. It waits for the same consent
-  as the reason for stopping: nothing is asked, stored or shown until the athlete has agreed to
-  version `REASON_CONSENT`. The store does not check this, so whatever calls it must.
+- **A reason is health data**, because it can name an illness or injury. Without
+  health-data consent in force nothing is asked, stored or shown, not even a skip. The store does not
+  check this, so whatever calls it must.
 - **No coach can read it.** No `coach_*` function returns it. One that does has to put the reason
   behind the consent check.
 - It is in `export_own_account()`, and goes with its programme or the account. An account deleted on a

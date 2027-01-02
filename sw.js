@@ -11,6 +11,7 @@ const SHELL = [
   "./js/program-store.js",
   "./js/session-store.js",
   "./js/programme-records.js",
+  "./js/missed-reasons.js",
   "./js/settings-store.js",
   "./js/consent-store.js",
   "./js/push-store.js",
