@@ -33,7 +33,7 @@ a time.
 One installation belongs to one account: a first successful sign-in binds it, and a different
 account is rejected without deleting local data.
 
-Four user-data tables, the first three each holding a contract payload as JSONB alongside a small set of
+Five user-data tables, the first three each holding a contract payload as JSONB alongside a small set of
 relational metadata columns:
 
 | Table | Holds |
@@ -42,6 +42,7 @@ relational metadata columns:
 | `session_logs` | A `tp-session-*` snapshot plus owner, programme/conflict references, session metadata, revision and soft-delete timestamps |
 | `user_settings` | One row per owner: which optional fields are tracked, what the pain field is called, and whether a programme runs in order, plus a per-field timestamp map. Preferences only — no workout payload, no health readings, nothing that reaches a log file |
 | `programme_records` | One row per programme: start date, end date, an optional reason for stopping, and when the athlete changed it. See **Programme records** below |
+| `missed_reasons` | One row per programme and week the athlete was asked about: the reason sessions were missed, empty when skipped, and when the athlete answered. See **Missed-session reasons** below |
 
 One append-only record, `health_consents`: each health-data consent decision (`given`,
 `declined` or `withdrawn`) with the consent version and when it was made. See **Health-data
@@ -94,6 +95,25 @@ When an athlete started and ended each programme, so every phone agrees. What it
 
 **The migration can follow the app.** Without the table the app keeps the records on the phone, shows
 no error, and sends them once the table is there.
+
+## Missed-session reasons
+
+Why an athlete missed sessions, one answer per programme and week. What it promises:
+
+- **Asked once.** A skipped week is a row with an empty reason, so no phone asks about it again. The
+  athlete cannot delete a row, only empty its reason.
+- **The phone decides and the account keeps**, as for programme records, week by week: the later
+  change wins, a skip included, and the server clamps `changed_at`. With no signal, signed out, or
+  for a programme the account does not have yet, the answer waits on the phone.
+- **A reason is health data**, because it can name an illness or injury. It waits for the same consent
+  as the reason for stopping: nothing is asked, stored or shown until the athlete has agreed to
+  version `REASON_CONSENT`. The store does not check this, so whatever calls it must.
+- **No coach can read it.** No `coach_*` function returns it. One that does has to put the reason
+  behind the consent check.
+- It is in `export_own_account()`, and goes with its programme or the account. An account deleted on a
+  phone takes the phone's answers too, and one arriving late is not written back.
+
+Its migration, too, can follow the app.
 
 ## Session reminder
 
