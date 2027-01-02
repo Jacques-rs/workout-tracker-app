@@ -1408,7 +1408,7 @@ const PAGE_TITLES={calendar:"Calendar",programme:"Programme",account:"Account",c
 /* Account's sub-screens: a title, and whether what is on it follows the account or stays
    on this phone — the one thing every sub-screen's info button says. */
 const ACCOUNT_SUBS={
-  health:{title:"Health data",info:"Follows your account. Pain, sleep, bodyweight and HRV are health data, recorded only with your consent. Training and readiness are always logged."},
+  health:{title:"Health data",info:"Follows your account. Pain, sleep, bodyweight, HRV and your reasons for stopping a programme or missing sessions are health data, recorded only with your consent. Training and readiness are always logged."},
   fields:{title:"Tracked fields",info:"Follows your account. Which fields you track, and what you call them, follow you to any device you sign in on. If you change one on two devices, the latest change wins."},
   appearance:{title:"Appearance",info:"Stays on this phone. Each device keeps its own look."},
   rest:{title:"Rest clock",info:"Stays on this phone. Each device keeps its own cue, so one can beep while another stays quiet."},
@@ -1883,10 +1883,11 @@ function repaintTracked(){
 }
 
 /* ---------- health-data consent ----------
-   Pain, sleep, bodyweight and HRV are health data, so on an account they are recorded
-   only with the athlete's explicit consent. The decision lives in TPConsent: local first,
+   Pain, sleep, bodyweight, HRV and the reasons for stopping or for missing sessions are health
+   data, so on an account they are recorded only with the athlete's explicit consent. The decision lives in TPConsent: local first,
    so it holds offline, and append-only on the account. Consent never gates logging — it
-   only decides whether the health fields are shown, through applyAccountSettings(). A
+   only decides whether the health fields are shown, through applyAccountSettings(), and whether a
+   reason is asked for, through reasonAllowed(). A
    signed-out install keeps everything on the phone and is never asked. */
 /* Bump with private.health_consent_version() in a migration, and only when the health-data
    terms change: every athlete is asked again. */
@@ -1933,14 +1934,14 @@ function openConsentSheet(){
   body.append(
     el("p",{className:"dnote"},"With your consent the app records them, and I use them only to coach you, as the privacy notice describes. Readiness and your training are always logged."),
     el("p",{className:"dnote"},[el("a",{href:"./privacy.html",target:"_blank",rel:"noopener"},"Read the privacy notice")]),
-    el("p",{className:"dnote"},"Without consent you log training as normal and the health fields stay hidden — keep health details out of your notes too. You can change this at any time in Account."));
+    el("p",{className:"dnote"},"Without consent you log training as normal, the health fields stay hidden and you are not asked for reasons — keep health details out of your notes too. You can change this at any time in Account."));
   const row=el("div",{className:"sheet-actions"});
   const later=el("button",{className:"ghost"},"Not now");
   later.onclick=()=>{sheetClose();decideConsent("declined");};
   const yes=el("button",{className:"primary"},"I consent");
   yes.onclick=()=>{sheetClose();decideConsent("given");};
   row.append(later,yes);body.append(row);
-  sheetOpen("Your health data","Pain, sleep, bodyweight and HRV are health data.",body);
+  sheetOpen("Your health data","Pain, sleep, bodyweight, HRV and your reasons for stopping a programme or missing sessions are health data.",body);
 }
 function consentDate(iso){
   const d=new Date(iso);
@@ -1952,14 +1953,14 @@ function renderConsent(host){
   const st=window.TPConsent?TPConsent.getState():null;
   const queued=st&&st.pending?" Saved on this device · still to save to your account.":"";
   const status=given?`Consented ${consentDate(c.decidedAt)}.`
-    :c&&c.action==="withdrawn"&&c.version>=CONSENT_VERSION?`You withdrew consent on ${consentDate(c.decidedAt)}. Health fields are off, and your coach no longer sees them, in earlier logs either.`
+    :c&&c.action==="withdrawn"&&c.version>=CONSENT_VERSION?`You withdrew consent on ${consentDate(c.decidedAt)}. Health fields are off, you are not asked for reasons, and your coach no longer sees any of it, in earlier logs either.`
     :c&&c.version<CONSENT_VERSION?"The privacy notice has changed how health data is used. Health fields are off until you consent again."
     :"Not consented. Health fields are off; training and readiness are logged as normal.";
   host.append(el("p",{className:"dnote"},status+queued));
   if(given){
     const out=el("button",{className:"quietaction"},"Withdraw consent");
     out.onclick=()=>{
-      if(window.confirm&&!window.confirm("Withdraw consent? The app stops recording pain, sleep, bodyweight and HRV, and your coach stops seeing them, in earlier logs too. Readings already logged stay in your logs; to erase them, delete your account or ask your coach."))return;
+      if(window.confirm&&!window.confirm("Withdraw consent? The app stops recording pain, sleep, bodyweight, HRV and your reasons for stopping a programme or missing sessions, and your coach stops seeing them, in earlier logs too. What you already gave stays in your account; to erase it, delete your account or ask your coach."))return;
       decideConsent("withdrawn");
     };
     host.append(out);
@@ -6162,14 +6163,9 @@ function openStart(key){
   sheetOpen(`Start “${name}”`,"Which Monday is week 1?",wrap,()=>{open=false;});
   refreshOutline(true).then(read=>{if(read&&open)paint();});
 }
-/* A reason may name an injury, so it is health data, and the first consent does not cover it.
-   Nothing is asked for, stored or shown until an account has agreed to terms that do, which
-   happens when CONSENT_VERSION reaches this. Stopping works the same without. */
-const REASON_CONSENT=2;
-function reasonAllowed(){
-  const c=consentNow();
-  return cachedAccess()&&consentInForce()&&c.version>=REASON_CONSENT;
-}
+/* A reason for stopping or for missing sessions may name an injury, so it is health data: asked
+   for, stored and shown only with consent. Stopping works the same without. */
+function reasonAllowed(){return cachedAccess()&&consentInForce();}
 const STOP_REASONS=["New programme needed","Ill or hurt","Travelling","Other"];
 function openStop(v){
   const wrap=el("div"),chips=el("div",{className:"rpe-grid wide",attrs:{role:"group","aria-label":"Reason"}});

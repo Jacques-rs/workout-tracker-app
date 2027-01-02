@@ -308,8 +308,8 @@ Every action is one write to a record, from a tap, and `arrange()` works out the
   untaken. Another phone goes by stamps: the end that start caused carries the same one. If the start
   replaced a programme nobody had trained, only the first phone can undo it.
 - **Undoing an end** is allowed until another programme starts.
-- **The reason** is one of `STOP_REASONS` and is off: `reasonAllowed()` needs consent to version
-  `REASON_CONSENT`, which `CONSENT_VERSION` has not reached. Until then none is asked for, stored or shown.
+- **The reason** is one of `STOP_REASONS`. Without health-data consent in force (`reasonAllowed()`) none
+  is asked for, stored or shown.
 
 ## The derived schedule, and claims
 

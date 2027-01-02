@@ -5802,6 +5802,7 @@ console.log("\nhealth fields need consent; readiness never does");
   is(stubFor("#sheetTitle").text, "Your health data", "on the hub, it asks");
   assert(stubFor("#sheetBody").findAll(n => n.tagName === "A")
     .some(a => a.href === "./privacy.html"), "linking the privacy notice");
+  assert(/reasons for stopping a programme or missing sessions/.test(stubFor("#sheetCopy").text), "and naming the reasons it covers");
 
   sheetButton(/Not now/).onclick();
   is(C.decided.slice(-1)[0], "declined", "Not now is recorded as a decision");
@@ -5842,6 +5843,12 @@ console.log("\nhealth fields need consent; readiness never does");
   is(app.SETTINGS.painPerExercise, false, "and the health fields go off again");
   is(JSON.parse(store.get(app.LS.sess(app.STATE.date, app.STATE.day))).session.amPainOnWaking, "3",
     "while a reading already logged on this device is kept");
+
+  /* One given to version 1 stands. */
+  C.decision = { action: "given", version: 1, decidedAt: "2026-10-28T07:00:00.000Z" };
+  app.CONSENT_ASKED = false; app.APP.route = "home"; stubFor("#sheetTitle").textContent = "";
+  app.maybeAskConsent();
+  is([stubFor("#sheetTitle").text, app.reasonAllowed()], ["", true], "consent already given is not asked for again, and covers the reasons");
 
   /* A consent version bump asks again. */
   C.decision = { action: "given", version: 0, decidedAt: "2026-01-01T00:00:00.000Z" };
@@ -7457,8 +7464,8 @@ const startTest = removeTest.then(async () => {
   tab(); app.TPProgrammeUI.show("next", key(B)); app.repaintProgrammes(); btn(/^Cancel this start$/).onclick(); app.gotoDate("2026-07-13", "calendar");
   is([app.dayExercises()[0].name, logs() === was], ["Bravo lift", true], "a session logged ahead in one that is cancelled still reads its own programme");
 
-  /* Stop here, with consent to terms that cover the reason. */
-  const consent = sandbox.TPConsent.decision, terms = more => { sandbox.TPConsent.decision = { ...consent, action: "given", version: 2, ...more }; }; terms();
+  /* Stop here, with the health-data consent in force. */
+  const consent = sandbox.TPConsent.decision, terms = more => { sandbox.TPConsent.decision = { ...consent, action: "given", version: 1, ...more }; }; terms();
   await set(); was = logs(); tab();
   assert(!btn(/^Finish programme$/), "before the last week there is no Finish");
   btn(/^Stop here$/).onclick(); const date = () => body.find(n => n.tagName === "INPUT");
@@ -7485,10 +7492,9 @@ const startTest = removeTest.then(async () => {
   const ending = save(); btn(/^Keep going/).onclick(); is(place(A).endDate, "", "and can be taken back");
   await boot(ending, "2026-07-13", false); is([now(), past()], [undefined, ["Alpha"]], "the day after, it is in Past by itself");
 
-  /* The reason waits for terms that cover it. */
-  is(["CONSENT_VERSION", "REASON_CONSENT"].map(k => Number(new RegExp("const " + k + "=(\\d+);").exec(require("fs").readFileSync(require("path").join(__dirname, "../index.html"), "utf8"))[1])), [1, 2], "nobody has been asked about a reason yet");
+  /* The reason needs the health-data consent, which covers it as it stands. */
   const openPast = () => { tab(/^Past/); page.findAll(n => n.classList.contains("mrow"))[0].onclick(); };
-  for(const [why, more] of [["consent to version 1", { version: 1 }], ["a declined version 2", { action: "declined" }], ["a withdrawn version 2", { action: "withdrawn" }], ["no answer", null]]){
+  for(const [why, more] of [["consent declined", { action: "declined" }], ["consent withdrawn", { action: "withdrawn" }], ["no answer", null]]){
     await set(); if(more) terms(more); else sandbox.TPConsent.decision = null;
     tab(); btn(/^Stop here$/).onclick();
     assert(!sheet(/^(New programme needed|Ill or hurt|Travelling|Other)$/) && !/reason/i.test(words()), `with ${why} no reason is asked for`);
@@ -7497,7 +7503,7 @@ const startTest = removeTest.then(async () => {
     account.records.set("a", { ...account.records.get("a"), stop_reason: "Ill or hurt", changed_at: "2099-01-01T00:00:00.000Z" }); await sync(); openPast();
     assert(!/hurt|reason/i.test(page.text), "one that arrives from the account is not shown");
   }
-  terms(); app.repaintProgrammes(); assert(/Reason: Ill or hurt/.test(page.text), "with consent to version 2, it is");
+  terms(); app.repaintProgrammes(); assert(/Reason: Ill or hurt/.test(page.text), "with consent it is");
   const may = sandbox.TPAuth.canAccessCached; sandbox.TPAuth.canAccessCached = () => false; is(app.reasonAllowed(), false, "never signed out"); sandbox.TPAuth.canAccessCached = may;
   await set(); tab(); btn(/^Stop here$/).onclick(); sheet(/^Travelling$/).onclick(); terms({ action: "withdrawn" }); sheet(/^Stop here$/).onclick();
   is(place(A).stopReason, "", "nor is one stored if consent goes while the sheet is open");
@@ -7781,16 +7787,16 @@ const startTest = removeTest.then(async () => {
     const dayPage = (week, day) => { app.openPlanSub("session", { block: key(A), week, day }); const t = page.findAll(n => n.classList.contains("pr-s")).map(n => n.text).filter(Boolean).join(" | "); app.showRoute("home"); return t; };
     const stored = () => [...store.keys()].filter(k => /missed_reasons/.test(k));
 
-    /* Version 1, which is what everybody has agreed to. */
-    for(const [why, more] of [["consent to version 1", { version: 1 }], ["version 2 declined", { action: "declined" }], ["version 2 withdrawn", { action: "withdrawn" }]]){
-      terms(more); await ask5();
+    /* Without consent in force. */
+    for(const [why, more] of [["consent declined", { action: "declined" }], ["consent withdrawn", { action: "withdrawn" }], ["no answer", null]]){
+      if(more) terms(more); else sandbox.TPConsent.decision = null; await ask5();
       is([app.missedWeeksNow().weeks.includes(5), !!card(), stored(), account.reasonCalls], [true, false, [], 0], `with ${why}, no question, nothing stored and the account not asked`);
       store.set(REASONS.LOCAL_KEY, JSON.stringify({ answers: { [key(A)]: { 5: { reason: "Ill or hurt", at: "2026-07-06T08:00:00.000Z" } } } }));
       is(dayPage(5, WED), "Missed", "and a reason already on the phone is not shown");
     }
 
     terms(); await ask5(); was = logs();
-    assert(/You missed a session last week/.test(card().text) && /Wed · Upper/.test(card().text), "with consent that covers it, Today asks about last week and names the session");
+    assert(/You missed a session last week/.test(card().text) && /Wed · Upper/.test(card().text), "with consent to version 1, which athletes have given, Today asks about last week and names the session");
     is(card().findAll(n => n.tagName === "BUTTON").map(b => b.text), ["Ill or hurt", "Too sore", "Travelling", "No time", "Skip"], "with a few answers and a way past");
     is([host.children[host.children.length - 1].children[0] === card(), card().findAll(n => /\bprimary\b/.test(n.className)).length], [true, 0], "last on the screen, and never the main action");
     const startBtn = buttonOf(host, /^Start session$/), before = host.children.slice();
@@ -7828,7 +7834,7 @@ const startTest = removeTest.then(async () => {
     newWorld(); account.noReasons = true; await open5(); is(!!card(), false, "nor does it ask while the account cannot hold the answer");
 
     /* Arriving late, here because consent was given after the account was read. */
-    terms({ version: 1 }); await ask5(); const nodes = host.children.slice(), start5 = buttonOf(host, /^Start session$/);
+    terms({ action: "declined" }); await ask5(); const nodes = host.children.slice(), start5 = buttonOf(host, /^Start session$/);
     assert(!card() && start5, "before consent, only Today"); terms(); app.consentChanged(); await settle();
     is([!!card(), host.children.length === nodes.length && host.children.every((n, i) => n === nodes[i]), buttonOf(host, /^Start session$/) === start5], [true, true, true],
       "the question comes into its own place, with Start and the rest left alone");
