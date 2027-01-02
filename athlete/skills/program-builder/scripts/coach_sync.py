@@ -24,11 +24,12 @@ programme on a phone. The athlete still taps Start or Use the update.
   - is not exactly the next meta.version, or lacks changeNote/reviewedThrough;
   - changes the block's identity (block, athlete, weeks, days) - the app would
     treat it as a different block;
-  - changes any (week, day) that already has a logged session;
-  - moves an exercise to a different id, which is what a reorder or a mid-day
-    insert does - logged sets are stored by id and would land on the wrong row.
-Substituting an exercise in place, and editing loads, reps or notes in weeks
-not yet trained, are fine.
+  - changes any (week, day) that already has a logged session, including its
+    order: logged sets are stored by id, ids follow position, and a moved row
+    would inherit another exercise's sets.
+Anything inside a day with no logged session may change, order included. Only
+synced sessions are visible here, so before reordering a day, confirm the
+athlete has not started it on the phone.
 
 Connection: TP_SUPABASE_URL and TP_SUPABASE_PUBLISHABLE_KEY if set, otherwise
 the HOSTED endpoint in js/auth-config.js (the browser-safe key the app already
@@ -129,23 +130,7 @@ def revision_problems(old, new, logged):
             problems.append(f"week {week}, {day!r} already has a logged session; a revision "
                             "may only change weeks that have not been trained")
 
-    old_at = {e.get("id"): e.get("name") for e in old.get("exercises") or []}
-    for e in new.get("exercises") or []:
-        moved_from = [i for i, name in old_at.items()
-                      if name == e.get("name") and i != e.get("id")
-                      and _same_day(old, i, e)]
-        if moved_from and old_at.get(e.get("id")) != e.get("name"):
-            problems.append(f"{e.get('name')!r} moved from {moved_from[0]} to {e.get('id')}; "
-                            "substitute in place rather than reordering - logged sets are "
-                            "stored by id")
     return problems
-
-
-def _same_day(prog, exercise_id, other):
-    for e in prog.get("exercises") or []:
-        if e.get("id") == exercise_id:
-            return e.get("week") == other.get("week") and e.get("day") == other.get("day")
-    return False
 
 
 def check_payload(payload, path):
