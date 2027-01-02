@@ -600,9 +600,10 @@ owner-access export with `schema`, `exportedAt`, an `account` identity, the acco
 every `healthConsents` decision (`id`, `action`, `consentVersion`, `decidedAt`, `recordedAt`), `notifications`
 (`phones`, each with `programmeUpdates`, and `reminders`; null from a server without them),
 `programmeRecords` (`programmeId`, `startDate`, `endDate`, `stopReason` and their stamps; empty from a
-server without them), cloud `programmes` (including 30-day tombstones), cloud `sessions` (canonical and conflicts), and `device`
-state for the current installation (`activeProgram`, position, settings, `healthConsent` and
-`programmeRecords` as this device holds them, `pendingProgrammes` not yet in the account as `id`, `title`
+server without them), `missedReasons` (`programmeId`, `week`, `reason` and their stamps; `reason` is `""`
+for a week the athlete skipped; empty from a server without them), cloud `programmes` (including 30-day tombstones), cloud `sessions` (canonical and conflicts), and `device`
+state for the current installation (`activeProgram`, position, settings, `healthConsent`,
+`programmeRecords` and `missedReasons` as this device holds them, `pendingProgrammes` not yet in the account as `id`, `title`
 and `payload`, local sessions and dirty sync queue). It must not
 contain Supabase sessions/tokens, the installation owner marker, credentials, a phone's notification
 address or keys, or any `tp_demo_*`

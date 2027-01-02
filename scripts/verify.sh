@@ -84,6 +84,9 @@ node samples/programstoretest.js
 echo "==> Running programme record tests"
 node samples/programmerecordstest.js
 
+echo "==> Running missed-session reason tests"
+node samples/missedreasonstest.js
+
 echo "==> Running session synchronization tests"
 node samples/sessionstoretest.js
 
