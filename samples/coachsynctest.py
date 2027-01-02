@@ -141,6 +141,17 @@ def swap(prog):
 check("substituting an exercise in place passes",
       not revision_problems(base, revised(swap), logged))
 
+
+def reorder(week):
+    def change(prog):
+        day = rows(prog, week, DAY1)
+        day[0]["name"], day[1]["name"] = day[1]["name"], day[0]["name"]
+    return change
+
+
+check("a reorder within a day not yet trained passes",
+      not revision_problems(base, revised(reorder(3)), logged))
+
 # --- Refused ----------------------------------------------------------------
 
 
@@ -148,13 +159,8 @@ def trained_edit(prog):
     rows(prog, 1, DAY1)[0]["load"] = "rewritten"
 
 
-def reorder(prog):
-    day = rows(prog, 3, DAY1)
-    day[0]["name"], day[1]["name"] = day[1]["name"], day[0]["name"]
-
-
 def insert_mid_day(prog):
-    day = rows(prog, 3, DAY1)
+    day = rows(prog, 1, DAY1)
     for i in range(len(day) - 1, 0, -1):
         day[i]["name"] = day[i - 1]["name"]
     day[0]["name"] = "New opener"
@@ -163,8 +169,9 @@ def insert_mid_day(prog):
 CASES = {
     "an edit to a week that already has a logged session":
         (revised(trained_edit), "already has a logged session"),
-    "a reorder within a day": (revised(reorder), "moved from"),
-    "an insert that shifts the rest of the day down": (revised(insert_mid_day), "moved from"),
+    "a reorder within a trained day": (revised(reorder(1)), "already has a logged session"),
+    "an insert that shifts a trained day down":
+        (revised(insert_mid_day), "already has a logged session"),
     "skipping a version": (revised(version=base["meta"]["version"] + 2), "must be v"),
     "re-publishing the same version": (revised(version=base["meta"]["version"]), "must be v"),
     "no changeNote": (revised(changeNote=""), "changeNote is missing"),

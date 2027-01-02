@@ -27,7 +27,7 @@ with a version bump, a one-line change note the athlete sees, and a changelog en
 
 1. **Approval gate is mandatory.** This skill *proposes*. Nothing under `athlete/<slug>/programs/` is written before the athlete says yes — not `rows.json`, not `program.json`, not the workbook.
 2. **Smallest effective change.** One bad session is not a reason to redesign a block. If nothing needs to change, say so plainly — "as written, no change" is a valid and common outcome.
-3. **Only untrained weeks change.** A revision edits weeks and days with no logged session, and substitutes an exercise in place rather than reordering a day. `coach_sync.py revise` refuses anything else, so a refusal means the proposal was wrong — rework it, never work around it.
+3. **Only untrained weeks change.** A revision edits only days with no logged session. Reordering such a day is allowed, but the guard sees only synced sessions, so first confirm the athlete has not started it on the phone. `coach_sync.py revise` refuses anything else, so a refusal means the proposal was wrong — rework it, never work around it.
 4. **Never restructure an existing programme folder.** Work with the layout you find (see "The block folder").
 5. **Snapshot before overwrite.** A revision that loses the superseded version has destroyed the record the next block's planning depends on. Use `scripts/snapshot_revision.py`; it refuses to clobber an existing snapshot.
 6. **Read the athlete whose folder the log is in**, established **before opening any file** —

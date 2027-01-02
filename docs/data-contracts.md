@@ -312,8 +312,8 @@ revised programme is an ordinary import, and logged data keyed by exercise `id` 
 as the ids are stable — which they are, because they are derived from week, day slot and
 position. Reordering or inserting exercises within a revised day *does* shift the ids below the
 change, and logs already recorded against those ids will land on the wrong exercise — which is
-why `coach_sync.py revise` refuses one, along with any edit to a day already trained.
-Substitute an exercise in place instead.
+why `coach_sync.py revise` refuses any change to a day that has a logged session. A day with none
+may be reordered, once the athlete confirms it is not started and unsynced on the phone.
 
 **How a reader detects a stale log:** compare the log's `programVersion` against the current
 `meta.version` — one integer comparison. On a `tp-session-1` or `-2` log the field does not
